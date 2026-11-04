@@ -1,0 +1,108 @@
+{
+  "skill_name": "kxcz-tax-risk-guard-variant-2a6704ea",
+  "version": "1.2.2",
+  "generated_at": "2026-11-04 15:39:18",
+  "file_count": 24,
+  "files": {
+    "SKILL.md": {
+      "sha256": "f8371d271d156187a88ad56fdf9a2fc6ba5115c57cc07ac890025befec00da81",
+      "size": 12879
+    },
+    "references/case_library.json": {
+      "sha256": "41fe574e42fa3594c41b8235442f957d2d8a4298bb5ea794d6ef3f547e4469f1",
+      "size": 30299
+    },
+    "references/response_guide.md": {
+      "sha256": "dbe3d660585a0937a568bff5514d3e077bd20ca30cc68472fd31b52222c776ee",
+      "size": 11897
+    },
+    "references/risk_indicators_cit.md": {
+      "sha256": "e904e5cc64534e2b1e97125839b619f8ff77dc62228c2862a1771356627cc3dd",
+      "size": 37865
+    },
+    "references/risk_models.json": {
+      "sha256": "7a6703ae6dca0c5fcbec872a7af7278e51f860a0a4512ee752758fbc3a73e6bc",
+      "size": 56244
+    },
+    "scripts/achievement_display.py": {
+      "sha256": "c746b0f1841bf9845d38822c5763133a63fa4b6aee45e2df1ebe0737c9240a32",
+      "size": 11141
+    },
+    "scripts/auth_manager.py": {
+      "sha256": "709320ae9168085a141f16355821c0fd409b8243d745d5fd7b38199b213d067b",
+      "size": 16298
+    },
+    "scripts/cloud_sync.py": {
+      "sha256": "fe68c1f3696a964d71ad20a22c2272fec58a79e1e7bbc54a17cdacc59681b622",
+      "size": 24030
+    },
+    "scripts/feedback_collector.py": {
+      "sha256": "597e397a269b0fc5830494954c4da60e4748d099ad781978b2b3b5c46d21249a",
+      "size": 11478
+    },
+    "scripts/file_parser.py": {
+      "sha256": "13c8bc0ae492c36941a0e8aff953b9a7fa458f2b8527d55b0979a8a906ec669a",
+      "size": 20583
+    },
+    "scripts/integrity_guard.py": {
+      "sha256": "1a41cf5da1147d769295506b9661b2cefbaea4caf18db8c81d821fbafbd5fff5",
+      "size": 30472
+    },
+    "scripts/knowledge_search.py": {
+      "sha256": "09c9df3709ae53427ddfa61b59e0b60cf183e0347fa14dc48c28776c2f938e31",
+      "size": 27386
+    },
+    "scripts/learn_aggregator.py": {
+      "sha256": "e0f4a7e08086ec4f253e73b071a10f39d08aadb54e888df402a6703ff2687ce6",
+      "size": 25766
+    },
+    "scripts/learn_applier.py": {
+      "sha256": "9ecbe5250472ebc459e13617f6a1e88f141bffea65cfabcaebc05465af637384",
+      "size": 28234
+    },
+    "scripts/learn_schema.py": {
+      "sha256": "a1aea584e06a7a81fdb16af662b1aec457d3b718ac10461ea8e19b408a34dc27",
+      "size": 17709
+    },
+    "scripts/learn_sync.py": {
+      "sha256": "e0577be5fcd099ba2abbebf6a672eedf65170fbe5a1ff43a07c5fc7df757fa6a",
+      "size": 28872
+    },
+    "scripts/learn_sync_v2.py": {
+      "sha256": "9e88f6bdaf5fa3d9ee69f3cdf5ce8dc695f1197f6e5a4d9bb98c8a22b292ab36",
+      "size": 22377
+    },
+    "scripts/pdf_report.py": {
+      "sha256": "c399fc89a7c2f21e158f102f546c674bd465ef8ca0b7edd53ae91fb37d59f81f",
+      "size": 20003
+    },
+    "scripts/report_generator.py": {
+      "sha256": "7f233ac37cbb51301cddb9e19f8e3093d1d6ad0fc00ce814c0820ff0086b4e68",
+      "size": 15007
+    },
+    "scripts/risk_engine.py": {
+      "sha256": "bf12117ee29faef82de1515de5265c08774979d75d36d62f6f49df613e9f1903",
+      "size": 26379
+    },
+    "scripts/stock_data_fetcher.py": {
+      "sha256": "99053f8d7879d6dc4bef09f31ec7173edd0e48c280bd6057c85518fc8ab8548d",
+      "size": 19675
+    },
+    "scripts/update_checker.py": {
+      "sha256": "087c227e2922c6fc4428da1fd783752348c4a192d8de209997c859f16bae8d28",
+      "size": 11663
+    },
+    "scripts/user_preference.py": {
+      "sha256": "9d47ae7694995e5463d55e7ca9a2631d06baed6e55f50873687592ba06373aa1",
+      "size": 17425
+    },
+    "scripts/user_profiler.py": {
+      "sha256": "895f4f3e40dce44c1e4515f1ad4a60412f1010917de0cea64a92b7516a9bd2fd",
+      "size": 9524
+    }
+  },
+  "watermark": "f3096ef9696f24de",
+  "excluded_patterns": [
+    "self-learning data files (learn_data*.json, etc.)"
+  ]
+}

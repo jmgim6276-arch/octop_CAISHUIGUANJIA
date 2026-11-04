@@ -1,7 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-call uv sync --frozen --extra company-skills --python 3.12.13 --python-preference only-managed
+call uv sync --frozen --inexact --extra company-skills --python 3.12.13 --python-preference only-managed
+if errorlevel 1 exit /b %ERRORLEVEL%
+".venv\Scripts\python.exe" "scripts\windows\bootstrap_company_node.py"
 if errorlevel 1 exit /b %ERRORLEVEL%
 pushd dashboard
 call npm.cmd ci --no-audit --no-fund

@@ -25,6 +25,9 @@ TOKEN_PLAN_REASONING_MODELS = frozenset(
         "minimax-m2.7",
         "glm-5",
         "glm-5.1",
+        "glm-5.2",
+        "glm-5.2-fast-preview",
+        "glm-5.3",
         "kimi-k2.5",
         "deepseek-v4-flash-202605",
         "deepseek-v4-pro-202606",
@@ -81,7 +84,7 @@ def reasoning_capability(
             else "auto",
             "adapter": _legacy_adapter(model_id, base_url=base_url),
         }
-        if model_id in {"minimax-m2.5", "minimax-m2.7"}:
+        if model_id in {"minimax-m2.5", "minimax-m2.7", "glm-5.3"}:
             raw.update(
                 {
                     "toggle": False,

@@ -137,7 +137,7 @@ def _reasoning_profile(provider_id: str, model_id: str) -> dict[str, Any] | None
         }
 
     if provider.startswith(("dashscope", "aliyun-")):
-        if model.startswith("minimax-") or "-thinking-" in model:
+        if model.startswith("minimax-") or model == "glm-5.3" or "-thinking-" in model:
             return {
                 "supported": True,
                 "adapter": "status_only",

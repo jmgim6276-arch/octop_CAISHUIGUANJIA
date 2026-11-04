@@ -880,7 +880,7 @@ def generate_consolidated_balance_sheet(data: ConsolidationData) -> BalanceSheet
         bs = data.balance_sheets[cid]
         acquired = data.acquisition_balance_sheets[cid]
         owner = comp.ownership_pct / 100
-        minority = 1 - owner
+        minority = comp.minority_pct / 100
         consolidated.long_term_equity_investment -= comp.investment_cost
         consolidated.goodwill += comp.investment_cost - acquired.total_equity() * owner
         for name in EQUITY_FIELDS:
@@ -1145,21 +1145,29 @@ def validate_all(data: ConsolidationData) -> List[Dict]:
         })
 
     # === 少数股东权益校验 ===
+    expected_minority_total = 0.0
     for cid, comp in data.companies.items():
         if comp.is_parent:
             continue
         sub_bs = data.balance_sheets.get(cid)
         if sub_bs and comp.minority_pct > 0:
             expected_mi = sub_bs.total_equity() * (comp.minority_pct / 100.0)
-            results.append({
-                "check_id": f"MI_CALC_{cid}",
-                "description": f"{comp.company_name}少数股东权益计算",
-                "passed": True,
-                "actual": expected_mi,
-                "expected": expected_mi,
-                "difference": 0,
-                "note": f"净资产{sub_bs.total_equity():.2f} × 少数股东比例{comp.minority_pct}%"
-            })
+            expected_minority_total += expected_mi
+    for txn in data.internal_transactions:
+        seller = data.companies.get(txn.seller_id)
+        if not seller or seller.is_parent:
+            continue
+        profit = 0
+        if txn.transaction_type == "inventory" and txn.amount > 0:
+            profit = (txn.amount - txn.cost) * txn.end_balance / txn.amount
+        elif txn.transaction_type == "fixed_asset":
+            profit = txn.unrealized_profit
+            if txn.remaining_life > 0 and txn.is_first_year:
+                profit -= txn.unrealized_profit / txn.remaining_life
+        expected_minority_total -= profit * seller.minority_pct / 100
+    if data.consolidated_bs:
+        actual = data.consolidated_bs.minority_interest
+        results.append({"check_id": "MI_TOTAL", "description": "少数股东权益（含逆流未实现利润调整）", "passed": abs(actual - expected_minority_total) < .01, "actual": actual, "expected": expected_minority_total, "difference": actual - expected_minority_total})
 
     data.validation_results = results
     return results
@@ -1372,12 +1380,47 @@ def run_consolidation(data: ConsolidationData, verbose: bool = True) -> Dict:
 # 命令行入口
 # ============================================================
 
+def export_workbook(data, output):
+    """Expose computed adjustments once, using each account's balance direction."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
+    book = Workbook()
+    book.remove(book.active)
+    companies = list(data.companies)
+    for title, statements, combined in (("资产负债表底稿", data.balance_sheets, data.consolidated_bs), ("利润表底稿", data.income_statements, data.consolidated_is)):
+        sheet = book.create_sheet(title)
+        sheet.append(["项目", *companies, "合并调整净额（按项目余额方向）", "合并余额"])
+        adjustment_column = len(companies) + 2
+        for number, field_name in enumerate(combined.__dataclass_fields__, 2):
+            source_values = [getattr(statements[cid], field_name) for cid in companies]
+            adjustment = getattr(combined, field_name) - sum(source_values)
+            sheet.append([field_name, *source_values, round(adjustment, 8), f"=SUM(B{number}:{get_column_letter(adjustment_column)}{number})"])
+        sheet.freeze_panes = "B2"
+        sheet.column_dimensions["A"].width = 36
+        for column in range(2, adjustment_column + 2):
+            sheet.column_dimensions[get_column_letter(column)].width = 25
+        for row in sheet:
+            for cell in row:
+                cell.alignment = Alignment(wrap_text=True)
+                if cell.row == 1:
+                    cell.font = Font(bold=True)
+    scope = book.create_sheet("口径及缺口")
+    scope.append(["购买日明细和投资成本来自输入；调整额仅应用一次；不重复计入分配备忘。"])
+    scope.append(["现金流量表", "已编制" if data.consolidated_cf is not None else "未编制：现金流资料不足"])
+    scope.append(["校验覆盖", "以validation_report.txt的实际项目数为准，非100项认证"])
+    scope.column_dimensions["A"].width = 95
+    scope.column_dimensions["B"].width = 60
+    book.save(output)
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="合并财务报表计算与校验引擎")
-    parser.add_argument("--input", "-i", type=str, help="输入JSON文件路径")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--input", "-i", type=str, help="输入JSON文件路径")
     parser.add_argument("--output", "-o", type=str, default="output", help="输出目录")
-    parser.add_argument("--sample", action="store_true", help="使用示例数据")
+    inputs.add_argument("--sample", action="store_true", help="显式使用虚构示例数据")
     args = parser.parse_args()
 
     # 加载数据
@@ -1393,6 +1436,7 @@ def main():
 
     # 输出报告
     os.makedirs(args.output, exist_ok=True)
+    export_workbook(data, os.path.join(args.output, "consolidation.xlsx"))
 
     report_path = os.path.join(args.output, "validation_report.txt")
     with open(report_path, 'w', encoding='utf-8') as f:

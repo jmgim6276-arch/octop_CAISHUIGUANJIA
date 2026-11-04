@@ -53,6 +53,7 @@ def environment() -> dict[str, str]:
         OCTOP_REQUIRE_SETUP_PASSWORD="false",
         OCTOP_COMPANY_MODEL_FILE=str(ROOT / ".dev-home/company-model.json"),
         VIRTUAL_ENV=str(ROOT / ".venv"),
+        KXCZ_NODE_RUNTIME=str(ROOT / ".tools/company-node"),
         PYTHONNOUSERSITE="1",
         VITE_API_PORT="8089",
         VITE_DEV_PORT="5174",
@@ -202,9 +203,14 @@ def start() -> None:
         raise
 
 
-def checked(command: list[str], cwd: Path = ROOT) -> None:
+def checked(command: list[str], cwd: Path = ROOT, *, test_process: bool = False) -> None:
     print("Running: " + " ".join(command), flush=True)
-    subprocess.run(command, cwd=cwd, env=environment(), check=True)
+    env = environment()
+    if test_process:
+        # Test fixtures own their HOME, config and database. Runtime settings
+        # (especially OCTOP_HOME and company credentials) must not leak into them.
+        env = {key: value for key, value in env.items() if not key.startswith("OCTOP_")}
+    subprocess.run(command, cwd=cwd, env=env, check=True)
 
 
 def check(format_files: bool) -> None:
@@ -220,7 +226,7 @@ def check(format_files: bool) -> None:
     checked([*prefix, "ruff", "check", "src", "tests"])
     checked([*prefix, "ruff", "format", "--check", "src", "tests"])
     checked([*prefix, "mypy", "src/octop"])
-    checked([*prefix, "pytest", "-n", "2", "-m", "not live"])
+    checked([*prefix, "pytest", "-n", "2", "-m", "not live"], test_process=True)
     go = str(ROOT / ".tools/go/bin/go.exe")
     checked([go, "test", "./..."], ROOT / "desktop/src")
     checked([go, "build", "-o", str(STATE / "KXCZ-dev.exe"), "."], ROOT / "desktop/src")

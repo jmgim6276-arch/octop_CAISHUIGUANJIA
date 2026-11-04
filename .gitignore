@@ -121,4 +121,6 @@ scripts/lh_image_install_octop_tencentos.sh
 .dev-data/
 .dev-home/
 .dev-state/
+# Workspace scratch and original-file backups from local skill verification.
+/.kxcz/
 /.impeccable/review/

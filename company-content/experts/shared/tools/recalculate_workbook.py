@@ -39,12 +39,16 @@ def validate_results(path: Path) -> None:
                 value = cell.find("s:v", NS)
                 if cell.get("t") == "e":
                     problems.append(f"{name}:{cell.get('r')}={cell.findtext('s:v', namespaces=NS)}")
-                elif formula is not None and cell.get("t") != "str" and (
-                    value is None or value.text is None
+                elif (
+                    formula is not None
+                    and cell.get("t") != "str"
+                    and (value is None or value.text is None)
                 ):
                     problems.append(f"{name}:{cell.get('r')} has no cached formula result")
     if problems:
-        raise ValueError("Workbook result validation failed; original retained: " + "; ".join(problems[:12]))
+        raise ValueError(
+            "Workbook result validation failed; original retained: " + "; ".join(problems[:12])
+        )
 
 
 def recalculate(relative: str, *, workspace: Path | None = None) -> dict[str, object]:

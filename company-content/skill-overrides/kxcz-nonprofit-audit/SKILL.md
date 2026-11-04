@@ -14,6 +14,8 @@ metadata:
 
 ## 凯旋创智业务适配（2026-11-04）
 
+净资产变动计算优先运行 scripts/build_net_assets.py --input 输入.json --output-dir outputs/任务目录。输入须明确year、opening_restricted、opening_unrestricted、restricted_donations、unrestricted_donations、release_satisfied、period_expenses。期初合计0不能替代期初分项；缺分项先列缺口。脚本调用原程序生成Markdown框架，并用新增计算表输出nonprofit.xlsx、analysis.md、result.json且自动重算。原框架生成与新增Excel计算能力分别说明。
+
 2026年及以后按财会〔2024〕25号及财会〔2025〕6号衔接规定核对适用制度；历史期间按其有效制度。先读取 references/kxcz-policy-baseline.md。限定与非限定净资产按用户提供的限制解除条件计算，说明列用文字格式，避免 = 开头描述触发公式。
 
 # 民间非营利组织的审计工作底稿skills

@@ -18,6 +18,23 @@ def test_known_token_plan_model_is_detected_without_saved_metadata() -> None:
     assert capability["default_mode"] == "enabled"
 
 
+def test_aliyun_glm_52_without_metadata_can_disable_thinking() -> None:
+    capability = reasoning_capability(
+        {"id": "glm-5.2"},
+        base_url="https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    )
+    assert capability is not None
+    assert reasoning_request_parameters(capability, mode="disabled", effort=None) == {
+        "extra_body": {"enable_thinking": False}
+    }
+
+
+def test_glm_53_is_not_offered_an_unsupported_disable_switch() -> None:
+    capability = reasoning_capability({"id": "glm-5.3"})
+    assert capability is not None and capability["toggle"] is False
+    assert reasoning_request_parameters(capability, mode="disabled", effort=None) == {}
+
+
 def test_minimax_token_plan_reasoning_is_always_on() -> None:
     capability = reasoning_capability(
         {"id": "minimax-m2.7", "options": {"thinking": {"type": "enabled"}}}

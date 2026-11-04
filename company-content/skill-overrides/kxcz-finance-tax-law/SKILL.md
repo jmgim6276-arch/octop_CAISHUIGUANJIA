@@ -14,6 +14,8 @@ metadata:
 
 ## 凯旋创智业务适配（2026-11-04）
 
+官方全文入口：`python3 scripts/official_reference.py --reference vat-implementation --output outputs/vat-implementation.md`。固定ID还有 vat-act、nonprofit-transition、construction-pricing。工具以经校验的公网地址连接并保留TLS主机名验证，只读取预设官方资料，不接受任意URL或重定向；不修改通用SSRF规则。结果保留来源、读取时间和哈希，核对实际条文。失败时再使用摘要并明确未获取全文。
+
 检索2026年增值税事项先查《中华人民共和国增值税法》及其实施条例，旧暂行条例内容只用于历史事项。references/kxcz-policy-baseline.md 提供已核对的官方入口和核对日期，不能当作完整现行法库或声称实时全文抓取。网络受安全规则拦截时如实说明，保留安全校验，使用已核对摘要并给官方链接、待复核范围。
 
 # 的财税法skills

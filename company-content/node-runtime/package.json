@@ -1,0 +1,9 @@
+{
+  "name": "kxcz-company-skill-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "better-sqlite3": "13.0.3",
+    "exceljs": "4.4.0"
+  }
+}
