@@ -59,6 +59,8 @@ company-skills = [
     "PyPDF2>=3,<4",
     "beautifulsoup4>=4.12",
     "markdownify>=0.14",
+    "kuzu>=0.11,<0.12",
+    "jieba>=0.42,<0.43",
 ]
 # PEP 621 extras — kept so `pip install -e ".[dev]"` keeps working for
 # legacy / CI flows. `uv sync` reads `[dependency-groups].dev` below.
