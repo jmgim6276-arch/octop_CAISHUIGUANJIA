@@ -1,6 +1,6 @@
 {
   "app": {
-    "pageTitle": "Octop - 懂你、帮你、陪你成长的智能伙伴"
+    "pageTitle": "财税管家 · 凯旋创智"
   },
   "layout": {
     "collapsePanel": "收起面板",
@@ -104,6 +104,8 @@
     "PASSWORD_NOT_SET": "该账号通过目录服务登录，没有可修改的本地密码。",
     "PASSWORD_TOO_WEAK": "密码过弱：至少 8 位，且同时包含字母和数字。",
     "SETUP_PASSWORD_WRONG": "启动密码不正确。",
+    "COMPANY_MODEL_CONFIG_INVALID": "公司模型配置有误，请联系管理员检查服务端配置。",
+    "COMPANY_MODEL_UNAVAILABLE": "所选公司模型尚未启用，请重新选择或联系管理员。",
     "SETUP_RATE_LIMITED": "尝试验证次数过多，请稍后再试。",
     "SETUP_TOKEN_INVALID": "向导会话无效或已过期，请重新验证启动密码。",
     "AGENT_NOT_FOUND": "未找到专家。",
@@ -172,7 +174,7 @@
     "PUBLISHED_EXPERT_SLUG_TAKEN": "已存在发布专家 slug：{{slug}}。",
     "PUBLISHED_EXPERT_ALREADY_EXISTS": "该专家已发布为「{{name}}」，请改为刷新已发布模板。",
     "OIDC_BAD_REQUEST": "OIDC 请求无效：{{detail}}",
-    "SSO_IDENTITY_TAKEN": "该登录身份已绑定到其他 Octop 账号。",
+    "SSO_IDENTITY_TAKEN": "该登录身份已绑定到其他财税管家账号。",
     "SSO_UNBIND_REQUIRES_PASSWORD": "请先设置密码再解绑单点登录。",
     "LDAP_BAD_REQUEST": "LDAP 配置无效：{{detail}}",
     "LDAP_UNAVAILABLE": "LDAP 目录服务不可用。请检查服务器地址与绑定凭证。",
@@ -578,7 +580,7 @@
   },
   "setupWizard": {
     "title": "设置向导",
-    "subtitle": "欢迎使用 Octop",
+    "subtitle": "欢迎使用财税管家",
     "stepPassword": "设置密码",
     "stepMigrate": "迁移 OpenClaw",
     "stepScene": "应用场景",
@@ -635,7 +637,7 @@
     },
     "password": {
       "title": "设置登录密码",
-      "desc": "初始密码已随机生成并保存在 ~/octop-login.txt 文件中。请在下方「当前密码」中输入该密码，然后设置您的新密码。",
+      "desc": "初始密码已随机生成并保存在 ~/kxcz-login.txt 文件中。请在下方「当前密码」中输入该密码，然后设置您的新密码。",
       "currentPassword": "当前密码",
       "newPassword": "新密码",
       "confirmPassword": "确认新密码",
@@ -993,7 +995,7 @@
     "defaultModeLabel": "默认对话模式",
     "defaultModeHint": "新建对话时使用的 Ask / Plan / Craft 模式；Craft 为完整执行模式。已有对话不受影响。",
     "skillPackagesLabel": "可选技能包",
-    "skillPackagesHint": "创建时挂载选中的技能包（需本地存储，且根目录为 /）。",
+    "skillPackagesHint": "创建时挂载选中的技能包，支持本地完整环境或本地文件系统。",
     "skillPackagesUnsupportedHint": "当前沙箱无法直接挂载技能包目录，但仍可使用“复制技能”在工作区创建独立副本。",
     "skillPackagesClearFailed": "已保存后端设置，但清除已挂载技能包失败",
     "skillPackagesPlaceholder": "选择技能包",
@@ -1060,6 +1062,8 @@
     "goToAdmin": "前往配置",
     "backendLabel": "存储后端",
     "backendRootDir": "存储根目录",
+    "automaticWorkspacePath": "下载 / .kxcz / 专家 ID",
+    "automaticWorkspaceHint": "创建时自动建立独立文件夹，无需选择位置；每位专家的文件分别存放。",
     "backendRootDirPlaceholder": "浏览并选择目录",
     "backendRootDirDesc": "默认使用文件系统的根目录（POSIX 为 `/`，Windows 为所在盘符）。也可浏览并选择其他目录。",
     "backendRootDirDescContainer": "当前运行在容器环境中，默认使用文件系统根目录 `/`（容器本身已是隔离边界）。也可浏览并选择其他目录。",
@@ -2251,8 +2255,8 @@
     "pptx": "PPT 演示",
     "file_reader": "文件读取",
     "news": "资讯获取",
-    "octop-assistant": "Octop 助手",
-    "octop_assistant": "Octop 助手",
+    "octop-assistant": "财税管家助手",
+    "octop_assistant": "财税管家助手",
     "daily-hot-news": "每日热点",
     "stock-info": "股票信息",
     "cvm-ai-doctor": "CVM AI 诊断",
@@ -2823,7 +2827,7 @@
   },
   "environments": {
     "title": "环境变量",
-    "description": "全局变量保存在 ~/.octop/env，所有智能体的 shell / Docker 会继承。单个智能体的变量写入其工作区 .env，执行时覆盖同名全局变量。搜索类 API Key 请放全局，以便工具完成注册。",
+    "description": "全局变量保存在 ~/.kxcz/env，所有智能体的 shell / Docker 会继承。单个智能体的变量写入其工作区 .env，执行时覆盖同名全局变量。搜索类 API Key 请放全局，以便工具完成注册。",
     "secretGuide": "需要腾讯云密钥？",
     "secretGuideLink": "前往获取",
     "key": "键",
@@ -3780,12 +3784,12 @@
       "restartCancel": "取消",
       "restartSuccess": "重启成功，正在刷新页面...",
       "restartReadyHint": "服务已恢复，页面即将自动刷新。",
-      "restartTimeout": "重启超时，请手动执行：octop service restart",
+      "restartTimeout": "重启超时，请手动执行：kxcz service restart",
       "restartFailed": "重启请求失败，请检查服务状态后重试",
       "releaseNotes": "更新说明",
       "updateModalTitle": "发现新版本",
       "guideTitle": "按安装方式更新",
-      "guideIntro": "若不能使用左侧一键升级，请按你的安装方式选择下方命令。升级后请重启服务；配置与数据默认保留在 ~/.octop（或 OCTOP_HOME）。",
+      "guideIntro": "若不能使用左侧一键升级，请按你的安装方式选择下方命令。升级后请重启服务；配置与数据默认保留在 ~/.kxcz（或 OCTOP_HOME）。",
       "guideDataNote": "升级不会清空本机数据：用户账号、专家、对话与记忆、技能、通道与模型配置等均保存在工作目录中，重新安装或更新软件本身即可继续使用。",
       "guide": {
         "ui": {
@@ -3794,7 +3798,7 @@
         },
         "installer": {
           "title": "一键安装脚本",
-          "body": "若你是用官方安装脚本装的，重新执行同一安装命令即可自动升级到最新版（会复用 ~/.octop 下的环境与数据）。"
+          "body": "若你是用官方安装脚本装的，重新执行同一安装命令即可自动升级到最新版（会复用 ~/.kxcz 下的环境与数据）。"
         },
         "cli": {
           "title": "CLI：octop update",
@@ -3810,7 +3814,7 @@
         },
         "docker": {
           "title": "Docker",
-          "body": "Docker 部署请重新构建并启动镜像，并继续挂载原有数据卷（~/.octop 或 octop-data），避免丢数据："
+          "body": "Docker 部署请重新构建并启动镜像，并继续挂载原有数据卷（~/.kxcz 或 octop-data），避免丢数据："
         },
         "restart": {
           "title": "升级后重启",
@@ -3916,7 +3920,6 @@
     "greeting": "嗨！你专属的智能伙伴来啦～",
     "teamHeading": "#{{name}}",
     "teamNameFallback": "团队",
-    "mascotSwitchHint": "点一下换个表情～",
     "descriptionWithAgentSuffix": "无论工作还是生活，说出你的想法",
     "descriptionWithTeamSuffix": "这是一个专家团队，成员会一起回答你的问题",
     "description": "无论工作还是生活，说出你的想法，我来搞定",
@@ -5136,7 +5139,7 @@
     "macPermissionsGuideDesc": "依赖已安装。要捕获并操控本机桌面，还需授权「{{permissions}}」。",
     "macPermStep1": "打开「系统设置 → 隐私与安全性」",
     "macPermStep2": "在「{{permissions}}」中勾选运行 Octop 的终端或应用",
-    "macPermStep3": "重启 Octop（octop run），再回到本页点击「重新检测」",
+    "macPermStep3": "重启 Octop（kxcz run），再回到本页点击「重新检测」",
     "connectDisabledPerms": "请先在系统设置中开启屏幕录制与辅助功能权限，然后重启 Octop",
     "installDeps": "安装依赖",
     "permScreenRecording": "屏幕录制",
@@ -5323,13 +5326,13 @@
       "finish": "完成"
     },
     "database": {
-      "hint": "选择 Octop 控制面数据（用户、专家、频道等）的存储位置。大多数安装使用默认的本地 SQLite 即可。",
+      "hint": "选择财税管家控制面数据（用户、专家、频道等）的存储位置。大多数安装使用默认的本地 SQLite 即可。",
       "driver": "数据库引擎",
       "sqlite": "SQLite（本地文件）",
       "postgresql": "PostgreSQL",
       "showAdvanced": "展开更多数据库选项",
       "hideAdvanced": "收起高级选项",
-      "sqlitePathHint": "默认保存在 Octop 数据目录下的本地数据库文件。",
+      "sqlitePathHint": "默认保存在财税管家数据目录下的本地数据库文件。",
       "postgresqlBetaTitle": "PostgreSQL 目前处于内测阶段",
       "postgresqlBetaHint": "PostgreSQL 支持仍在内部测试中，可能存在不稳定或其他问题。除非你明确需要 PostgreSQL，否则建议使用 SQLite。",
       "continueWithPostgresql": "使用 PostgreSQL 并继续",
@@ -5354,8 +5357,8 @@
       "label": "启动密码",
       "hint": "首次启动时，服务端会在控制台打印一次性引导密码，并写入下方路径所示文件。",
       "whereTitle": "在哪里找到密码？",
-      "wherePath": "在服务器上打开 {{path}}，或查看启动 Octop 时终端里黄色边框的输出。",
-      "whereDefault": "在服务器上打开 ~/.octop/octop-login.txt，或查看启动 Octop 时终端里黄色边框的输出。",
+      "wherePath": "在服务器上打开 {{path}}，或查看启动财税管家时终端里黄色边框的输出。",
+      "whereDefault": "在服务器上打开 ~/.kxcz/kxcz-login.txt，或查看启动财税管家时终端里黄色边框的输出。",
       "missingFile": "未找到引导密码文件。请在没有用户的状态下重启服务器以重新生成。",
       "wrong": "密码错误。",
       "rateLimited": "尝试次数过多，请稍后重试。",
@@ -5365,6 +5368,7 @@
       "username": "用户名",
       "usernameRule": "仅允许字母、数字、下划线和连字符（最长 64 位）。",
       "displayName": "显示名称（可选）",
+      "optionalDetails": "补充资料（可选）",
       "email": "邮箱（可选）",
       "emailInvalid": "请输入有效的邮箱地址",
       "password": "密码",
@@ -5406,8 +5410,25 @@
     "finish": {
       "running": "正在准备工作区…",
       "loginFailed": "自动登录失败，请手动登录。",
-      "providerFailed": "提供商保存失败，登录后请到「模型」页重试。",
+      "providerFailed": "模型配置保存失败，请重试。",
       "fallbackToLogin": "跳过并去登录"
+    },
+    "company": {
+      "title": "选择模型服务",
+      "intro": "使用公司已配置的模型，或自行连接其他服务商。",
+      "source": "模型来源",
+      "recommended": "公司模型",
+      "custom": "自行配置",
+      "noKeyNeeded": "使用公司统一管理的模型服务，无需填写 API Key。",
+      "model": "选择模型",
+      "modelPlaceholder": "请选择要使用的模型",
+      "use": "使用所选模型",
+      "later": "稍后设置",
+      "unavailable": "公司模型尚未启用，可自行配置或稍后设置。",
+      "loadFailed": "暂时无法读取公司模型，可重试或自行配置。",
+      "sync": "同步最新模型",
+      "syncSuccess": "模型列表已同步，请选择需要的模型。",
+      "syncFailed": "暂时无法同步，已保留现有列表。"
     }
   },
   "storage": {
@@ -5646,18 +5667,18 @@
     "submit": "登录",
     "forgotPassword": "忘记密码？",
     "forgotPasswordTitle": "重置密码",
-    "forgotPasswordHelp": "请联系管理员在「用户」页重置。若你维护本机，在安装了 Octop 的电脑上，用运行服务的同一账户执行：",
-    "forgotPasswordCommand": "octop user passwd <用户名> --password <新密码>",
+    "forgotPasswordHelp": "请联系管理员在「用户」页重置。若你维护本机，在安装了财税管家的电脑上，用运行服务的同一账户执行：",
+    "forgotPasswordCommand": "kxcz user passwd <用户名> --password <新密码>",
     "forgotPasswordHint": "可省略 --password，改为交互输入。新密码至少 8 位，需同时包含字母和数字。",
     "forgotPasswordLinux": "打开「终端」后执行上面的命令。若提示找不到 octop，改用：",
     "forgotPasswordMac": "打开「终端」（应用程序 → 实用工具 → 终端）后执行。若提示找不到 octop，改用：",
-    "forgotPasswordUnixPath": "~/.octop/bin/octop user passwd <用户名> --password <新密码>",
+    "forgotPasswordUnixPath": "~/.kxcz/bin/kxcz user passwd <用户名> --password <新密码>",
     "forgotPasswordWindows": "打开 PowerShell 或「命令提示符」后执行上面的命令。若提示找不到 octop，改用：",
-    "forgotPasswordWindowsPs": "& \"$env:USERPROFILE\\.octop\\bin\\octop.cmd\" user passwd <用户名> --password <新密码>",
+    "forgotPasswordWindowsPs": "& \"$env:USERPROFILE\\.kxcz\\bin\\kxcz.cmd\" user passwd <用户名> --password <新密码>",
     "forgotPasswordWindowsCmdLabel": "命令提示符",
-    "forgotPasswordWindowsCmd": "%USERPROFILE%\\.octop\\bin\\octop.cmd user passwd <用户名> --password <新密码>",
+    "forgotPasswordWindowsCmd": "%USERPROFILE%\\.kxcz\\bin\\kxcz.cmd user passwd <用户名> --password <新密码>",
     "forgotPasswordDocker": "先进入容器再执行：",
-    "forgotPasswordDockerCommand": "docker exec -it <容器名> octop user passwd <用户名> --password <新密码>",
+    "forgotPasswordDockerCommand": "docker exec -it <容器名> kxcz user passwd <用户名> --password <新密码>",
     "forgotPasswordOk": "知道了",
     "failed": "登录失败",
     "slideHint": "拖动滑块到最右侧完成验证",
@@ -5674,7 +5695,7 @@
       "misconfigured": "单点登录配置有误。",
       "invalid_token": "身份提供商返回了无效令牌。",
       "exchange": "无法验证身份提供商登录。",
-      "identity_taken": "该登录身份已绑定到其他 Octop 账号。",
+      "identity_taken": "该登录身份已绑定到其他财税管家账号。",
       "generic": "单点登录失败，请重试。"
     },
     "providerKind": {
@@ -5693,7 +5714,7 @@
   },
   "invite": {
     "title": "邀请注册",
-    "subtitle": "输入邀请码，创建账号，即可开始使用 Octop。",
+    "subtitle": "输入邀请码，创建账号，即可开始使用财税管家。",
     "stepCode": "邀请码",
     "stepAccount": "创建账号",
     "stepDone": "完成",
@@ -6561,7 +6582,7 @@
     "uninstallFailed": "卸载失败",
     "uninstallConfirm": "确定卸载插件 {{id}}？",
     "empty": "尚未安装插件",
-    "adminHint": "插件安装在服务器 ~/.octop/plugins/。此页面仅用于安装、重载、全局启停、查看详情和卸载。",
+    "adminHint": "插件安装在服务器 ~/.kxcz/plugins/。此页面仅用于安装、重载、全局启停、查看详情和卸载。",
     "guideTitle": "如何开发并导入插件",
     "guideDevelopTitle": "1. 开发",
     "guideDevelopBody": "创建一个包含 plugin.yaml 与入口 Python 文件（如 main.py）的目录。plugin.yaml 需包含 id、version、name、kind（tool / skill / hook）和 entry。setup(ctx) 中：tool → ctx.tool(...)；skill → ctx.skills(\"skills\")；hook → ctx.middleware(...)。仓库 plugins/ 下有三类 demo 可参考。",
@@ -6948,7 +6969,7 @@
     "later": "稍后更新",
     "addToHomeScreen": "添加到主屏幕",
     "close": "关闭",
-    "installAsAppDesc": "将 Octop 安装为 App，随时一键打开。",
+    "installAsAppDesc": "将财税管家安装为 App，随时一键打开。",
     "iosStep1Prefix": "点击底部工具栏的",
     "iosStep1Suffix": "分享按钮",
     "iosStep2": "向下滚动，点击「添加到主屏幕」",
@@ -6957,7 +6978,7 @@
     "desktopGuideDesc": "浏览器尚未准备好一键安装。请按以下方式操作，或刷新页面后再点 Header 中的安装按钮。",
     "desktopStep1Prefix": "查看地址栏右侧的",
     "desktopStep1Suffix": "安装图标并点击",
-    "desktopStep2": "或打开浏览器菜单，选择「{{action}} Octop」/ Install Octop",
+    "desktopStep2": "或打开浏览器菜单，选择「{{action}} 财税管家」/ Install 财税管家",
     "desktopStep3": "确认安装后，可从桌面或程序坞一键打开",
     "desktopHint": "通过局域网 IP 访问时需使用 HTTPS，否则浏览器不会提供安装选项。",
     "menuActionApply": "应用",

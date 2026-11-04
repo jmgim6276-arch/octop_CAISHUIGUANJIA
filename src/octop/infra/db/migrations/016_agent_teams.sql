@@ -1,5 +1,5 @@
 -- Schema v16: team hosts are ordinary agents with kind=team.
--- Roster lives in the host workspace `.octop/manifest.json`, not a member table.
+-- Roster lives in the host workspace `.kxcz/manifest.json`, not a member table.
 
 ALTER TABLE agents ADD COLUMN kind TEXT NOT NULL DEFAULT 'expert';
 

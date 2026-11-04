@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Form, Input, Select } from "antd";
+import { Form, Input, Select, Typography } from "antd";
 import RootDirSelect from "./RootDirSelect";
 import { MinusCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,8 +23,8 @@ interface AgentBackendFieldsProps {
   backendsLoading: boolean;
   backendChoice: string;
   pathMappings: PathMapping[];
-  /** ``create`` fills empty root_dir with the filesystem default; ``edit`` leaves existing values. */
-  rootDirMode?: "create" | "edit";
+  /** ``auto`` creates an independent workspace; ``edit`` preserves the existing path. */
+  rootDirMode?: "auto" | "create" | "edit";
   disabled?: boolean;
   /** Skip local ``/filesystem/defaults`` (peer experts have no host tree here). */
   skipHostFilesystem?: boolean;
@@ -58,7 +58,7 @@ export default function AgentBackendFields({
     | undefined;
 
   useEffect(() => {
-    if (skipHostFilesystem) {
+    if (skipHostFilesystem || rootDirMode === "auto") {
       setFsDefaults(null);
       return;
     }
@@ -73,7 +73,7 @@ export default function AgentBackendFields({
     return () => {
       cancelled = true;
     };
-  }, [skipHostFilesystem]);
+  }, [skipHostFilesystem, rootDirMode]);
 
   useEffect(() => {
     if (!fsDefaults || rootDirMode !== "create") return;
@@ -195,35 +195,41 @@ export default function AgentBackendFields({
         </div>
       ) : null}
 
-      {(backendChoice === "local_shell" || backendChoice === "filesystem") && (
-        <>
+      {rootDirMode === "auto" &&
+        (backendChoice === "local_shell" || backendChoice === "filesystem") && (
           <Form.Item
-            name="root_dir"
             label={t("experts.backendRootDir")}
-            initialValue={
-              rootDirMode === "create"
-                ? fsDefaults?.default_root_dir
-                : undefined
+            extra={
+              <span style={{ color: "var(--fn-text-secondary)" }}>
+                {t("experts.automaticWorkspaceHint")}
+              </span>
             }
           >
-            <RootDirSelect
-              treeRoots={treeRoots}
-              disabled={disabled || rootDirMode === "edit"}
-            />
+            <Typography.Text>
+              {t("experts.automaticWorkspacePath")}
+            </Typography.Text>
           </Form.Item>
-          <div style={{ margin: "-8px 0 12px" }}>
-            {rootDirMode === "edit" ? (
-              <p
-                style={{
-                  fontSize: 12,
-                  color: "var(--fn-text-tertiary)",
-                  margin: 0,
-                }}
-              >
-                {t("experts.backendRootDirImmutableHint")}
-              </p>
-            ) : (
-              <>
+        )}
+
+      {rootDirMode !== "auto" &&
+        (backendChoice === "local_shell" || backendChoice === "filesystem") && (
+          <>
+            <Form.Item
+              name="root_dir"
+              label={t("experts.backendRootDir")}
+              initialValue={
+                rootDirMode === "create"
+                  ? fsDefaults?.default_root_dir
+                  : undefined
+              }
+            >
+              <RootDirSelect
+                treeRoots={treeRoots}
+                disabled={disabled || rootDirMode === "edit"}
+              />
+            </Form.Item>
+            <div style={{ margin: "-8px 0 12px" }}>
+              {rootDirMode === "edit" ? (
                 <p
                   style={{
                     fontSize: 12,
@@ -231,26 +237,37 @@ export default function AgentBackendFields({
                     margin: 0,
                   }}
                 >
-                  {fsDefaults?.in_container
-                    ? t("experts.backendRootDirDescContainer")
-                    : t("experts.backendRootDirDesc")}
+                  {t("experts.backendRootDirImmutableHint")}
                 </p>
-                <p
-                  style={{
-                    fontSize: 12,
-                    color: "var(--fn-text-tertiary)",
-                    margin: "4px 0 0",
-                  }}
-                >
-                  {fsDefaults?.jail_enforced
-                    ? t("experts.backendRootDirJailHint")
-                    : t("experts.backendRootDirPathLimitHint")}
-                </p>
-              </>
-            )}
-          </div>
-        </>
-      )}
+              ) : (
+                <>
+                  <p
+                    style={{
+                      fontSize: 12,
+                      color: "var(--fn-text-tertiary)",
+                      margin: 0,
+                    }}
+                  >
+                    {fsDefaults?.in_container
+                      ? t("experts.backendRootDirDescContainer")
+                      : t("experts.backendRootDirDesc")}
+                  </p>
+                  <p
+                    style={{
+                      fontSize: 12,
+                      color: "var(--fn-text-tertiary)",
+                      margin: "4px 0 0",
+                    }}
+                  >
+                    {fsDefaults?.jail_enforced
+                      ? t("experts.backendRootDirJailHint")
+                      : t("experts.backendRootDirPathLimitHint")}
+                  </p>
+                </>
+              )}
+            </div>
+          </>
+        )}
 
       {backendChoice === "composite" && (
         <>

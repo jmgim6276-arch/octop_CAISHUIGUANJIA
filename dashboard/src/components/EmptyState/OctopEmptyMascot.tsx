@@ -8,7 +8,7 @@ interface OctopEmptyMascotProps {
 }
 
 /**
- * Octop empty-state mascot image with shared sizing.
+ * Company mark with shared empty-state sizing; retains the existing component API.
  * Use inside custom empty UIs or pass as ``EmptyState`` icon /
  * antd ``Empty`` ``image``.
  */

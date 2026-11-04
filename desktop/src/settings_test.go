@@ -6,6 +6,17 @@ import (
 	"testing"
 )
 
+func TestFreshSettingsUseCompanyHome(t *testing.T) {
+	t.Setenv("OCTOP_HOME", "")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := octopHome(); got != filepath.Join(home, ".kxcz") {
+		t.Fatalf("unexpected home %s", got)
+	}
+}
+
 func TestLoadSettingsMigratesLegacyPreventSleepMac(t *testing.T) {
 	temp := t.TempDir()
 	t.Setenv("OCTOP_HOME", temp)

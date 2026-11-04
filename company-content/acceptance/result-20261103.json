@@ -1,0 +1,95 @@
+{
+  "date": "2026-11-03",
+  "scope": "Three synthetic acceptance scenarios; not an exhaustive business or regulatory validation",
+  "status": "passed",
+  "cases": [
+    {
+      "id": "consultation",
+      "agent_id": "40XF2D",
+      "files": [
+        {
+          "name": "consultation.md",
+          "bytes": 4964,
+          "sha256": "94692fb2e5bf9f2adad92c6d30d3cd52eede4dfb59454bef9cda5151fd869544",
+          "workspace_relative_path": "outputs/acceptance-20261103/consultation.md"
+        },
+        {
+          "name": "consultation.docx",
+          "bytes": 4733,
+          "sha256": "ed89d411ec32a08698f95ad225dcd6023a84bfbd48fd2e77a463de806b3d205a",
+          "workspace_relative_path": "outputs/acceptance-20261103/consultation.docx"
+        }
+      ]
+    },
+    {
+      "id": "tax-risk",
+      "agent_id": "A5WCQ9",
+      "files": [
+        {
+          "name": "tax-risk.xlsx",
+          "bytes": 11946,
+          "sha256": "cce762c2e37669b44907c59d3ef4a7185e26ffae09bb4b446b66c8c20a28244d",
+          "workspace_relative_path": "outputs/acceptance-20261103/tax-risk.xlsx",
+          "formula_count": 6,
+          "cached_results_verified": true
+        },
+        {
+          "name": "tax-risk.md",
+          "bytes": 9302,
+          "sha256": "3d228f65c503f3a1ada88d410ac8acd7d2cd03c942559f9d994520e50e315ce3",
+          "workspace_relative_path": "outputs/acceptance-20261103/tax-risk.md"
+        }
+      ]
+    },
+    {
+      "id": "financial-analysis",
+      "agent_id": "BRY0CP",
+      "files": [
+        {
+          "name": "financial-analysis.xlsx",
+          "bytes": 10952,
+          "sha256": "8e188eca11c3d1acf92b5f97d283fa9e06385bbdd12e4e8c6dcefbaca15ec98c",
+          "workspace_relative_path": "outputs/acceptance-20261103/financial-analysis.xlsx",
+          "formula_count": 50,
+          "cached_results_verified": true
+        },
+        {
+          "name": "financial-analysis.md",
+          "bytes": 12113,
+          "sha256": "aad6b671d49cbefe6bcff418929b78e61ec6fb6a1a77bd9fbf496ef06c370a89",
+          "workspace_relative_path": "outputs/acceptance-20261103/financial-analysis.md"
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "focused_tests_passed": 6,
+    "word_pages_visually_checked": 3,
+    "financial_numeric_checks": 11,
+    "financial_changed_input_checks": 4,
+    "risk_numeric_and_direction_checks": 6,
+    "risk_changed_input_checks": 4
+  },
+  "fixes": [
+    "Windows python3 resolves to the isolated development interpreter",
+    "Workbook summary rates and percentage-point units corrected",
+    "Workbook generation uses workspace-relative output paths",
+    "Insufficient data no longer produces a default low-risk enterprise rating",
+    "Local workbook recalculation fills preview caches while retaining formulas and backups",
+    "Long narrative rows in the risk workbook wrap without clipping"
+  ],
+  "model_requests": "Used existing configured provider; synthetic prompts only",
+  "real_business_data_used": false,
+  "installer_autoseeding": false,
+  "original_installation_modified": false,
+  "health": {
+    "8088": true,
+    "8089": true
+  },
+  "renderer_source": {
+    "url": "https://download.documentfoundation.org/libreoffice/stable/26.8.2/win/x86_64/LibreOffice_26.8.2_Win_x86-64.msi.mirrorlist",
+    "sha256": "ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a",
+    "installed_location": ".tools/libreoffice-26.8.2",
+    "system_installation": false
+  }
+}

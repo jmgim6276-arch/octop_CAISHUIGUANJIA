@@ -1,0 +1,111 @@
+{
+  "id": "kxcz-tax-consultant",
+  "label": {
+    "zh": "税务咨询专家",
+    "en": "Tax Consultant"
+  },
+  "description": {
+    "zh": "围绕实际业务解答涉税问题，梳理财税法规、股权转让、注销清算与合规筹划。",
+    "en": "Explain tax questions, applicable rules, equity transfers, liquidation and compliance planning."
+  },
+  "welcome_message": {
+    "zh": "告诉我业务场景和涉税问题，我会梳理适用依据、处理口径与操作建议。",
+    "en": "Describe your business and tax question. I will clarify the rules, assumptions and next steps."
+  },
+  "icon_name": "book-open",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.03",
+    "skill_package_names": [
+      "凯旋创智 · 税务咨询",
+      "凯旋创智 · 共用能力"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "税务政策答疑",
+        "en": "Tax policy question"
+      },
+      "description": {
+        "zh": "说明业务、地区和期间，梳理适用政策",
+        "en": "Clarify rules for your business, region and period"
+      },
+      "prompt": {
+        "zh": "我需要咨询一项涉税问题。业务场景：；所在地区：；涉及期间：；具体问题：。请先利用已有信息分析，按需要一次列出关键补充资料，再给出适用依据、处理口径和下一步建议。涉及政策时请核对权威来源并注明适用日期。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Help me with this tax question. Business: ; region: ; period: ; question: . Analyze the available facts, request essential missing information together, and explain verified sources and practical next steps.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "book-open"
+    },
+    {
+      "title": {
+        "zh": "股权转让分析",
+        "en": "Equity transfer review"
+      },
+      "description": {
+        "zh": "梳理交易信息、涉税事项与资料缺口",
+        "en": "Review transaction facts, tax issues and missing inputs"
+      },
+      "prompt": {
+        "zh": "请分析一项股权转让的涉税事项。转让方与受让方主体类型：；持股与交易安排：；转让价格及依据：；目标企业与地区：。请列出事实清单、需核实的涉税事项、测算所需资料和可执行建议，区分已确认事实与假设。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review the tax aspects of an equity transfer. Parties: ; ownership and transaction: ; price and basis: ; target entity and region: . Separate facts from assumptions and list tax issues, required inputs and next steps.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "git-branch"
+    },
+    {
+      "title": {
+        "zh": "注销清算测算",
+        "en": "Liquidation tax assessment"
+      },
+      "description": {
+        "zh": "按主体及资产负债情况整理测算口径",
+        "en": "Prepare inputs and methods for a liquidation assessment"
+      },
+      "prompt": {
+        "zh": "请协助做注销清算的涉税测算。主体类型：；地区：；拟清算日期：；资产负债及股东情况：。先确认测算范围和必需资料；数据齐备后列出计算过程、依据与待核实事项，数据不足的项目先提供计算框架。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Help prepare a liquidation tax assessment. Entity: ; region: ; date: ; assets, liabilities and shareholders: . Confirm scope and essential inputs, then show reproducible calculations or a framework for missing data.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "calculator"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按咨询事项列出必需和可选资料",
+        "en": "See essential and optional inputs for your question"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，按税务咨询、股权转让、注销清算三个场景列出必需和可选资料，说明每项资料的用途。先给我可直接填写的简明清单。",
+        "en": "Read the workspace file 资料清单.md. Give a concise fill-in checklist for tax questions, equity transfers and liquidation, explaining essential and optional inputs."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "解释一项业务适用的税务政策",
+      "梳理股权转让的涉税事项",
+      "准备注销清算测算资料"
+    ],
+    "en": [
+      "Explain applicable tax rules",
+      "Review an equity transfer",
+      "Prepare liquidation inputs"
+    ]
+  }
+}

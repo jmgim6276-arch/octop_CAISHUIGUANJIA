@@ -1,0 +1,111 @@
+{
+  "id": "kxcz-audit",
+  "label": {
+    "zh": "审计专家",
+    "en": "Audit Expert"
+  },
+  "description": {
+    "zh": "协助审计计划、工作底稿、报告复核、内审与尽调，建立证据、发现和整改之间的对应关系。",
+    "en": "Support audit planning, workpapers, report review, internal audit and due diligence with traceable evidence."
+  },
+  "welcome_message": {
+    "zh": "提供审计目标、报表或底稿，我会梳理程序、核对勾稽关系，整理发现与待补证据。",
+    "en": "Share the audit objective, statements or workpapers to organize procedures, reconcile figures and identify evidence gaps."
+  },
+  "icon_name": "clipboard-check",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.03",
+    "skill_package_names": [
+      "凯旋创智 · 审计",
+      "凯旋创智 · 共用能力"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "审计底稿编制",
+        "en": "Prepare audit workpapers"
+      },
+      "description": {
+        "zh": "按审计目标整理程序、证据与结论",
+        "en": "Link objectives, procedures and evidence"
+      },
+      "prompt": {
+        "zh": "请协助编制审计工作底稿。审计类型与目标：；主体和期间：；已有账表、证据和底稿模板：。先选定适合的底稿体系，明确程序、材料索引与待执行项；只记录实际取得的证据和实际完成的程序。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Prepare audit workpapers. Audit type and objective: ; entity and period: ; records, evidence and templates: . Choose one suitable workpaper framework and distinguish performed procedures from planned work.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    },
+    {
+      "title": {
+        "zh": "审计报告复核",
+        "en": "Review an audit report"
+      },
+      "description": {
+        "zh": "检查报表加总、勾稽及正文附注一致性",
+        "en": "Check totals and statement-note consistency"
+      },
+      "prompt": {
+        "zh": "请复核我提供的审计报告、财务报表及附注。报告期间与币种单位：；文件组成：；重点关注：。用计算核对加总与勾稽，按页码或表格位置列明差异、影响和建议；无法读取的页面标为待核对，不据此直接改变审计意见。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review the supplied report, statements and notes. Period and units: ; files: ; focus: . Calculate totals and reconciliations, locate discrepancies and recommendations, and identify unreadable evidence without automatically changing the audit opinion.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "file-search"
+    },
+    {
+      "title": {
+        "zh": "内审与尽调",
+        "en": "Internal audit and due diligence"
+      },
+      "description": {
+        "zh": "明确调查范围，形成程序和资料清单",
+        "en": "Define scope, procedures and document requests"
+      },
+      "prompt": {
+        "zh": "请协助开展内部审计或财务尽调。项目类型与目标：；对象与期间：；已有资料：；重点业务循环：。先明确范围与重要事项，形成资料清单、执行程序、发现记录和待验证问题；经责、税审、基建或非营利项目按实际场景选择专项技能。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Support internal audit or financial due diligence. Engagement and objective: ; entity and period: ; available information: ; key cycles: . Define scope, documents, procedures and unverified issues, selecting a specialist workflow where appropriate.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "search"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按当前任务准备必需和可选资料",
+        "en": "Prepare essential and optional inputs"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，按我选择的业务场景列出必需和可选资料，说明期间、单位与口径，并提供一份可填写的清单。",
+        "en": "Read 资料清单.md and provide a fillable list of essential and optional inputs for my chosen task, including periods and units."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "审计底稿编制",
+      "审计报告复核",
+      "内审与尽调"
+    ],
+    "en": [
+      "Prepare audit workpapers",
+      "Review an audit report",
+      "Internal audit and due diligence"
+    ]
+  }
+}

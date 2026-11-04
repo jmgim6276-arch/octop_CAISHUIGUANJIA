@@ -1,0 +1,112 @@
+{
+  "id": "kxcz-cross-border-tax",
+  "label": {
+    "zh": "跨境财税专家",
+    "en": "Cross-border Finance and Tax Expert"
+  },
+  "description": {
+    "zh": "协助外贸、跨境电商对账与财税合规分析，梳理 CRS、海外信托及跨境交易资料。",
+    "en": "Support trade and ecommerce reconciliations, cross-border tax analysis, CRS and overseas trust document review."
+  },
+  "welcome_message": {
+    "zh": "提供涉及国家、业务流程和交易资料，我会核对币种与期间，梳理跨境对账和合规事项。",
+    "en": "Share jurisdictions, business flows and transaction records to reconcile currencies, periods and compliance questions."
+  },
+  "icon_name": "globe",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.03",
+    "skill_package_names": [
+      "凯旋创智 · 跨境财税",
+      "凯旋创智 · 共用能力",
+      "凯旋创智 · 外部服务工具"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "外贸财税咨询",
+        "en": "Trade finance and tax"
+      },
+      "description": {
+        "zh": "梳理进出口业务、收付汇与核算资料",
+        "en": "Review trade flows, settlements and records"
+      },
+      "prompt": {
+        "zh": "请分析外贸业务的财税事项。主体与涉及国家地区：；交易与物流流程：；期间和币种：；合同、报关与收付汇资料：。先梳理货流、资金流和单证对应关系，再列出核算、申报或退税需核实的问题；适用政策和协定以实际条件核对。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review a foreign-trade transaction. Entities and jurisdictions: ; trade and logistics flows: ; period and currencies: ; contracts, customs and settlement records: . Reconcile records and identify accounting and filing questions using verified conditions.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "globe"
+    },
+    {
+      "title": {
+        "zh": "跨境电商对账",
+        "en": "Ecommerce reconciliation"
+      },
+      "description": {
+        "zh": "核对平台销售、退款、费用与到账差异",
+        "en": "Reconcile sales, refunds, fees and payouts"
+      },
+      "prompt": {
+        "zh": "请协助跨境电商对账。平台与店铺：；主体、国家地区和期间：；币种与汇率来源：；销售、退款、平台费及到账明细：。按币种和结算周期核对差额，区分时点、费用与待查项；没有真实外部服务连接时使用我上传的导出文件。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Reconcile ecommerce sales and settlements. Platform and store: ; entity, jurisdictions and period: ; currencies and FX source: ; sales, refunds, fees and payouts: . Separate timing, fees and unresolved differences, using uploaded exports when no service connection is configured.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "calculator"
+    },
+    {
+      "title": {
+        "zh": "CRS 与信托资料梳理",
+        "en": "CRS and trust documents"
+      },
+      "description": {
+        "zh": "确认身份、辖区与资料缺口后形成核查清单",
+        "en": "Clarify status, jurisdictions and evidence gaps"
+      },
+      "prompt": {
+        "zh": "请协助梳理 CRS 或海外信托相关事项。咨询目标：；涉及主体与辖区：；已确认的税收居民身份信息：；已有架构或账户资料：。先确认适用范围，列出必要事实、依据核验和资料缺口；身份与申报义务不明确时保持待确认，不以架构名称直接下结论。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review CRS or overseas trust questions. Objective: ; entities and jurisdictions: ; confirmed tax-residency information: ; structures or account records: . Establish scope and evidence gaps before assessing status or reporting duties.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "files"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按当前任务准备必需和可选资料",
+        "en": "Prepare essential and optional inputs"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，按我选择的业务场景列出必需和可选资料，说明期间、单位与口径，并提供一份可填写的清单。",
+        "en": "Read 资料清单.md and provide a fillable list of essential and optional inputs for my chosen task, including periods and units."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "外贸财税咨询",
+      "跨境电商对账",
+      "CRS 与信托资料梳理"
+    ],
+    "en": [
+      "Trade finance and tax",
+      "Ecommerce reconciliation",
+      "CRS and trust documents"
+    ]
+  }
+}

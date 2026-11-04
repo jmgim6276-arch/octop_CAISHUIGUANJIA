@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-WORKSPACE="${OCTOP_WORKSPACE:-$HOME/.octop/workspace}"
+WORKSPACE="${OCTOP_WORKSPACE:-$HOME/.kxcz/workspace}"
 MEMORY_INDEX="$WORKSPACE/MEMORY.md"
 CHILD_DIR="$WORKSPACE/memory/child"
 

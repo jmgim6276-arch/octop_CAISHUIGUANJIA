@@ -1,6 +1,6 @@
 {
   "app": {
-    "pageTitle": "Octop - An intelligent partner that understands you, helps you, and grows with you"
+    "pageTitle": "财税管家 · 凯旋创智"
   },
   "layout": {
     "collapsePanel": "Collapse panel",
@@ -104,6 +104,8 @@
     "PASSWORD_NOT_SET": "This account signs in through a directory and has no local password to change.",
     "PASSWORD_TOO_WEAK": "Password is too weak: at least 8 characters with letters and digits.",
     "SETUP_PASSWORD_WRONG": "Incorrect setup password.",
+    "COMPANY_MODEL_CONFIG_INVALID": "Company model configuration is invalid. Ask an administrator to check the server settings.",
+    "COMPANY_MODEL_UNAVAILABLE": "The selected company model is unavailable. Choose another or contact an administrator.",
     "SETUP_RATE_LIMITED": "Too many setup password attempts. Try again later.",
     "SETUP_TOKEN_INVALID": "Setup session is invalid or expired. Verify the setup password again.",
     "AGENT_NOT_FOUND": "Agent not found.",
@@ -172,7 +174,7 @@
     "PUBLISHED_EXPERT_SLUG_TAKEN": "Published expert slug {{slug}} already exists.",
     "PUBLISHED_EXPERT_ALREADY_EXISTS": "This agent is already published as “{{name}}”. Refresh the published template instead.",
     "OIDC_BAD_REQUEST": "Invalid OIDC request: {{detail}}",
-    "SSO_IDENTITY_TAKEN": "This login is already linked to another Octop account.",
+    "SSO_IDENTITY_TAKEN": "This login is already linked to another 财税管家 account.",
     "SSO_UNBIND_REQUIRES_PASSWORD": "Set a password before unlinking single sign-on.",
     "LDAP_BAD_REQUEST": "Invalid LDAP configuration: {{detail}}",
     "LDAP_UNAVAILABLE": "The LDAP directory is unavailable. Check the server address and bind credentials.",
@@ -578,7 +580,7 @@
   },
   "setupWizard": {
     "title": "Setup Wizard",
-    "subtitle": "Welcome to Octop",
+    "subtitle": "Welcome to 财税管家",
     "stepPassword": "Set Password",
     "stepMigrate": "Migrate OpenClaw",
     "stepScene": "Scene",
@@ -635,7 +637,7 @@
     },
     "password": {
       "title": "Set Login Password",
-      "desc": "An initial password was randomly generated and saved to ~/octop-login.txt. Please enter it in the \"Current Password\" field below, then set your new password.",
+      "desc": "An initial password was randomly generated and saved to ~/kxcz-login.txt. Please enter it in the \"Current Password\" field below, then set your new password.",
       "currentPassword": "Current Password",
       "newPassword": "New Password",
       "confirmPassword": "Confirm New Password",
@@ -944,7 +946,7 @@
     "agentName": "Name",
     "agentDescription": "Description",
     "customIdLabel": "Custom ID (optional)",
-    "customIdHint": "Leave empty to auto-generate. Cannot be changed after creation; used as the workspace directory name (~/.octop/agents/<ID>/).",
+    "customIdHint": "Leave empty to auto-generate. Cannot be changed after creation; used as the workspace directory name (~/.kxcz/agents/<ID>/).",
     "customIdPlaceholder": "e.g. my-writer",
     "customIdInvalid": "ID must be 3-64 letters/digits/underscores/hyphens, starting and ending with a letter or digit",
     "customIdReserved": "ID \"{{id}}\" is reserved, please choose another",
@@ -993,7 +995,7 @@
     "defaultModeLabel": "Default Conversation Mode",
     "defaultModeHint": "Ask / Plan / Craft mode for new conversations; Craft is the full-execution mode. Existing conversations are unaffected.",
     "skillPackagesLabel": "Optional Skill Packages",
-    "skillPackagesHint": "Mount packages at create time (local storage with root /).",
+    "skillPackagesHint": "Mount selected packages when creating an expert with a local shell or filesystem.",
     "skillPackagesUnsupportedHint": "This sandbox cannot mount skill-package directories directly. You can still use Copy skills to create independent workspace copies.",
     "skillPackagesClearFailed": "Backend settings saved, but clearing mounted skill packages failed",
     "skillPackagesPlaceholder": "Select skill packages",
@@ -1059,6 +1061,8 @@
     "goToAdmin": "Go to Admin",
     "backendLabel": "Storage Backend",
     "backendRootDir": "Storage Root Dir",
+    "automaticWorkspacePath": "Downloads / .kxcz / Expert ID",
+    "automaticWorkspaceHint": "An individual folder is created automatically. No location selection is needed; each expert stores its files separately.",
     "backendRootDirPlaceholder": "Browse and select a directory",
     "backendRootDirDesc": "Defaults to the filesystem root (`/` on POSIX, the home drive on Windows). You may also browse and pick another directory.",
     "backendRootDirDescContainer": "Running in a container: defaults to the filesystem root `/` (the container is already the isolation boundary). You may still browse and pick another directory.",
@@ -2823,7 +2827,7 @@
   },
   "environments": {
     "title": "Environment Variables",
-    "description": "Global variables in ~/.octop/env. Every agent inherits them in shell and Docker. Per-agent values go in that agent's workspace .env (override globals on execute). Search API keys belong here so tools can register.",
+    "description": "Global variables in ~/.kxcz/env. Every agent inherits them in shell and Docker. Per-agent values go in that agent's workspace .env (override globals on execute). Search API keys belong here so tools can register.",
     "secretGuide": "Need Tencent Cloud credentials?",
     "secretGuideLink": "Get them here",
     "key": "Key",
@@ -3780,12 +3784,12 @@
       "restartCancel": "Cancel",
       "restartSuccess": "Restarted successfully, refreshing...",
       "restartReadyHint": "Service is back online. Refreshing shortly.",
-      "restartTimeout": "Restart timed out. Run manually: octop service restart",
+      "restartTimeout": "Restart timed out. Run manually: kxcz service restart",
       "restartFailed": "Restart request failed. Check the service and try again.",
       "releaseNotes": "Release Notes",
       "updateModalTitle": "New Version Available",
       "guideTitle": "Update by install method",
-      "guideIntro": "If the one-click upgrade on the left is unavailable, pick the commands for your install method. Restart after upgrading; data stays in ~/.octop (or OCTOP_HOME).",
+      "guideIntro": "If the one-click upgrade on the left is unavailable, pick the commands for your install method. Restart after upgrading; data stays in ~/.kxcz (or OCTOP_HOME).",
       "guideDataNote": "Upgrades do not wipe local data: accounts, experts, chats and memory, skills, channels, and model settings live in the working directory. Reinstalling or updating the package keeps using that data.",
       "guide": {
         "ui": {
@@ -3794,7 +3798,7 @@
         },
         "installer": {
           "title": "One-line installer",
-          "body": "If you used the official install script, re-run the same install command to upgrade in place (it reuses the environment and data under ~/.octop)."
+          "body": "If you used the official install script, re-run the same install command to upgrade in place (it reuses the environment and data under ~/.kxcz)."
         },
         "cli": {
           "title": "CLI: octop update",
@@ -3810,7 +3814,7 @@
         },
         "docker": {
           "title": "Docker",
-          "body": "Rebuild and restart the image, and keep the same data volume (~/.octop or octop-data) so nothing is lost:"
+          "body": "Rebuild and restart the image, and keep the same data volume (~/.kxcz or octop-data) so nothing is lost:"
         },
         "restart": {
           "title": "Restart after upgrade",
@@ -3916,7 +3920,6 @@
     "greeting": "Hi! Your personal AI sidekick is here",
     "teamHeading": "#{{name}}",
     "teamNameFallback": "Team",
-    "mascotSwitchHint": "Tap to switch the mascot",
     "descriptionWithAgentSuffix": "— share what's on your mind, work or life",
     "descriptionWithTeamSuffix": "— an expert team that answers together",
     "description": "Work or life — just tell me what you need, I'll handle it",
@@ -5136,7 +5139,7 @@
     "macPermissionsGuideDesc": "Dependencies are installed. To capture and control this Mac desktop, grant {{permissions}}.",
     "macPermStep1": "Open System Settings → Privacy & Security",
     "macPermStep2": "Enable the app or terminal running Octop under {{permissions}}",
-    "macPermStep3": "Restart Octop (octop run), then click Recheck on this page",
+    "macPermStep3": "Restart Octop (kxcz run), then click Recheck on this page",
     "connectDisabledPerms": "Grant Screen Recording and Accessibility in System Settings, then restart Octop",
     "installDeps": "Install dependencies",
     "permScreenRecording": "Screen Recording",
@@ -5323,13 +5326,13 @@
       "finish": "Finish"
     },
     "database": {
-      "hint": "Choose where Octop stores control-plane data (users, agents, channels). The default SQLite file works for most installs.",
+      "hint": "Choose where 财税管家 stores control-plane data (users, agents, channels). The default SQLite file works for most installs.",
       "driver": "Database engine",
       "sqlite": "SQLite (local file)",
       "postgresql": "PostgreSQL",
       "showAdvanced": "Show more database options",
       "hideAdvanced": "Hide advanced options",
-      "sqlitePathHint": "Default local database file under the Octop home directory.",
+      "sqlitePathHint": "Default local database file under the 财税管家 home directory.",
       "postgresqlBetaTitle": "PostgreSQL is in beta",
       "postgresqlBetaHint": "PostgreSQL support is currently in internal testing and may be unstable. Prefer SQLite for production unless you specifically need PostgreSQL.",
       "continueWithPostgresql": "Use PostgreSQL and continue",
@@ -5352,10 +5355,10 @@
     },
     "password": {
       "label": "Bootstrap password",
-      "hint": "On first start, Octop prints a one-time bootstrap password in the server terminal and writes it to the file below.",
+      "hint": "On first start, 财税管家 prints a one-time bootstrap password in the server terminal and writes it to the file below.",
       "whereTitle": "Where is the password?",
-      "wherePath": "On the server, open {{path}} or check the yellow banner printed when Octop starts.",
-      "whereDefault": "On the server, open ~/.octop/octop-login.txt or check the yellow banner printed when Octop starts.",
+      "wherePath": "On the server, open {{path}} or check the yellow banner printed when 财税管家 starts.",
+      "whereDefault": "On the server, open ~/.kxcz/kxcz-login.txt or check the yellow banner printed when 财税管家 starts.",
       "missingFile": "Bootstrap password file not found. Restart the server with no users to regenerate it.",
       "wrong": "Wrong password.",
       "rateLimited": "Too many attempts. Wait a minute and try again.",
@@ -5365,6 +5368,7 @@
       "username": "Username",
       "usernameRule": "Letters, digits, '_' or '-' only (max 64).",
       "displayName": "Display name (optional)",
+      "optionalDetails": "Additional details (optional)",
       "email": "Email (optional)",
       "emailInvalid": "Enter a valid email address",
       "password": "Password",
@@ -5406,8 +5410,25 @@
     "finish": {
       "running": "Setting up your workspace…",
       "loginFailed": "Auto-login failed. Please log in manually.",
-      "providerFailed": "Could not save the provider just now. Open the Models page after login to retry.",
+      "providerFailed": "Could not save the model configuration. Please retry.",
       "fallbackToLogin": "Skip and go to login"
+    },
+    "company": {
+      "title": "Choose a model service",
+      "intro": "Use company-configured models or connect another provider.",
+      "source": "Model source",
+      "recommended": "Company models",
+      "custom": "Configure your own",
+      "noKeyNeeded": "Use company-managed model services without entering an API key.",
+      "model": "Choose a model",
+      "modelPlaceholder": "Select a model to use",
+      "use": "Use selected model",
+      "later": "Set up later",
+      "unavailable": "Company models are not enabled yet. Configure your own or set up later.",
+      "loadFailed": "Company models could not be loaded. Retry or configure your own.",
+      "sync": "Sync latest models",
+      "syncSuccess": "Model list synced. Select the models you need.",
+      "syncFailed": "Could not sync models. The existing list is still available."
     }
   },
   "storage": {
@@ -5646,18 +5667,18 @@
     "submit": "Sign in",
     "forgotPassword": "Forgot password?",
     "forgotPasswordTitle": "Reset password",
-    "forgotPasswordHelp": "Ask an administrator to reset it under Users. If you manage this host, run the command below on the machine where Octop is installed, using the same OS account that runs the service.",
-    "forgotPasswordCommand": "octop user passwd <username> --password <new-password>",
+    "forgotPasswordHelp": "Ask an administrator to reset it under Users. If you manage this host, run the command below on the machine where 财税管家 is installed, using the same OS account that runs the service.",
+    "forgotPasswordCommand": "kxcz user passwd <username> --password <new-password>",
     "forgotPasswordHint": "You can omit --password to enter it interactively. New password: at least 8 characters with letters and digits.",
     "forgotPasswordLinux": "Open Terminal, then run the command above. If octop is not found:",
     "forgotPasswordMac": "Open Terminal (Applications → Utilities → Terminal), then run the command above. If octop is not found:",
-    "forgotPasswordUnixPath": "~/.octop/bin/octop user passwd <username> --password <new-password>",
+    "forgotPasswordUnixPath": "~/.kxcz/bin/kxcz user passwd <username> --password <new-password>",
     "forgotPasswordWindows": "Open PowerShell or Command Prompt, then run the command above. If octop is not found:",
-    "forgotPasswordWindowsPs": "& \"$env:USERPROFILE\\.octop\\bin\\octop.cmd\" user passwd <username> --password <new-password>",
+    "forgotPasswordWindowsPs": "& \"$env:USERPROFILE\\.kxcz\\bin\\kxcz.cmd\" user passwd <username> --password <new-password>",
     "forgotPasswordWindowsCmdLabel": "Command Prompt",
-    "forgotPasswordWindowsCmd": "%USERPROFILE%\\.octop\\bin\\octop.cmd user passwd <username> --password <new-password>",
+    "forgotPasswordWindowsCmd": "%USERPROFILE%\\.kxcz\\bin\\kxcz.cmd user passwd <username> --password <new-password>",
     "forgotPasswordDocker": "Enter the container, then run:",
-    "forgotPasswordDockerCommand": "docker exec -it <container> octop user passwd <username> --password <new-password>",
+    "forgotPasswordDockerCommand": "docker exec -it <container> kxcz user passwd <username> --password <new-password>",
     "forgotPasswordOk": "Got it",
     "failed": "Login failed",
     "slideHint": "Slide to the end to verify",
@@ -5674,7 +5695,7 @@
       "misconfigured": "Single sign-on is misconfigured.",
       "invalid_token": "The identity provider returned an invalid token.",
       "exchange": "Could not verify your identity-provider login.",
-      "identity_taken": "This login is already linked to another Octop account.",
+      "identity_taken": "This login is already linked to another 财税管家 account.",
       "generic": "Single sign-on failed. Please try again."
     },
     "providerKind": {
@@ -5693,7 +5714,7 @@
   },
   "invite": {
     "title": "Join with invite",
-    "subtitle": "Enter your invite code, create an account, then start using Octop.",
+    "subtitle": "Enter your invite code, create an account, then start using 财税管家.",
     "stepCode": "Invite",
     "stepAccount": "Account",
     "stepDone": "Done",
@@ -6561,7 +6582,7 @@
     "uninstallFailed": "Uninstall failed",
     "uninstallConfirm": "Uninstall plugin {{id}}?",
     "empty": "No plugins installed",
-    "adminHint": "Plugins live under ~/.octop/plugins/ on the server. Use this page to install, reload, globally enable, inspect, or uninstall them.",
+    "adminHint": "Plugins live under ~/.kxcz/plugins/ on the server. Use this page to install, reload, globally enable, inspect, or uninstall them.",
     "guideTitle": "How to build and import a plugin",
     "guideDevelopTitle": "1. Develop",
     "guideDevelopBody": "Create a folder with plugin.yaml and an entry Python file (for example main.py). plugin.yaml needs id, version, name, kind (tool / skill / hook), and entry. In setup(ctx): tool → ctx.tool(...); skill → ctx.skills(\"skills\"); hook → ctx.middleware(...). See the repo plugins/ demos for each kind.",
@@ -6948,7 +6969,7 @@
     "later": "Later",
     "addToHomeScreen": "Add to Home Screen",
     "close": "Close",
-    "installAsAppDesc": "Install Octop as an app for one-tap access anytime.",
+    "installAsAppDesc": "Install 财税管家 as an app for one-tap access anytime.",
     "iosStep1Prefix": "Tap the",
     "iosStep1Suffix": "Share button in the bottom toolbar",
     "iosStep2": "Scroll down and tap \"Add to Home Screen\"",
@@ -6957,9 +6978,9 @@
     "desktopGuideDesc": "One-click install is not ready in this browser yet. Follow the steps below, or refresh the page and use the install button in the header.",
     "desktopStep1Prefix": "Look for the",
     "desktopStep1Suffix": "install icon on the right of the address bar and click it",
-    "desktopStep2": "Or open the browser menu and choose \"{{action}} Octop\"",
+    "desktopStep2": "Or open the browser menu and choose \"{{action}} 财税管家\"",
     "desktopStep3": "After confirming, launch it any time from your desktop or dock",
-    "desktopHint": "Browsers only offer installation over HTTPS; if you access Octop via a LAN IP, HTTPS is required.",
+    "desktopHint": "Browsers only offer installation over HTTPS; if you access 财税管家 via a LAN IP, HTTPS is required.",
     "menuActionApply": "Install",
     "menuActionInstall": "Install",
     "installApp": "Install app",

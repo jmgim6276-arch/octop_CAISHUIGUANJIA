@@ -16,9 +16,9 @@ def test_load_provider_presets_integration() -> None:
 
     deepseek = next(p for p in presets if p["id"] == "deepseek")
     deepseek_ids = {m["id"] for m in deepseek["models"]}
-    assert "deepseek-v4-flash" in deepseek_ids
+    assert "deepseek-flash" in deepseek_ids
     assert "deepseek-v4-pro" in deepseek_ids
-    flash = next(m for m in deepseek["models"] if m["id"] == "deepseek-v4-flash")
+    flash = next(m for m in deepseek["models"] if m["id"] == "deepseek-flash")
     assert flash["reasoning_config"]["adapter"] == "thinking"
 
     token_plan = next(p for p in presets if p["id"] == "tencent-token-plan")
@@ -63,10 +63,9 @@ def test_load_provider_presets_integration() -> None:
     assert "kimi-k2.5" in {m["id"] for m in coding_plan["models"]}
 
     openai = next(p for p in presets if p["id"] == "openai")
-    gpt4o = next(m for m in openai["models"] if m["id"] == "gpt-4o")
-    assert gpt4o.get("input") == ["text", "image"]
-    gpt5 = next(m for m in openai["models"] if m["id"] == "gpt-5")
-    assert gpt5["reasoning_config"]["adapter"] == "openai_reasoning_effort"
+    sol = next(m for m in openai["models"] if m["id"] == "gpt-6.1-sol")
+    assert sol.get("input") == ["text", "image"]
+    assert sol["reasoning_config"]["adapter"] == "openai_reasoning_effort"
 
     kimi_cn = next(p for p in presets if p["id"] == "kimi-cn")
     kimi_k25 = next(m for m in kimi_cn["models"] if m["id"] == "kimi-k2.5")

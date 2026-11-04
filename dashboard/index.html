@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favico.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/branding/app-icon.png" />
+    <link rel="apple-touch-icon" href="/branding/app-icon.png" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
@@ -26,10 +26,10 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <meta name="apple-mobile-web-app-title" content="Octop" />
+    <meta name="apple-mobile-web-app-title" content="财税管家" />
     <!-- Web App Manifest -->
     <link rel="manifest" href="/manifest.json" />
-    <title>Octop</title>
+    <title>财税管家 · 凯旋创智</title>
     <!--
       Resolve dashboard theme before first paint. Must stay a classic script:
       the splash CSS keys off html[data-theme], not prefers-color-scheme,
@@ -279,20 +279,20 @@
           <div id="octop-boot-ring"></div>
           <img
             class="octop-boot-logo octop-boot-logo--light"
-            src="/logo_vertical_dark.svg"
+            src="/branding/app-icon.png"
             alt=""
             width="60"
             height="60"
           />
           <img
             class="octop-boot-logo octop-boot-logo--dark"
-            src="/logo_vertical_white.svg"
+            src="/branding/app-icon.png"
             alt=""
             width="60"
             height="60"
           />
         </div>
-        <div id="octop-boot-text">Loading…</div>
+        <div id="octop-boot-text">财税管家 · Loading…</div>
       </div>
     </div>
     <script>
@@ -305,7 +305,7 @@
             navigator.userLanguage ||
             ""
           ).toLowerCase();
-          if (lang.indexOf("zh") === 0) el.textContent = "加载中…";
+          if (lang.indexOf("zh") === 0) el.textContent = "财税管家 · 加载中…";
         } catch (e) {}
       })();
     </script>

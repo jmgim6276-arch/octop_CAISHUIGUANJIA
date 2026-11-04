@@ -23,7 +23,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl daemon-reload
   systemctl start octop-desktop-xvnc octop-desktop-session octop-desktop-openbox
 else
-  OCTOP_HOME="${OCTOP_HOME:-$HOME/.octop}"
+  OCTOP_HOME="${OCTOP_HOME:-$HOME/.kxcz}"
   INSTALL_ROOT="/opt/octop-desktop"
   DISPLAY_NUM=":99"
   if ! _xvnc_alive "Xvnc.*${DISPLAY_NUM}"; then

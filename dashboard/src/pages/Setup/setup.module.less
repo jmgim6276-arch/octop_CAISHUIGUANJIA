@@ -151,6 +151,66 @@
   }
 }
 
+@media (max-width: 480px) {
+  .wizardHeaderTop {
+    align-items: flex-start;
+  }
+
+  .wizardHeaderBrand {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .wizardHeaderBrandText {
+    flex-basis: 100%;
+  }
+
+  .wizardHeaderSubtitle {
+    white-space: nowrap;
+  }
+
+  .wizardHeaderSteps {
+    :global(.octop-steps-item) {
+      flex: 1 1 0 !important;
+      min-width: 0;
+      margin-inline-start: 0 !important;
+      padding-inline-start: 0 !important;
+      overflow: visible;
+    }
+
+    :global(.octop-steps-item-container) {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+    }
+
+    :global(.octop-steps-item-icon) {
+      margin-inline: 0 !important;
+    }
+
+    :global(.octop-steps-item-content) {
+      width: 100% !important;
+      min-width: 0;
+      text-align: center;
+    }
+
+    :global(.octop-steps-item-title) {
+      font-size: 13px !important;
+      line-height: 1.25 !important;
+      padding-inline-end: 0 !important;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    :global(.octop-steps-item-tail) {
+      inset-inline-start: 50%;
+      margin-inline-start: 0 !important;
+      padding-inline: 20px;
+    }
+  }
+}
+
 .wizardBody {
   flex: 1;
   min-height: 0;
@@ -172,6 +232,20 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.modelChoiceHeader {
+  flex-shrink: 0;
+  padding: 24px 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.companyModelContent {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
 }
 
 .modelStepHeader {

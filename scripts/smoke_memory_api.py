@@ -39,7 +39,7 @@ class _StubServer:
 
 
 def _build_app() -> FastAPI:
-    octop_home = Path.home() / ".octop"
+    octop_home = Path.home() / ".kxcz"
     server = _StubServer(_StubServices(_StubPaths(octop_home / "agents")))
 
     app = FastAPI()

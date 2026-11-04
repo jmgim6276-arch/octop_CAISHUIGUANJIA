@@ -47,7 +47,7 @@ export default function ForgotPasswordModal({ open, onClose }: Props) {
         <CopyCommand
           text={t(
             "login.forgotPasswordCommand",
-            "octop user passwd <username> --password <new-password>",
+            "kxcz user passwd <username> --password <new-password>",
           )}
         />
         <p className={styles.hint}>
@@ -85,7 +85,7 @@ function PlatformHelp({ platform }: { platform: Platform }) {
         <CopyCommand
           text={t(
             "login.forgotPasswordDockerCommand",
-            "docker exec -it <container> octop user passwd <username> --password <new-password>",
+            "docker exec -it <container> kxcz user passwd <username> --password <new-password>",
           )}
         />
       </div>
@@ -106,7 +106,7 @@ function PlatformHelp({ platform }: { platform: Platform }) {
           <CopyCommand
             text={t(
               "login.forgotPasswordWindowsPs",
-              '& "$env:USERPROFILE\\.octop\\bin\\octop.cmd" user passwd <username> --password <new-password>',
+              '& "$env:USERPROFILE\\.kxcz\\bin\\kxcz.cmd" user passwd <username> --password <new-password>',
             )}
           />
           <p className={styles.label}>
@@ -115,7 +115,7 @@ function PlatformHelp({ platform }: { platform: Platform }) {
           <CopyCommand
             text={t(
               "login.forgotPasswordWindowsCmd",
-              "%USERPROFILE%\\.octop\\bin\\octop.cmd user passwd <username> --password <new-password>",
+              "%USERPROFILE%\\.kxcz\\bin\\kxcz.cmd user passwd <username> --password <new-password>",
             )}
           />
         </div>
@@ -139,7 +139,7 @@ function PlatformHelp({ platform }: { platform: Platform }) {
       <CopyCommand
         text={t(
           "login.forgotPasswordUnixPath",
-          "~/.octop/bin/octop user passwd <username> --password <new-password>",
+          "~/.kxcz/bin/kxcz user passwd <username> --password <new-password>",
         )}
       />
     </div>

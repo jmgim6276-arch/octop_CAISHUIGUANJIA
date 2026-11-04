@@ -12,9 +12,14 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import get_server, require_database, resolve_user_from_token, sign_token
 from octop.infra.agents.providers.presets import load_provider_presets
-from octop.infra.agents.providers.probe import make_probe_provider_row, probe_provider_row
+from octop.infra.agents.providers.probe import (
+    fetch_openai_compatible_models,
+    make_probe_provider_row,
+    probe_provider_row,
+)
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.setup import password_file as _wizard
+from octop.infra.setup.company_models import load_company_provider, select_company_model
 from octop.infra.setup.wizard_tokens import RateLimited
 from octop.infra.users.identity import Role
 from octop.infra.utils.locale import normalize_locale, resolve_request_locale
@@ -59,6 +64,7 @@ class ProviderDraftBody(BaseModel):
 
 class FinishBody(BaseModel):
     provider_draft: ProviderDraftBody | None = None
+    company_model_id: str | None = None
 
 
 class ProviderTestBody(BaseModel):
@@ -67,6 +73,12 @@ class ProviderTestBody(BaseModel):
     api_key: str = ""
     base_url: str | None = None
     model_id: str = Field(min_length=1)
+
+
+class FetchSetupModelsBody(BaseModel):
+    name: str = "setup"
+    api_key: str = Field(min_length=1)
+    base_url: str = Field(min_length=1)
 
 
 class DatabaseSetupBody(BaseModel):
@@ -199,14 +211,18 @@ async def _apply_provider_draft(server: Any, draft: ProviderDraftBody) -> None:
         models[0]["enabled"] = True
     if not models:
         raise OctopError(ErrorCode.INTERNAL_ERROR, "at least one model is required", status=400)
-    server.services.provider_repo.create(
-        name=draft.name,
-        kind=draft.type,
-        base_url=base_url,
-        api_key=api_key,
-        models_json=json.dumps(models),
-        extra_json=json.dumps(draft.extras) if draft.extras else None,
-    )
+    values = {
+        "kind": draft.type,
+        "base_url": base_url,
+        "api_key": api_key,
+        "models_json": json.dumps(models),
+        "extra_json": json.dumps(draft.extras) if draft.extras else None,
+    }
+    existing = server.services.provider_repo.get_by_name(draft.name)
+    if existing is None:
+        server.services.provider_repo.create(name=draft.name, **values)
+    else:
+        server.services.provider_repo.update(existing.id, **values)
     server.services.settings_repo.set_active_model(draft.name, models[0]["id"])
     if server.app_runtime is not None:
         await server.app_runtime.agent_registry.on_provider_changed()
@@ -216,6 +232,24 @@ async def _apply_provider_draft(server: Any, draft: ProviderDraftBody) -> None:
 async def setup_presets() -> list[dict[str, Any]]:
     """Built-in LLM provider templates for the setup wizard (no auth required)."""
     return load_provider_presets()
+
+
+@router.get("/setup/company-models", summary="List host-managed model choices")
+async def company_models(
+    server: Any = Depends(get_server),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _enforce_wizard_token_phase(server)
+    _authorize_setup_mid_wizard(authorization, server)
+    config = server.services.config if server.services else server.config
+    provider = load_company_provider(config)
+    if provider is None:
+        return {"available": False, "models": [], "default_model": None}
+    return {
+        "available": True,
+        "models": [{"id": model.id, "name": model.name} for model in provider.models],
+        "default_model": provider.default_model,
+    }
 
 
 @router.get("/setup/validate-token", summary="Check wizard session token")
@@ -403,6 +437,23 @@ async def test_provider_draft(
     return await probe_provider_row(row, locale=resolve_request_locale(request))
 
 
+@router.post("/setup/fetch-models", summary="Sync an OpenAI-compatible model catalogue")
+async def fetch_setup_models(
+    body: FetchSetupModelsBody,
+    request: Request,
+    server: Any = Depends(get_server),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _enforce_wizard_token_phase(server)
+    _authorize_setup_mid_wizard(authorization, server)
+    return await fetch_openai_compatible_models(
+        base_url=body.base_url,
+        api_key=body.api_key,
+        provider_name=body.name,
+        locale=resolve_request_locale(request),
+    )
+
+
 @router.post("/setup/finish", summary="Finish setup wizard")
 async def finish(
     body: FinishBody,
@@ -414,6 +465,22 @@ async def finish(
     require_database(server)
     assert server.user_manager is not None
     wizard_token = _authorize_setup_mid_wizard(authorization, server)
+    if body.company_model_id is not None:
+        if body.provider_draft is not None:
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_UNAVAILABLE, "choose one model source", status=400
+            )
+        provider, model = select_company_model(server.services.config, body.company_model_id)
+        body.provider_draft = ProviderDraftBody(
+            name=provider.name,
+            type=provider.type,
+            base_url=provider.base_url,
+            api_key=provider.api_key.get_secret_value(),
+            models=[
+                ProviderModelDraft(**item.model_dump())
+                for item in [model, *(item for item in provider.models if item.id != model.id)]
+            ],
+        )
     if body.provider_draft is not None:
         try:
             await _apply_provider_draft(server, body.provider_draft)

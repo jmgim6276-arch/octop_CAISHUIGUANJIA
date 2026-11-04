@@ -38,10 +38,12 @@ def is_chat_workspace_rel(rel: Path, *, system_files_path: str = "") -> bool:
     """Return True when *rel* is session logs / checkpoints / offloaded history.
 
     When *system_files_path* is empty, skip both workspace-root chat dirs
-    (legacy layout) and ``.octop/`` (current default).
+    (legacy layout) and ``.kxcz/`` (current default).
     """
     prefixes = (
-        (system_files_path,) if system_files_path.strip() else ("", DEFAULT_SYSTEM_FILES_PATH)
+        (system_files_path,)
+        if system_files_path.strip()
+        else ("", DEFAULT_SYSTEM_FILES_PATH, ".octop")
     )
     return any(_matches_chat_under_prefix(rel, prefix) for prefix in prefixes)
 

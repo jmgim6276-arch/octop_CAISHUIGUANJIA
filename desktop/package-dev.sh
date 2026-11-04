@@ -1,5 +1,5 @@
 #!/bin/bash
-# Desktop shell against a source Octop (hot reload). Not ~/.octop/portable.
+# Desktop shell against a source Octop (hot reload). Not ~/.kxcz/portable.
 # Starts Octop in this shell and stops it when wails3 / this script exits.
 set -euo pipefail
 

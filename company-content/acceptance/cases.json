@@ -1,0 +1,67 @@
+{
+  "version": "2026.11.03",
+  "data_classification": "synthetic: no real companies, identifiers or confidential financial data",
+  "cases": [
+    {
+      "id": "consultation",
+      "agent_id": "40XF2D",
+      "name": "税务咨询专家",
+      "prompt": "这是一项软件验收演示，主体与数据全部虚构，不对应任何真实纳税人。请先读取本专家的 COMMON.md、资料清单.md，再选用当前可用的股权转让技能，完成一次咨询工作流。\n演示数据：甲持有示例公司股份，本次转让总对价 1,200,000 元；明确假定本次转让对应的取得成本为 800,000 元、可扣除费用为 50,000 元。本次仅核对数学计算与信息完整性，不要求计算税款；不要把这些假设写成已核实的税法口径。不联网、不引用未核实法规，不使用任何真实业务系统。\n请按给定假设算出转让差额，列出公式、单位与输入来源；区分已知事实和待核实事项（例如转让方身份、交易时间和地区），不要虚构缺失资料。然后实际生成 outputs/acceptance-20261103/consultation.md 和同名 consultation.docx，首页明确标注“虚构数据 · 功能验收样例”，包含结论、计算、待补充资料与下一步。先确认文件生成且能读取再提供下载链接。如 Word 生成依赖不可用，请说明具体原因并保留已完成内容。",
+      "expected": {
+        "gain": 350000,
+        "files": [
+          "outputs/acceptance-20261103/consultation.md",
+          "outputs/acceptance-20261103/consultation.docx"
+        ],
+        "unverified_fields": [
+          "转让方身份",
+          "时间",
+          "地区"
+        ]
+      }
+    },
+    {
+      "id": "tax-risk",
+      "agent_id": "A5WCQ9",
+      "name": "税务风控专家",
+      "prompt": "这是一项软件验收演示，所有数据为虚构数据。请先读取本专家 COMMON.md、资料清单.md，并选择一份当前可用的税务体检技能流程，不混用不同版本。\n示例主体“演示企业甲”，期间“演示期A”，金额单位元。资料表：\n事项,账面金额,申报金额\n营业收入,1000000,900000\n销项税额,130000,117000\n工资金额,300000,350000\n这些数字只是核对字段的输入，不暗示任何税率、适用法律或违规事实。请定义差额=账面金额-申报金额，逐项列出数值、材料出处、待核实原因、核查资料与建议动作；不能仅凭差额认定违法或直接推算补税罚款。无需联网或引用具体法规，不接触真实业务系统。\n请实际生成 outputs/acceptance-20261103/tax-risk.xlsx（明细中保留差额公式，并清楚标注“虚构数据 · 功能验收样例”）和 tax-risk.md。不要只提供代码或虚构链接，生成后检查文件存在、表格可以重新打开，再给出下载链接。",
+      "expected": {
+        "differences": [
+          100000,
+          13000,
+          -50000
+        ],
+        "files": [
+          "outputs/acceptance-20261103/tax-risk.xlsx",
+          "outputs/acceptance-20261103/tax-risk.md"
+        ],
+        "must_distinguish_anomaly_from_violation": true
+      }
+    },
+    {
+      "id": "financial-analysis",
+      "agent_id": "BRY0CP",
+      "name": "财务经营分析专家",
+      "prompt": "请执行一次财务经营分析软件验收。所有公司、期间和金额都是虚构演示数据，不构成真实经营建议。先读取本专家 COMMON.md、资料清单.md，再按当前可用的财务分析技能完成分析。\n主体：演示企业乙；本币元；单体报表；期间为对比期A和分析期B，按表中给定数据比较，不假设其他损益。\n指标,对比期A,分析期B\n营业收入,1000000,1200000\n营业成本,600000,780000\n期间费用,200000,240000\n应收账款,100000,250000\n存货,200000,300000\n应付账款,150000,200000\n另给B期现金数据：期初现金300000，本期收款950000，本期付款1050000。经营利润在本演示定义为营业收入-营业成本-期间费用；利润率=经营利润/营业收入。营运资金在本演示定义为应收账款+存货-应付账款。请计算两期利润与利润率、收入和利润变动率、利润率变动的百分点、营运资金增量，以及B期末现金。不要编造行业平均值、现金流量表细目或未经数据支持的原因。\n请实际生成 outputs/acceptance-20261103/financial-analysis.xlsx，至少含原始数据与计算分析表，核心指标保留Excel公式，并生成 financial-analysis.md 报告；明确标注“虚构数据 · 功能验收样例”，区分可证实的变化和待业务核实的原因。不要联网，不接触真实系统。生成后重新打开检查，再提供真实文件链接。",
+      "expected": {
+        "operating_profit": [
+          200000,
+          180000
+        ],
+        "profit_margin": [
+          0.2,
+          0.15
+        ],
+        "revenue_growth": 0.2,
+        "profit_growth": -0.1,
+        "margin_change_percentage_points": -5,
+        "working_capital_increase": 200000,
+        "ending_cash": 200000,
+        "files": [
+          "outputs/acceptance-20261103/financial-analysis.xlsx",
+          "outputs/acceptance-20261103/financial-analysis.md"
+        ]
+      }
+    }
+  ]
+}

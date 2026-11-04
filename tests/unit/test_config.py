@@ -18,9 +18,9 @@ def test_defaults_when_missing(tmp_path: Path):
     assert cfg.access_token_ttl_seconds == 86400
     assert cfg.enable_dashboard is True
     assert cfg.enable_api_docs is False
-    assert cfg.require_setup_password is True
+    assert cfg.require_setup_password is False
     assert cfg.database.driver == "sqlite"
-    assert cfg.database.sqlite_path == "octop.db"
+    assert cfg.database.sqlite_path == "kxcz.db"
     assert cfg.database.is_sqlite
     assert cfg.database_in_file is False
     assert cfg.backup.auto_enabled is False

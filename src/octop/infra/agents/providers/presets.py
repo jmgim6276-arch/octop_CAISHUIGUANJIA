@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 
@@ -10,6 +12,16 @@ def _reasoning_profile(provider_id: str, model_id: str) -> dict[str, Any] | None
     provider = provider_id.lower()
     model = model_id.lower()
     enum_efforts = ["low", "medium", "high"]
+
+    if provider == "openai" and model.startswith("gpt-6"):
+        return {
+            "supported": True,
+            "adapter": "openai_reasoning_effort",
+            "toggle": False,
+            "default_mode": "enabled",
+            "efforts": [*enum_efforts, "xhigh", "max"],
+            "default_effort": "medium",
+        }
 
     if provider in {"openai", "openai-codex"} and (
         model.startswith("gpt-5") or model in {"o3", "o4-mini"}
@@ -106,7 +118,7 @@ def _reasoning_profile(provider_id: str, model_id: str) -> dict[str, Any] | None
                 "toggle": False,
                 "default_mode": "enabled",
             }
-        if model.startswith("deepseek-v4-"):
+        if model.startswith("deepseek-v4-") or model == "deepseek-flash":
             return {
                 "supported": True,
                 "adapter": "thinking",
@@ -219,6 +231,13 @@ def load_provider_presets() -> list[dict[str, Any]]:
 
     bundled = resources.files("octop_harness.providers").joinpath("provider_template.json")
     out = [serialize_provider_preset(p) for p in load_provider_templates(str(bundled))]
+    catalog = json.loads(
+        Path(__file__).with_name("provider_catalog.json").read_text(encoding="utf-8")
+    )
+    for preset in out:
+        current = catalog["providers"].get(preset.get("id"))
+        if current:
+            preset["models"] = current["models"]
     if not any(p.get("id") == "openai-codex" for p in out):
         out.insert(
             0,

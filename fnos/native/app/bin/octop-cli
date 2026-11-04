@@ -67,7 +67,7 @@ PY="$(find_python312)" || {
 SITE_PACKAGES="$APPDEST/site-packages"
 export PYTHONPATH="${SITE_PACKAGES}${PYTHONPATH:+:$PYTHONPATH}"
 export HOME="$DATA_DIR"
-export OCTOP_HOME="$DATA_DIR/.octop"
+export OCTOP_HOME="$DATA_DIR/.kxcz"
 export OCTOP_DATA_DIR="$DATA_DIR"
 
 # 内置在线升级优先使用 uv（pip 对 octop-harness[all] 依赖树解析会卡死）。

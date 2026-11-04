@@ -1,5 +1,5 @@
 /**
- * Thin client for the 4-step setup wizard endpoints.
+ * Thin client for the setup wizard endpoints.
  *
  * Lives outside the global auth flow because the wizard token is a
  * one-shot, short-TTL bearer that must not pollute the regular
@@ -38,6 +38,12 @@ export interface ProviderDraft {
   base_url?: string;
   models: WizardProviderModel[];
   extras?: Record<string, unknown>;
+}
+
+export interface CompanyModelChoices {
+  available: boolean;
+  models: Array<{ id: string; name: string }>;
+  default_model: string | null;
 }
 
 const TOKEN_KEY = "octop:wizard-token";
@@ -118,6 +124,23 @@ function bearer(token: string): HeadersInit {
 }
 
 export const wizardApi = {
+  fetchModels: (
+    body: { name: string; api_key: string; base_url: string },
+    token: string,
+  ) =>
+    request<{
+      ok: boolean;
+      models?: Array<{ id: string; name?: string }>;
+      error?: string;
+    }>("/setup/fetch-models", {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: bearer(token),
+    }),
+  companyModels: (token: string) =>
+    request<CompanyModelChoices>("/setup/company-models", {
+      headers: bearer(token),
+    }),
   begin: () =>
     request<VerifyResponse>("/setup/begin", {
       method: "POST",
@@ -160,7 +183,10 @@ export const wizardApi = {
     }),
 
   finish: (
-    body: { provider_draft: ProviderDraft | null },
+    body: {
+      provider_draft: ProviderDraft | null;
+      company_model_id?: string | null;
+    },
     wizardToken: string,
   ) =>
     request<{ ok: boolean }>("/setup/finish", {

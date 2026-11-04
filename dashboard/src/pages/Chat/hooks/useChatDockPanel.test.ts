@@ -18,12 +18,10 @@ describe("useChatDockPanel tabs", () => {
   it("openFileAt dedupes by normalized path and focuses the file tab", () => {
     const { result } = renderHook(() => useChatDockPanel(false, "main"));
     act(() => {
-      result.current.openFileAt(
-        "/home/wally/.octop/agents/main/outbound/a.txt",
-      );
+      result.current.openFileAt("/home/wally/.kxcz/agents/main/outbound/a.txt");
     });
     act(() => {
-      result.current.openFileAt("/.octop/agents/main/outbound/a.txt");
+      result.current.openFileAt("/.kxcz/agents/main/outbound/a.txt");
     });
     const fileId = dockFileTabId("outbound/a.txt", "main");
     expect(

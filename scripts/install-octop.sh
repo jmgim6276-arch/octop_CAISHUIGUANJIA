@@ -4,14 +4,14 @@
 #   或: bash scripts/install.sh --from-source  # 从本地源码安装
 #   或: curl -fsSL <url>/install.sh | bash   # 远程安装
 #
-# 将 Octop 安装到 ~/.octop，使用 uv 管理 Python 环境。
+# 将 Octop 安装到 ~/.kxcz，使用 uv 管理 Python 环境。
 # 用户无需预先安装 Python — uv 会处理一切。
 # 安装后会尽量把 octop 链接到已在 PATH 中的目录（如 /usr/local/bin），
 # 当前终端无需 source / 重开即可直接使用。
 set -euo pipefail
 
 # ── 默认配置 ──────────────────────────────────────────────────────────────────
-OCTOP_HOME="${OCTOP_HOME:-$HOME/.octop}"
+OCTOP_HOME="${OCTOP_HOME:-$HOME/.kxcz}"
 OCTOP_VENV="$OCTOP_HOME/venv"
 OCTOP_BIN="$OCTOP_HOME/bin"
 PYTHON_VERSION="3.12"
@@ -35,6 +35,7 @@ fi
 
 VERSION=""
 FROM_SOURCE=false
+COMPANY_PACKAGE="${KXCZ_INSTALL_PACKAGE:-}"
 EXTRAS=""
 PYPI_MIRROR=""
 
@@ -49,9 +50,9 @@ else
     BOLD="" GREEN="" YELLOW="" RED="" RESET=""
 fi
 
-info()  { printf "${GREEN}[octop]${RESET} %s\n" "$*"; }
-warn()  { printf "${YELLOW}[octop]${RESET} %s\n" "$*"; }
-error() { printf "${RED}[octop]${RESET} %s\n" "$*" >&2; }
+info()  { printf "${GREEN}[KXCZ]${RESET} %s\n" "$*"; }
+warn()  { printf "${YELLOW}[KXCZ]${RESET} %s\n" "$*"; }
+error() { printf "${RED}[KXCZ]${RESET} %s\n" "$*" >&2; }
 die()   { error "$@"; exit 1; }
 
 # ── 解析参数 ──────────────────────────────────────────────────────────────────
@@ -59,6 +60,8 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --version)
             VERSION="$2"; shift 2 ;;
+        --package)
+            COMPANY_PACKAGE="$2"; shift 2 ;;
         --from-source)
             FROM_SOURCE=true
             if [[ $# -ge 2 && "$2" != --* ]]; then
@@ -94,7 +97,7 @@ Note: Playwright Chromium is not downloaded by default. Pass
   even with --extras browser.
 
 Environment variables:
-  OCTOP_HOME              Install directory (default: ~/.octop)
+  OCTOP_HOME              Install directory (default: ~/.kxcz)
   OCTOP_PYPI_MIRROR       PyPI mirror URL (same as --mirror)
   OCTOP_REPO              Git URL to clone (used by --from-source with no local dir)
   HARNESS_AGENT_REPO      octop-harness repo (derived from OCTOP_REPO by default)
@@ -104,7 +107,7 @@ Environment variables:
   PLAYWRIGHT_INSTALL_TIMEOUT  Per-mirror download timeout in seconds (default 600)
 
 Details:
-  Everything is installed into an isolated virtualenv (~/.octop/venv), so the
+  Everything is installed into an isolated virtualenv (~/.kxcz/venv), so the
   system Python is untouched. Playwright Chromium is opt-in (--extras browser):
   1. Playwright Chromium browser (skipped if a system browser exists)
   2. System libraries (Linux: apt/dnf/yum/pacman/zypper; only needed for Chromium)
@@ -116,6 +119,18 @@ EOF
     esac
 done
 
+# Company builds use this checkout or an explicitly supplied company package.
+if [[ -z "$COMPANY_PACKAGE" && "$FROM_SOURCE" = false ]]; then
+    if [[ -f "$SOURCE_DIR/src/octop/infra/utils/workspace_location.py" ]]; then
+        FROM_SOURCE=true
+    else
+        die "Use the company package with --package or --from-source <company-source>."
+    fi
+fi
+if [[ "$FROM_SOURCE" = true && -z "$SOURCE_DIR" ]]; then
+    die "Specify the company source directory with --from-source <directory>."
+fi
+
 # ── 操作系统检查 ──────────────────────────────────────────────────────────────
 OS="$(uname -s)"
 case "$OS" in
@@ -123,7 +138,7 @@ case "$OS" in
     *) die "Unsupported OS: $OS. Use install.ps1 or install.bat on Windows." ;;
 esac
 
-printf "${GREEN}[octop]${RESET} Installing Octop into ${BOLD}%s${RESET}\n" "$OCTOP_HOME"
+printf "${GREEN}[KXCZ]${RESET} Installing Octop into ${BOLD}%s${RESET}\n" "$OCTOP_HOME"
 
 # ── 步骤 1: 确保 uv 可用 ────────────────────────────────────────────────────
 _install_uv_via_pip() {
@@ -651,7 +666,9 @@ _clone_source_workspace() {
     git clone --depth 1 "$OCTOP_REPO" "$workdir/orca"
 }
 
-if [ "$FROM_SOURCE" = true ]; then
+if [[ -n "$COMPANY_PACKAGE" ]]; then
+    uv pip install "$COMPANY_PACKAGE" --python "$OCTOP_VENV/bin/python"
+elif [ "$FROM_SOURCE" = true ]; then
     if [ -n "$SOURCE_DIR" ]; then
         info "Installing from local source: $SOURCE_DIR"
         prepare_console "$SOURCE_DIR"
@@ -687,8 +704,8 @@ fi
 _pin_mcp_compat || true
 _verify_install
 
-[ -x "$OCTOP_VENV/bin/octop" ] || die "Install failed: octop CLI not found in the virtualenv"
-info "Octop installed successfully"
+[ -x "$OCTOP_VENV/bin/kxcz" ] || die "Install failed: octop CLI not found in the virtualenv"
+info "KXCZ installed successfully"
 
 if [ "$_CONSOLE_AVAILABLE" = 0 ]; then
     CONSOLE_CHECK="$("$OCTOP_VENV/bin/python" -c "import importlib.resources, octop; p=importlib.resources.files('octop')/'dashboard'/'index.html'; print('yes' if p.is_file() else 'no')" 2>/dev/null || echo 'no')"
@@ -909,13 +926,13 @@ fi
 # ── 步骤 4: 创建包装脚本 ─────────────────────────────────────────────────────
 mkdir -p "$OCTOP_BIN"
 
-cat > "$OCTOP_BIN/octop" << 'WRAPPER'
+cat > "$OCTOP_BIN/kxcz" << 'WRAPPER'
 #!/usr/bin/env bash
 # Octop CLI 包装脚本 — 委托给 uv 管理的环境。
 set -euo pipefail
 
-OCTOP_HOME="${OCTOP_HOME:-$HOME/.octop}"
-REAL_BIN="$OCTOP_HOME/venv/bin/octop"
+OCTOP_HOME="${OCTOP_HOME:-$HOME/.kxcz}"
+REAL_BIN="$OCTOP_HOME/venv/bin/kxcz"
 
 if [ ! -x "$REAL_BIN" ]; then
     echo "Error: Octop environment not found in $OCTOP_HOME/venv" >&2
@@ -926,8 +943,8 @@ fi
 exec "$REAL_BIN" "$@"
 WRAPPER
 
-chmod +x "$OCTOP_BIN/octop"
-info "Wrapper script created: $OCTOP_BIN/octop"
+chmod +x "$OCTOP_BIN/kxcz"
+info "Wrapper script created: $OCTOP_BIN/kxcz"
 
 # ── 步骤 5: 让 octop 立即可用（无需 source）──────────────────────────────────
 # 子进程无法修改父 shell 的 PATH。要让 curl|bash / bash install.sh 后立刻可用，
@@ -941,8 +958,8 @@ _can_write_dir() {
 _try_symlink() {
     # 在 target_dir 创建指向包装脚本的 octop 符号链接。成功返回 0。
     local target_dir="$1"
-    local link_path="$target_dir/octop"
-    local src="$OCTOP_BIN/octop"
+    local link_path="$target_dir/kxcz"
+    local src="$OCTOP_BIN/kxcz"
 
     mkdir -p "$target_dir" 2>/dev/null || true
 
@@ -987,7 +1004,7 @@ _link_into_existing_path() {
     # 回退：~/.local/bin（Ubuntu/Debian 的 ~/.profile 会在目录存在时加入 PATH；
     # 若当前会话 PATH 尚无该目录，仍无法免 source，仅作持久化兜底）
     if _try_symlink "$HOME/.local/bin"; then
-        LINKED_PATH="$HOME/.local/bin/octop"
+        LINKED_PATH="$HOME/.local/bin/kxcz"
         if _path_contains "$HOME/.local/bin"; then
             return 0
         fi
@@ -1014,8 +1031,8 @@ add_to_profile() {
     if [ -f "$profile" ] && grep -qF "$OCTOP_BIN" "$profile" 2>/dev/null; then
         return 0
     fi
-    # 兼容旧版标记（仅含 .octop/bin 字样）
-    if [ -f "$profile" ] && grep -qF '.octop/bin' "$profile" 2>/dev/null; then
+    # 兼容旧版标记（仅含 .kxcz/bin 字样）
+    if [ -f "$profile" ] && grep -qF '.kxcz/bin' "$profile" 2>/dev/null; then
         return 0
     fi
     if [ -f "$profile" ] || [ "$create" = "create" ]; then
@@ -1070,7 +1087,7 @@ export PATH="$OCTOP_BIN:$PATH"
 
 # ── 完成 ──────────────────────────────────────────────────────────────────────
 echo ""
-printf "${GREEN}${BOLD}Octop installed successfully!${RESET}\n"
+printf "${GREEN}${BOLD}KXCZ installed successfully!${RESET}\n"
 echo ""
 printf "  Location:          ${BOLD}%s${RESET}\n" "$OCTOP_HOME"
 printf "  Python:            ${BOLD}%s${RESET}\n" "$("$OCTOP_VENV/bin/python" --version 2>&1)"
@@ -1101,8 +1118,8 @@ fi
 echo ""
 echo "Then run:"
 echo ""
-printf "  ${BOLD}octop run${RESET}       # Run in the foreground (API + Web console)\n"
-printf "  ${BOLD}octop service start${RESET}  # Install and run in the background (systemd / launchd)\n"
+printf "  ${BOLD}kxcz run${RESET}       # Run in the foreground (API + Web console)\n"
+printf "  ${BOLD}kxcz service start${RESET}  # Install and run in the background (systemd / launchd)\n"
 printf "  ${BOLD}open http://127.0.0.1:8088${RESET}\n"
 echo ""
 printf "Upgrade: re-run this installer. Cleanup: ${BOLD}octop clean${RESET}\n"

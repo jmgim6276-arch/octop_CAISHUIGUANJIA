@@ -21,7 +21,7 @@ from octop.infra.db.repos.backends import BackendRepo, BackendRow
 
 @pytest.fixture
 def repo(tmp_path: Path) -> BackendRepo:
-    db = SqlitePool(tmp_path / "octop.db")
+    db = SqlitePool(tmp_path / "kxcz.db")
     run_migrations(db)
     return BackendRepo(db)
 

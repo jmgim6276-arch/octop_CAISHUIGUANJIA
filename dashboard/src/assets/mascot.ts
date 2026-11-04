@@ -1,5 +1,4 @@
-/**
- * Shared empty-state mascot (served from ``dashboard/public``).
- * Prefer ``OctopEmptyMascot`` / ``EmptyState variant="mascot"`` over hardcoding.
- */
-export const OCTOP_EMPTY_MASCOT_SRC = "/octop-mascot-empty.png";
+import { BRAND } from "../config/brand";
+
+/** Compatibility export for shared empty states, now using the company mark. */
+export const OCTOP_EMPTY_MASCOT_SRC = BRAND.icon;

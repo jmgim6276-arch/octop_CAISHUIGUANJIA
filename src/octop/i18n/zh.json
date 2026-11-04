@@ -1,4 +1,8 @@
 {
+  "brand": {
+    "cli_description": "凯旋创智财税管家命令行。",
+    "cli_version_help": "显示已安装的财税管家版本。"
+  },
   "slash": {
     "error": {
       "unknown_command": "未知指令：/{name}。输入 /help 查看可用指令。"
@@ -409,6 +413,8 @@
     "SETUP_PASSWORD_WRONG": "启动密码不正确。",
     "SETUP_RATE_LIMITED": "尝试验证次数过多，请稍后再试。",
     "SETUP_TOKEN_INVALID": "向导会话无效或已过期，请重新验证启动密码。",
+    "COMPANY_MODEL_CONFIG_INVALID": "公司模型配置有误，请联系管理员检查服务端配置。",
+    "COMPANY_MODEL_UNAVAILABLE": "所选公司模型尚未启用，请重新选择或联系管理员。",
     "AGENT_NOT_FOUND": "未找到 Agent。",
     "AGENT_NOT_RUNNING": "此专家未启用。",
     "CHECKPOINT_DELETE_FAILED": "对话数据没有删除，会话已保留，请重试。",

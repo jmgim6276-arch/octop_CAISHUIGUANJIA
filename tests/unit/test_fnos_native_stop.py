@@ -136,7 +136,7 @@ set -euo pipefail
 source "{COMMON_SH}"
 {_FAST_KILL_TREE}
 export TRIM_APPDEST="{tmp_path / "no-such-octop-app"}"
-export TRIM_TEMP_LOGFILE="{tmp_path / "octop.log"}"
+export TRIM_TEMP_LOGFILE="{tmp_path / "kxcz.log"}"
 octop_port_pids() {{ printf '%s' '{proc.pid}'; }}
 octop_fpk_native_run_pids() {{ :; }}
 free_octop_ports {port}
@@ -168,7 +168,7 @@ set -euo pipefail
 source "{COMMON_SH}"
 {_FAST_KILL_TREE}
 export TRIM_APPDEST="{tmp_path / "no-such-octop-app"}"
-export TRIM_TEMP_LOGFILE="{tmp_path / "octop.log"}"
+export TRIM_TEMP_LOGFILE="{tmp_path / "kxcz.log"}"
 octop_port_pids() {{ printf '%s' '{orphan_pid}'; }}
 octop_fpk_native_run_pids() {{ :; }}
 free_octop_ports {port}
@@ -220,8 +220,8 @@ def test_native_main_stop_frees_port_after_wrapper_start(tmp_path: Path) -> None
     cmd = tmp_path / "cmd"
     bindir.mkdir(parents=True)
     pkgvar.mkdir()
-    (data / ".octop").mkdir(parents=True)
-    (data / ".octop" / "octop.db").write_text("", encoding="utf-8")
+    (data / ".kxcz").mkdir(parents=True)
+    (data / ".kxcz" / "kxcz.db").write_text("", encoding="utf-8")
     cmd.mkdir()
     shutil.copy(FNOS_NATIVE / "cmd" / "main", cmd / "main")
     shutil.copy(COMMON_SH, cmd / "common.sh")
@@ -384,7 +384,7 @@ set -euo pipefail
 source "{COMMON_SH}"
 {_FAST_KILL_TREE}
 export TRIM_APPDEST="{tmp_path}"
-export TRIM_TEMP_LOGFILE="{tmp_path / "octop.log"}"
+export TRIM_TEMP_LOGFILE="{tmp_path / "kxcz.log"}"
 octop_fpk_native_run_pids() {{ printf '%s\\n' '{proc.pid}'; }}
 found="$(octop_fpk_native_run_pids)"
 echo "$found" | grep -qx "{proc.pid}"

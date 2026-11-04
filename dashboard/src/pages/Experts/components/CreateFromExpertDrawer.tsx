@@ -59,12 +59,6 @@ import { metaForFile } from "./iconForName";
 import {
   buildBackendSpec,
   DEFAULT_BACKEND,
-  ensureBubblewrapAfterProbe,
-  ensureBwrapMessage,
-  ensureBwrapToastKind,
-  probeRootDir,
-  rootDirProbeMessage,
-  shouldProbeRootDir,
   supportsHostSkillPackages,
   validatePathMappings,
   type PathMapping,
@@ -269,10 +263,8 @@ export default function CreateFromExpertDrawer({
 
   const backendChoice =
     Form.useWatch("backend_choice", form) ?? DEFAULT_BACKEND;
-  const watchedRootDir = Form.useWatch("root_dir", form);
   const skillPackagesSupported = supportsHostSkillPackages({
     backendChoice,
-    rootDir: watchedRootDir,
   });
 
   useEffect(() => {
@@ -403,33 +395,13 @@ export default function CreateFromExpertDrawer({
         return;
       }
     }
-    if (shouldProbeRootDir(values.backend_choice, values.root_dir)) {
-      const probe = await probeRootDir(values.root_dir ?? "/");
-      if (!probe.ok) {
-        message.error(
-          `${rootDirProbeMessage(probe, t)}\n${t(
-            "experts.rootDirProbe.guidance",
-          )}`,
-        );
-        return;
-      }
-    }
     setSubmitting(true);
-    let bwrapToast: { kind: "success" | "warning"; text: string } | null = null;
     try {
-      if (shouldProbeRootDir(values.backend_choice, values.root_dir)) {
-        const bwrap = await ensureBubblewrapAfterProbe();
-        const kind = ensureBwrapToastKind(bwrap.status);
-        if (kind !== "none") {
-          bwrapToast = { kind, text: ensureBwrapMessage(bwrap, t) };
-        }
-      }
-
       const backendSpec = buildBackendSpec(
         values.backend_choice,
         values.composite_default ?? DEFAULT_BACKEND,
         pathMappings,
-        values.root_dir,
+        null,
       );
 
       const welcomeText = (stored.welcome_message ?? "").trim();
@@ -523,11 +495,6 @@ export default function CreateFromExpertDrawer({
         } catch {
           message.warning(t("experts.avatarUploadLater"));
         }
-      }
-      if (bwrapToast?.kind === "success") {
-        message.success(bwrapToast.text);
-      } else if (bwrapToast?.kind === "warning") {
-        message.warning(bwrapToast.text);
       }
       form.resetFields();
       onCreated(body.agent_id, body.name);
@@ -801,7 +768,7 @@ export default function CreateFromExpertDrawer({
           backendsLoading={backendsLoading}
           backendChoice={backendChoice}
           pathMappings={pathMappings}
-          rootDirMode="create"
+          rootDirMode="auto"
           onAddPathMapping={addPathMapping}
           onRemovePathMapping={removePathMapping}
           onUpdatePathMapping={updatePathMapping}

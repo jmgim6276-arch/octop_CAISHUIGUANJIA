@@ -30,7 +30,7 @@ from octop.infra.utils.paths import PathLayout
 
 
 def _make_services(tmp_path: Path):
-    db = SqlitePool(tmp_path / "octop.db")
+    db = SqlitePool(tmp_path / "kxcz.db")
     run_migrations(db)
     services = build_shared_services(db=db, paths=PathLayout(tmp_path), config=OctopConfig())
     services.provider_repo.create(
@@ -758,7 +758,7 @@ async def test_create_seeds_workspace_dir(tmp_path: Path) -> None:
     # Compare path components, not a serialized string, so the check is
     # platform-agnostic (POSIX "/" vs Windows "\\" separators).
     assert ws_dir.name == row.agent_id
-    assert ws_dir.parent.name == "agents"
+    assert ws_dir.parent.name == ".kxcz"
     assert ws_dir.is_dir()
 
 
@@ -864,7 +864,7 @@ async def test_on_provider_changed_noop_when_factory_is_none_and_no_providers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """on_provider_changed() is silent when factory is None and DB has no providers."""
-    db = SqlitePool(tmp_path / "octop.db")
+    db = SqlitePool(tmp_path / "kxcz.db")
     run_migrations(db)
     services = build_shared_services(db=db, paths=PathLayout(tmp_path), config=OctopConfig())
     fake_hm = _make_fake_hm()
@@ -1150,12 +1150,12 @@ async def test_create_with_template_writes_files(tmp_path: Path) -> None:
 
     await registry.create(AgentCreateSpec(name="expert-bot", template_name="my-expert"))
 
-    ws = services.paths.agent_workspace(
+    ws = registry.resolve_workspace_dir(
         services.repos.agent_repo.list_all()[0].agent_id,
     )
     assert (ws / "SOUL.md").read_text(encoding="utf-8") == "# Soul"
-    # New agents use system_files_path=.octop — BackendWorkspace remaps skills/.
-    skill_md = ws / ".octop" / "skills" / "my-skill" / "SKILL.md"
+    # New agents use system_files_path=.kxcz — BackendWorkspace remaps skills/.
+    skill_md = ws / ".kxcz" / "skills" / "my-skill" / "SKILL.md"
     assert skill_md.read_text(encoding="utf-8") == "# Skill"
 
 
@@ -1173,7 +1173,7 @@ async def test_create_ensures_skills_dir(tmp_path: Path) -> None:
     registry._harness_manager = fake_hm
 
     row = await registry.create(AgentCreateSpec(name="plain-bot"))
-    ws = services.paths.agent_workspace(row.agent_id)
+    ws = registry.resolve_workspace_dir(row.agent_id)
     # create() provisions the agent workspace; the skills/ dir is populated later
     # by the plugin manager sync (absent in this harness-only test setup).
     assert ws.is_dir()

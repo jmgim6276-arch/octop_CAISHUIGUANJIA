@@ -5,11 +5,11 @@
   "info": {
     "0000": {
       "ProductVersion": "0.9.26",
-      "CompanyName": "Octop",
-      "FileDescription": "Octop desktop",
+      "CompanyName": "凯旋创智",
+      "FileDescription": "凯旋创智财税管家",
       "LegalCopyright": "Copyright © 2026",
-      "ProductName": "Octop",
-      "Comments": "Octop desktop shell"
+      "ProductName": "财税管家",
+      "Comments": "凯旋创智财税管家桌面客户端"
     }
   }
 }

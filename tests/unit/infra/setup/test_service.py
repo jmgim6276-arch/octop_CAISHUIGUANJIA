@@ -769,16 +769,16 @@ def test_resolve_run_as_user_root_always_returns_root(monkeypatch: pytest.Monkey
 def test_resolve_service_home_uses_passwd_not_effective_uid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """sudo install as root must still target the invoking user's ~/.octop."""
+    """sudo install as root must still target the invoking user's ~/.kxcz."""
     monkeypatch.delenv("OCTOP_HOME", raising=False)
     monkeypatch.setattr(service_mod, "is_root", lambda: True)
     monkeypatch.setenv("SUDO_USER", "ubuntu")
-    assert resolve_service_home(run_as_user="ubuntu") == Path("/home/ubuntu") / ".octop"
+    assert resolve_service_home(run_as_user="ubuntu") == Path("/home/ubuntu") / ".kxcz"
 
 
 def test_resolve_service_home_root_session(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OCTOP_HOME", raising=False)
-    assert resolve_service_home(run_as_user="root") == Path(pwd.getpwnam("root").pw_dir) / ".octop"
+    assert resolve_service_home(run_as_user="root") == Path(pwd.getpwnam("root").pw_dir) / ".kxcz"
 
 
 def test_build_runtime_root_always_system_scope(
@@ -788,7 +788,7 @@ def test_build_runtime_root_always_system_scope(
     # not a user-scope unit for the original invoker.
     root_home = tmp_path / "root-home"
     root_home.mkdir()
-    octop_bin = root_home / ".octop" / "bin" / "octop"
+    octop_bin = root_home / ".kxcz" / "bin" / "octop"
     octop_bin.parent.mkdir(parents=True)
     octop_bin.write_text("#!/bin/sh\n", encoding="utf-8")
 

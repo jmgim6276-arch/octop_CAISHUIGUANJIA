@@ -11,7 +11,7 @@ set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "OCTOP_GREEN_PACKAGES=%ROOT%\packages"
 
-if not defined OCTOP_HOME set "OCTOP_HOME=%ROOT%\data"
+if not defined OCTOP_HOME set "OCTOP_HOME=%ROOT%\.kxcz"
 set "HOST="
 set "PORT="
 set "EXTRA="
@@ -60,7 +60,7 @@ echo.
 echo Usage: start.bat [--home DIR] [--host HOST] [--port PORT] [octop run args...]
 echo.
 echo Defaults:
-echo   OCTOP_HOME / --home   %%ROOT%%\data
+echo   OCTOP_HOME / --home   %%ROOT%%\.kxcz
 echo   bind_host / port      config.json ^(127.0.0.1:8088 when unset^)
 echo.
 echo --host and --port override config.json and are saved back to it.

@@ -19,12 +19,18 @@ const { Text } = Typography;
 interface Props {
   adminCreds: { username: string; password: string };
   providerDraft: ProviderDraft | null;
+  companyModelId?: string | null;
 }
 
-export default function FinishStep({ adminCreds, providerDraft }: Props) {
+export default function FinishStep({
+  adminCreds,
+  providerDraft,
+  companyModelId,
+}: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [running, setRunning] = useState(true);
+  const [retryKey, setRetryKey] = useState(0);
   const [errors, setErrors] = useState<{ login?: string; provider?: string }>(
     {},
   );
@@ -32,12 +38,14 @@ export default function FinishStep({ adminCreds, providerDraft }: Props) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      setRunning(true);
+      setErrors({});
       const wizardToken = await resolveSetupProbeToken();
 
       if (wizardToken) {
         try {
           await wizardApi.finish(
-            { provider_draft: providerDraft },
+            { provider_draft: providerDraft, company_model_id: companyModelId },
             wizardToken,
           );
         } catch (e) {
@@ -46,13 +54,17 @@ export default function FinishStep({ adminCreds, providerDraft }: Props) {
               ...s,
               provider: e instanceof Error ? e.message : String(e),
             }));
+            setRunning(false);
           }
+          return;
         }
       } else if (!wizardToken && !cancelled) {
         setErrors((s) => ({
           ...s,
           provider: t("wizard.sessionExpired"),
         }));
+        setRunning(false);
+        return;
       }
 
       try {
@@ -82,7 +94,7 @@ export default function FinishStep({ adminCreds, providerDraft }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [adminCreds, providerDraft, navigate, t]);
+  }, [adminCreds, providerDraft, companyModelId, retryKey, navigate, t]);
 
   if (running && !errors.login) {
     return (
@@ -103,7 +115,17 @@ export default function FinishStep({ adminCreds, providerDraft }: Props) {
           type="warning"
           showIcon
           message={t("wizard.finish.providerFailed")}
+          description={errors.provider}
         />
+      )}
+      {errors.provider && !errors.login && (
+        <Button
+          type="primary"
+          block
+          onClick={() => setRetryKey((value) => value + 1)}
+        >
+          {t("common.retry")}
+        </Button>
       )}
       <Button
         type="primary"

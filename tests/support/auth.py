@@ -14,7 +14,7 @@ TEST_PASSWORD = "TestPass12"
 
 
 def _wizard_password_home(home: Path) -> Path:
-    """Resolve wizard password dir: file lives at ``~/octop-login.txt``, not under ``~/.octop/``."""
+    """Resolve wizard password dir: file lives at ``~/kxcz-login.txt``, not under ``~/.kxcz/``."""
     for cand in (home, home.parent, Path.home()):
         if (cand / WIZARD_FILE_NAME).exists():
             return cand
@@ -22,6 +22,11 @@ def _wizard_password_home(home: Path) -> Path:
 
 
 async def wizard_token(client: httpx.AsyncClient, home: Path) -> str:
+    status = (await client.get("/api/setup/status")).json()
+    if not status["wizard_password_required"]:
+        response = await client.post("/api/setup/begin")
+        response.raise_for_status()
+        return response.json()["wizard_token"]
     pw = read_password(_wizard_password_home(home))
     assert pw is not None
     r = await client.post("/api/setup/verify-password", json={"password": pw})
@@ -37,10 +42,7 @@ async def bootstrap_admin(
     password: str = TEST_PASSWORD,
 ) -> httpx.Response:
     """Run verify-password → initial-admin → finish (creates default ``main`` agent)."""
-    pw = read_password(_wizard_password_home(home))
-    assert pw is not None, "wizard password file missing"
-    tok_resp = await client.post("/api/setup/verify-password", json={"password": pw})
-    tok = tok_resp.json()["wizard_token"]
+    tok = await wizard_token(client, home)
     r = await client.post(
         "/api/setup/initial-admin",
         json={"username": username, "password": password},

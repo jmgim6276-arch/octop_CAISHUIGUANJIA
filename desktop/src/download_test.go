@@ -40,7 +40,7 @@ func TestEnsurePortableUsesBundledPackage(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("OCTOP_HOME", home)
 
-	zipPath := filepath.Join(t.TempDir(), "Octop-"+greenPlat()+".zip")
+	zipPath := filepath.Join(t.TempDir(), "KXCZ-"+greenPlat()+".zip")
 	t.Setenv("OCTOP_DESKTOP_PORTABLE_ZIP", zipPath)
 	writeTestGreenZip(t, zipPath, "1.0.0")
 
@@ -108,7 +108,7 @@ func TestEnsurePortableUpgradesBundledVersionAfterDatabaseBackup(t *testing.T) {
 	if err := unzipGreen(oldZip, root); err != nil {
 		t.Fatal(err)
 	}
-	database := filepath.Join(home, "octop.db")
+	database := filepath.Join(home, "kxcz.db")
 	if err := os.WriteFile(database, []byte("database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestEnsurePortableUpgradesBundledVersionAfterDatabaseBackup(t *testing.T) {
 	if got := portableVersion(root); got != "0.9.32" {
 		t.Fatalf("portable version = %q, want 0.9.32", got)
 	}
-	backups, err := filepath.Glob(filepath.Join(home, "backups", "octop-desktop-pre-upgrade-*.db"))
+	backups, err := filepath.Glob(filepath.Join(home, "backups", "kxcz-desktop-pre-upgrade-*.db"))
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("upgrade backup = %v, err = %v", backups, err)
 	}
@@ -148,7 +148,7 @@ func TestEnsurePortableKeepsRuntimeWhenDatabaseBackupFails(t *testing.T) {
 	if err := unzipGreen(oldZip, root); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "octop.db"), []byte("database"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "kxcz.db"), []byte("database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	newZip := filepath.Join(t.TempDir(), "new.zip")
@@ -188,7 +188,7 @@ func TestEnsurePortableKeepsNewerExistingRuntime(t *testing.T) {
 			preserved := map[string]string{
 				filepath.Join(root, "VERSION.txt"): "octop_version=" + test.recorded + "\n",
 				filepath.Join(root, "keep.txt"):    "keep",
-				filepath.Join(home, "octop.db"):    "database",
+				filepath.Join(home, "kxcz.db"):    "database",
 			}
 			for path, content := range preserved {
 				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -262,7 +262,7 @@ func TestPortableVersionPrefersNewerMetadataOverVersionTxt(t *testing.T) {
 	preserved := map[string]string{
 		filepath.Join(root, "VERSION.txt"): "octop_version=1.0.2b4\n",
 		filepath.Join(root, "keep.txt"):    "keep",
-		filepath.Join(home, "octop.db"):    "database",
+		filepath.Join(home, "kxcz.db"):    "database",
 	}
 	for path, content := range preserved {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -428,7 +428,7 @@ func TestEnsurePortablePrereleaseUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			marker := filepath.Join(root, "keep.txt")
-			database := filepath.Join(home, "octop.db")
+			database := filepath.Join(home, "kxcz.db")
 			for _, path := range []string{marker, database} {
 				if err := os.WriteFile(path, []byte("preserve"), 0o600); err != nil {
 					t.Fatal(err)
@@ -532,7 +532,7 @@ func TestFormatHealthWaitErrorIsActionableChinese(t *testing.T) {
 	}
 	msg := err.Error()
 	for _, needle := range []string{
-		"Octop 服务未在",
+		"财税管家服务未在",
 		"1 分钟",
 		"http://127.0.0.1:8088",
 		"请确认",
@@ -552,10 +552,10 @@ func TestFormatHealthWaitErrorIsActionableChinese(t *testing.T) {
 func TestFormatHealthWaitErrorUsesEnglishWhenLocaleIsEn(t *testing.T) {
 	msg := formatHealthWaitError(LocaleEN, "http://127.0.0.1:8088", time.Minute, errors.New("connection refused"), 0).Error()
 	for _, needle := range []string{
-		"Octop did not become ready within",
+		"财税管家 did not become ready within",
 		"1 minute",
 		"http://127.0.0.1:8088",
-		"make sure Octop is running",
+		"make sure 财税管家 is running",
 	} {
 		if !strings.Contains(msg, needle) {
 			t.Fatalf("English health error missing %q: %s", needle, msg)
@@ -595,7 +595,7 @@ func TestWaitHealthTimesOutWithFriendlyMessage(t *testing.T) {
 	if strings.Contains(err.Error(), "did not become healthy") {
 		t.Fatalf("should not use the old English diagnostic: %s", err)
 	}
-	if !strings.Contains(err.Error(), "Octop did not become ready within") {
+	if !strings.Contains(err.Error(), "财税管家 did not become ready within") {
 		t.Fatalf("timeout should follow the desktop locale: %s", err)
 	}
 }
@@ -608,16 +608,16 @@ func writeTestGreenZip(t *testing.T, path, version string) {
 	}
 	w := zip.NewWriter(f)
 	files := []string{
-		"Octop-test/launch.py",
-		"Octop-test/VERSION.txt",
-		"Octop-test/packages/octop-" + version + ".dist-info/METADATA",
+		"KXCZ-test/launch.py",
+		"KXCZ-test/VERSION.txt",
+		"KXCZ-test/packages/octop-" + version + ".dist-info/METADATA",
 	}
 	if runtime.GOOS == "windows" {
-		files = append(files, "Octop-test/runtime/python.exe")
+		files = append(files, "KXCZ-test/runtime/python.exe")
 	} else {
 		files = append(files,
-			"Octop-test/runtime/bin/python3",
-			"Octop-test/runtime/bin/python3.12",
+			"KXCZ-test/runtime/bin/python3",
+			"KXCZ-test/runtime/bin/python3.12",
 		)
 	}
 	for _, name := range files {
@@ -659,7 +659,7 @@ func writeMetadataOnlyZip(t *testing.T, path, version string) {
 		t.Fatal(err)
 	}
 	w := zip.NewWriter(f)
-	entry, err := w.Create("Octop-test/packages/octop-" + version + ".dist-info/METADATA")
+	entry, err := w.Create("KXCZ-test/packages/octop-" + version + ".dist-info/METADATA")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +681,7 @@ func writeVersionOnlyZip(t *testing.T, path, version string) {
 		t.Fatal(err)
 	}
 	w := zip.NewWriter(f)
-	entry, err := w.Create("Octop-test/VERSION.txt")
+	entry, err := w.Create("KXCZ-test/VERSION.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from octop.infra.server import OctopServer
-from octop.infra.setup.password_file import read_password
 from tests.support.app import write_octop_config
-from tests.support.auth import auth_header, bootstrap_admin
+from tests.support.auth import auth_header, bootstrap_admin, wizard_token
 
 
 async def test_setup_status_flips_after_bootstrap(patched_app_client: Any) -> None:
@@ -41,9 +40,7 @@ async def test_bootstrap_creates_default_main_agent(patched_app_client: Any) -> 
 
 async def test_main_not_created_until_finish(patched_app_client: Any) -> None:
     c, _srv, home = patched_app_client
-    pw = read_password(home.parent)
-    assert pw is not None
-    tok = (await c.post("/api/setup/verify-password", json={"password": pw})).json()["wizard_token"]
+    tok = await wizard_token(c, home)
     admin = (
         await c.post(
             "/api/setup/initial-admin",
@@ -80,10 +77,11 @@ async def test_double_bootstrap_returns_410(patched_app_client: Any) -> None:
 
 
 async def test_start_writes_wizard_password_when_no_users(tmp_octop_home: Path) -> None:
+    write_octop_config(tmp_octop_home, require_setup_password=True)
     srv = OctopServer(home=tmp_octop_home)
     await srv.start()
     try:
-        assert (tmp_octop_home.parent / "octop-login.txt").exists()
+        assert (tmp_octop_home.parent / "kxcz-login.txt").exists()
     finally:
         await srv.stop()
 
@@ -93,7 +91,7 @@ async def test_start_skips_wizard_password_when_disabled(tmp_octop_home: Path) -
     srv = OctopServer(home=tmp_octop_home)
     await srv.start()
     try:
-        assert not (tmp_octop_home / "octop-login.txt").exists()
+        assert not (tmp_octop_home / "kxcz-login.txt").exists()
     finally:
         await srv.stop()
 
@@ -104,8 +102,8 @@ async def test_main_agent_seeds_general_assistant_workspace(patched_app_client: 
     await bootstrap_admin(c, home)
     ws = home / "agents" / "main"
     assert (ws / "SOUL.md").is_file()
-    # New agents use system_files_path=.octop — BackendWorkspace remaps skills/.
-    assert (ws / ".octop" / "skills" / "octop-assistant" / "SKILL.md").is_file()
+    # New agents use system_files_path=.kxcz — BackendWorkspace remaps skills/.
+    assert (ws / ".kxcz" / "skills" / "octop-assistant" / "SKILL.md").is_file()
 
 
 async def test_main_agent_uses_fs_root_backend(patched_app_client: Any) -> None:

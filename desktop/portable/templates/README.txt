@@ -1,7 +1,7 @@
-Octop green portable package
+KXCZ 财税管家 portable package
 ============================
 
-Extract this zip anywhere. It includes a portable CPython runtime and Octop
+Extract this zip anywhere. It includes a portable CPython runtime and 财税管家
 dependencies. No system Python install is required.
 
 Start
@@ -9,15 +9,15 @@ Start
   macOS / Linux:  ./start.sh
   Windows:        start.bat
 
-Listen address and port come from data/config.json (default
-http://127.0.0.1:8088). Data dir = ./data (OCTOP_HOME).
+Listen address and port come from .kxcz/config.json (default
+http://127.0.0.1:8088). Data dir = ./.kxcz (OCTOP_HOME).
 
   ./start.sh --home /path/to/data
   ./start.sh --host 0.0.0.0 --port 8088
 
 --host and --port are saved back to config.json. Omit them to keep the file.
 
-First launch follows the normal Octop setup wizard (create admin password).
+First launch opens 财税管家 setup (administrator and model).
 
 Layout
 ------

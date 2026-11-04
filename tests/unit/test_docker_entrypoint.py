@@ -109,7 +109,7 @@ def test_entrypoint_rejects_passwords_that_miss_policy(password: str) -> None:
 @posix_only
 def test_seed_wizard_password_writes_volume_and_home_link(tmp_path: Path) -> None:
     home = tmp_path / "data"
-    octop_home = home / ".octop"
+    octop_home = home / ".kxcz"
     home.mkdir()
     script = _source_helpers() + "\noctop_seed_wizard_password\noctop_write_setup_hint\n"
     result = _bash(
@@ -121,7 +121,7 @@ def test_seed_wizard_password_writes_volume_and_home_link(tmp_path: Path) -> Non
         },
     )
     assert result.returncode == 0, result.stderr
-    wizard = octop_home / "octop-login.txt"
+    wizard = octop_home / "kxcz-login.txt"
     assert wizard.is_file()
     pw = wizard.read_text(encoding="utf-8").strip()
     assert pw
@@ -148,7 +148,7 @@ def _run_first_boot(
     args: str = "true",
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     home = tmp_path / "data"
-    octop_home = home / ".octop"
+    octop_home = home / ".kxcz"
     home.mkdir(exist_ok=True)
     stub = (
         run_init
@@ -181,7 +181,7 @@ def test_first_boot_valid_password_creates_admin(tmp_path: Path, password: str) 
     assert "Octop Login Credential" in cred
     assert f"Password: {password}" in cred
     assert "Username: admin" in cred
-    assert not (octop_home / "octop-login.txt").exists()
+    assert not (octop_home / "kxcz-login.txt").exists()
 
 
 @posix_only
@@ -204,7 +204,7 @@ def test_first_boot_invalid_or_missing_password_starts_wizard(
     result, octop_home = _run_first_boot(tmp_path, password=password)
     assert result.returncode == 0, result.stderr + result.stdout
     assert not (octop_home / "init-password.txt").exists()
-    wizard = octop_home / "octop-login.txt"
+    wizard = octop_home / "kxcz-login.txt"
     assert wizard.is_file()
     hint = (octop_home / "credential.txt").read_text(encoding="utf-8")
     assert "Setup Required" in hint
@@ -229,7 +229,7 @@ octop_run_init() {
     )
     assert result.returncode == 0, result.stderr + result.stdout
     assert "改为启动设置向导" in result.stdout
-    assert (octop_home / "octop-login.txt").is_file()
+    assert (octop_home / "kxcz-login.txt").is_file()
     assert "Setup Required" in (octop_home / "credential.txt").read_text(encoding="utf-8")
 
 
@@ -247,15 +247,15 @@ octop_run_init() {
     )
     assert result.returncode != 0
     assert "不是密码策略问题" in result.stderr
-    assert not (octop_home / "octop-login.txt").exists()
+    assert not (octop_home / "kxcz-login.txt").exists()
 
 
 @posix_only
 def test_existing_db_skips_password_init(tmp_path: Path) -> None:
     home = tmp_path / "data"
-    octop_home = home / ".octop"
+    octop_home = home / ".kxcz"
     octop_home.mkdir(parents=True)
-    (octop_home / "octop.db").write_text("stub", encoding="utf-8")
+    (octop_home / "kxcz.db").write_text("stub", encoding="utf-8")
     result, _ = _run_first_boot(tmp_path, password="GoodPass1")
     assert result.returncode == 0, result.stderr + result.stdout
     assert not (octop_home / "init-password.txt").exists()
@@ -280,7 +280,7 @@ octop_validate_password "$pw"
 
 # ---------------------------------------------------------------------------
 # Init guard across restarts (issue #1866). PostgreSQL / external backends
-# never create ``octop.db`` in the data volume, so "already bootstrapped"
+# never create ``kxcz.db`` in the data volume, so "already bootstrapped"
 # must be tracked with a backend-agnostic marker written by the entrypoint
 # after a successful ``octop init``.
 # ---------------------------------------------------------------------------
@@ -301,7 +301,7 @@ exit 0
 
 
 def _init_marker(tmp_path: Path) -> Path:
-    return tmp_path / "data" / ".octop" / ".initialized"
+    return tmp_path / "data" / ".kxcz" / ".initialized"
 
 
 def _run_entrypoint(
@@ -325,7 +325,7 @@ def _run_entrypoint(
     env.update(
         {
             "HOME": str(home),
-            "OCTOP_HOME": str(home / ".octop"),
+            "OCTOP_HOME": str(home / ".kxcz"),
             "PATH": str(stub_dir) + os.pathsep + env.get("PATH", ""),
             "OCTOP_STUB_LOG": str(log),
             "OCTOP_DEFAULT_PASSWORD": "Str0ngPass1",
@@ -349,7 +349,7 @@ def _run_entrypoint(
 
 @bash_only
 def test_entrypoint_restart_skips_init_for_external_db(tmp_path: Path) -> None:
-    """Issue #1866: with PostgreSQL there is no octop.db; a restart must not re-run init."""
+    """Issue #1866: with PostgreSQL there is no kxcz.db; a restart must not re-run init."""
     pg_env = {
         "OCTOP_DATABASE_DRIVER": "postgresql",
         "OCTOP_DATABASE_URL": "postgresql://octop:octop@postgres:5432/octop",
@@ -358,7 +358,7 @@ def test_entrypoint_restart_skips_init_for_external_db(tmp_path: Path) -> None:
     assert first.returncode == 0, first.stderr
     assert any(call.startswith("init ") for call in calls), calls
     assert any(call.startswith("run --host") for call in calls), calls
-    assert not (tmp_path / "data" / ".octop" / "octop.db").exists()
+    assert not (tmp_path / "data" / ".kxcz" / "kxcz.db").exists()
     assert _init_marker(tmp_path).is_file(), first.stdout
 
     second, calls = _run_entrypoint(tmp_path, extra_env=pg_env)
@@ -369,10 +369,10 @@ def test_entrypoint_restart_skips_init_for_external_db(tmp_path: Path) -> None:
 
 @bash_only
 def test_entrypoint_sqlite_install_skips_init_without_marker(tmp_path: Path) -> None:
-    """Backward compat: an existing octop.db still short-circuits the guard."""
-    octop_home = tmp_path / "data" / ".octop"
+    """Backward compat: an existing kxcz.db still short-circuits the guard."""
+    octop_home = tmp_path / "data" / ".kxcz"
     octop_home.mkdir(parents=True)
-    (octop_home / "octop.db").write_text("", encoding="utf-8")
+    (octop_home / "kxcz.db").write_text("", encoding="utf-8")
 
     result, calls = _run_entrypoint(tmp_path)
     assert result.returncode == 0, result.stderr
@@ -383,7 +383,7 @@ def test_entrypoint_sqlite_install_skips_init_without_marker(tmp_path: Path) -> 
 @bash_only
 def test_entrypoint_adopts_existing_admin_without_rewriting_credentials(tmp_path: Path) -> None:
     """Upgrade path: init now no-ops on an already-bootstrapped DB; the credential card must survive."""
-    octop_home = tmp_path / "data" / ".octop"
+    octop_home = tmp_path / "data" / ".kxcz"
     octop_home.mkdir(parents=True)
     credential = octop_home / "credential.txt"
     credential.write_text("ORIGINAL CREDENTIALS\n", encoding="utf-8")

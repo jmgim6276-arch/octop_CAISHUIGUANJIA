@@ -365,7 +365,7 @@ async def _fill_missing_subagent_colors(agent: Any, rows: list[dict[str, Any]]) 
 # Data types
 # ---------------------------------------------------------------------------
 
-# Custom agent ids become workspace directory names (~/.octop/agents/<id>/),
+# Custom agent ids become workspace directory names (~/.kxcz/agents/<id>/),
 # so restrict to a conservative slug charset — no separators, dots, or
 # unicode — to keep every downstream path/URL usage safe.
 _CUSTOM_AGENT_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{1,62}[a-zA-Z0-9]$")
@@ -473,6 +473,9 @@ class AgentManager:
         from octop.config import OctopConfig as _OctopConfig  # noqa: PLC0415
 
         self._config = config or _OctopConfig()
+        from octop.infra.agents.security.pii_detector import install_detector
+
+        install_detector()
         self._expert_catalog = expert_catalog
         self._plugin_manager = plugin_manager
         self._cron_manager: CronManager | None = None
@@ -756,14 +759,18 @@ class AgentManager:
             if spec.persona_mbti:
                 config["persona"] = spec.persona_mbti.upper()
             from octop.infra.agents.workspace.dir import (  # noqa: PLC0415
-                DEFAULT_SYSTEM_FILES_PATH,
                 seed_workspace_dir_on_create,
             )
             from octop.infra.users.resource_policy import (
                 assert_agent_quota_available,
                 raise_if_backend_outside_user_root,
             )
+            from octop.infra.utils.workspace_location import (
+                SYSTEM_FILES_DIRNAME,
+                prepare_managed_workspace,
+            )
 
+            await asyncio.to_thread(prepare_managed_workspace, config, agent_id=agent_id)
             if spec.user_id is not None:
                 kind = spec.kind if spec.kind in {"expert", "team"} else "expert"
                 if kind == "expert":
@@ -780,11 +787,12 @@ class AgentManager:
 
             # Create-time: user-assigned workspace_dir wins; otherwise default+encode.
             # After insert, resolve_workspace_dir reads the DB value as source of truth.
-            seed_workspace_dir_on_create(config, paths=self._paths, agent_id=agent_id)
+            workspace = seed_workspace_dir_on_create(config, paths=self._paths, agent_id=agent_id)
+            await asyncio.to_thread((workspace / SYSTEM_FILES_DIRNAME).mkdir, exist_ok=True)
             # ``system_files_path`` is an internal layout control and must not
             # be user-configurable. New agents always use the default prefix.
             config.pop("system_files_path", None)
-            config["system_files_path"] = DEFAULT_SYSTEM_FILES_PATH
+            config["system_files_path"] = SYSTEM_FILES_DIRNAME
             if spec.is_shared and spec.kind == "team":
                 raise OctopError(
                     ErrorCode.TEAM_NOT_SHAREABLE,
@@ -1432,7 +1440,7 @@ class AgentManager:
     def resolve_workspace_dir(self, agent_id: str, *, persist_if_missing: bool = True) -> Path:
         """On-disk workspace for Octop host FS ops (delete, memory path, …).
 
-        May map agent-facing ``/.octop/workspaces/…`` onto scoped ``root_dir``.
+        May map agent-facing ``/.kxcz/workspaces/…`` onto scoped ``root_dir``.
         ``_build_harness_config`` parses the persisted string directly from
         config — do not route harness through this host join.
         """
@@ -2661,15 +2669,27 @@ class AgentManager:
 
     def _resolve_skill_package_dirs(self, agent_id: str) -> list[str]:
         """Resolve persisted package ids to existing absolute package skill directories."""
+        from octop.infra.agents.workspace.dir import uses_scoped_workspace_default
+        from octop.infra.skills.package_projection import project_skill_package
+
+        cfg = self.get_config(agent_id)
+        scoped_workspace = (
+            self.resolve_workspace_dir(agent_id) if uses_scoped_workspace_default(cfg) else None
+        )
         store = SkillPackageStore(
             repo=self._repos.skill_package_repo,
             root=self._paths.skill_packages_dir,
         )
         roots: list[str] = []
-        for package_id in skill_package_ids_list(self.get_config(agent_id)):
+        for package_id in skill_package_ids_list(cfg):
             if self._repos.skill_package_repo.get(package_id) is None:
                 continue
-            roots.append(str(store.package_skills_dir(package_id).resolve()))
+            root = store.package_skills_dir(package_id).resolve()
+            if scoped_workspace is not None:
+                root = project_skill_package(
+                    root, workspace=scoped_workspace, package_id=package_id
+                )
+            roots.append(str(root))
         return roots
 
     @staticmethod
@@ -2705,7 +2725,8 @@ class AgentManager:
             return False
         root_dir = str(spec.get("root_dir") or "").strip()
         if not root_dir:
-            return False
+            # Create-time local defaults are allocated to the expert workspace.
+            return True
         if root_dir == "/":
             return True
         if workspace_dir is None:
@@ -3650,7 +3671,7 @@ class AgentManager:
             host = self.resolve_workspace_dir(agent_id, persist_if_missing=False)
         except Exception:
             return extra
-        for rel in (Path(".octop") / "manifest.json", Path("manifest.json")):
+        for rel in (Path(".kxcz") / "manifest.json", Path("manifest.json")):
             path = host / rel
             if not path.is_file():
                 continue
@@ -3733,7 +3754,7 @@ class AgentManager:
         raw = cfg.get("workspace_dir")
         stored = self._repos.agent_repo.get(row.agent_id) is not None
         if isinstance(raw, str) and raw.strip() and stored:
-            # Host mkdir may remap an unwritable leftover (e.g. /root/.octop/…)
+            # Host mkdir may remap an unwritable leftover (e.g. /root/.kxcz/…)
             # and persist the new path; re-read so harness gets that string.
             workspace_dir = self.resolve_workspace_dir(row.agent_id)
             persisted = self.get_config(row.agent_id)

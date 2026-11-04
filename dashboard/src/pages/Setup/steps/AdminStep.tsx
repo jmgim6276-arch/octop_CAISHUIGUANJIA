@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Form, Input, Button, Alert, Typography, Space } from "antd";
+import { Form, Input, Button, Alert, Typography, Space, Collapse } from "antd";
 import { User, Lock, IdCard, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -155,27 +155,6 @@ export default function AdminStep({ createdCreds, onBack, onCreated }: Props) {
           <Input prefix={<User size={16} />} autoFocus />
         </Form.Item>
 
-        <Form.Item label={t("wizard.admin.displayName")} name="display_name">
-          <Input prefix={<IdCard size={16} />} />
-        </Form.Item>
-
-        <Form.Item
-          label={t("wizard.admin.email")}
-          name="email"
-          rules={[
-            {
-              type: "email",
-              message: t("wizard.admin.emailInvalid") as string,
-            },
-          ]}
-        >
-          <Input
-            type="email"
-            autoComplete="email"
-            prefix={<Mail size={16} />}
-          />
-        </Form.Item>
-
         <Form.Item
           label={t("wizard.admin.password")}
           name="password"
@@ -225,6 +204,45 @@ export default function AdminStep({ createdCreds, onBack, onCreated }: Props) {
             autoComplete="new-password"
           />
         </Form.Item>
+
+        <Collapse
+          ghost
+          size="small"
+          style={{ marginBottom: 16 }}
+          items={[
+            {
+              key: "profile",
+              label: t("wizard.admin.optionalDetails"),
+              forceRender: true,
+              children: (
+                <>
+                  <Form.Item
+                    label={t("wizard.admin.displayName")}
+                    name="display_name"
+                  >
+                    <Input prefix={<IdCard size={16} />} />
+                  </Form.Item>
+                  <Form.Item
+                    label={t("wizard.admin.email")}
+                    name="email"
+                    rules={[
+                      {
+                        type: "email",
+                        message: t("wizard.admin.emailInvalid") as string,
+                      },
+                    ]}
+                  >
+                    <Input
+                      type="email"
+                      autoComplete="email"
+                      prefix={<Mail size={16} />}
+                    />
+                  </Form.Item>
+                </>
+              ),
+            },
+          ]}
+        />
 
         {error && (
           <Alert

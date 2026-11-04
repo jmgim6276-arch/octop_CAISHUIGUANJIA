@@ -1,0 +1,111 @@
+{
+  "id": "kxcz-tax-risk",
+  "label": {
+    "zh": "税务风控专家",
+    "en": "Tax Risk Specialist"
+  },
+  "description": {
+    "zh": "开展企业税务体检、汇算清缴风险自查与风险提示应对，形成可核查的风险清单。",
+    "en": "Review enterprise tax risks, annual filing issues and risk notices with traceable findings."
+  },
+  "welcome_message": {
+    "zh": "上传报表、申报资料或风险提示，我会梳理风险清单、核查依据和整改步骤。",
+    "en": "Share statements, filings or a risk notice. I will organize findings, evidence and remediation steps."
+  },
+  "icon_name": "shield-check",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.03",
+    "skill_package_names": [
+      "凯旋创智 · 税务风控",
+      "凯旋创智 · 共用能力"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "企业税务体检",
+        "en": "Enterprise tax review"
+      },
+      "description": {
+        "zh": "从现有材料识别异常与重点核查事项",
+        "en": "Identify anomalies and checks from available records"
+      },
+      "prompt": {
+        "zh": "请协助进行企业税务体检。主体及行业：；地区：；检查期间：；已有报表和申报资料：。请先核对资料口径，按证据列出异常、需要核查的风险、可能影响和建议动作；资料不足的项目标为待核实，不直接认定违法。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Help review enterprise tax risks. Entity and industry: ; region: ; period: ; records: . Check data consistency and produce evidence-based findings, possible implications and actions. Mark unknowns as unverified.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "shield-check"
+    },
+    {
+      "title": {
+        "zh": "汇算风险自查",
+        "en": "Annual filing review"
+      },
+      "description": {
+        "zh": "核对汇算资料、调整事项与证据缺口",
+        "en": "Review annual filing inputs and supporting evidence"
+      },
+      "prompt": {
+        "zh": "请协助自查企业所得税汇算清缴风险。检查年度：；企业情况：；已有申报表、财务报表及纳税调整明细：。请选用适合的汇算风险技能，输出检查事项、资料依据、发现的问题、待核实信息和处理顺序。涉及规则时核对适用年度的权威依据。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review corporate income tax annual filing risks. Year: ; entity: ; filings and adjustments: . Use the appropriate workflow and list checks, evidence, findings, unknowns and priorities, with rules verified for the relevant year.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "list-checks"
+    },
+    {
+      "title": {
+        "zh": "风险提示应对",
+        "en": "Respond to a risk notice"
+      },
+      "description": {
+        "zh": "拆解提示内容，整理核查和回复提纲",
+        "en": "Organize verification work and a response outline"
+      },
+      "prompt": {
+        "zh": "我收到了一份涉税风险提示，内容如下：。请先区分提示事实与需要核实的事项，列出资料清单、核查步骤、问题分析和回复提纲。使用我提供的真实材料，不编造已完成的整改、解释或证明。\n\n请在这里填写上述信息并附上资料：",
+        "en": "I received this tax risk notice: . Separate stated facts from issues to verify. Prepare a document list, checks, analysis and response outline using the supplied evidence.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "file-search"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按体检、自查或风险应对准备材料",
+        "en": "Prepare inputs for a review or risk response"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，分别列出企业税务体检、汇算清缴自查和风险提示应对的必需与可选资料，并给我一份可填写的检查范围清单。",
+        "en": "Read 资料清单.md and provide essential and optional inputs for a tax review, annual filing review and risk notice response, plus a fill-in scope checklist."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "梳理企业税务体检事项",
+      "自查汇算清缴资料与风险",
+      "准备风险提示核查和回复提纲"
+    ],
+    "en": [
+      "Plan an enterprise tax review",
+      "Review annual filing risks",
+      "Prepare a risk notice response"
+    ]
+  }
+}

@@ -106,9 +106,9 @@ export function filterConfigMdFiles(entries: WorkspaceEntry[]): string[] {
       return (
         !p.startsWith("/skills/") &&
         !p.startsWith("/_builtin_skills/") &&
-        !p.startsWith("/.octop/skills/") &&
-        !p.startsWith("/.octop/_builtin_skills/") &&
-        !p.startsWith("/.octop/agents/")
+        !p.startsWith("/.kxcz/skills/") &&
+        !p.startsWith("/.kxcz/_builtin_skills/") &&
+        !p.startsWith("/.kxcz/agents/")
       );
     })
     .map((f) => (f.path.startsWith("/") ? f.path : `/${f.path}`))

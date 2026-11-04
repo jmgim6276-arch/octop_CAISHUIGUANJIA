@@ -21,12 +21,12 @@ export {
 export const normalizeDockFilePath = normalizeIoPath;
 
 /**
- * Collapse agent-home absolute paths (and truncated ``/.octop/agents/…``
+ * Collapse agent-home absolute paths (and truncated ``/.kxcz/agents/…``
  * extracts) to a workspace-relative path for stable list / tab identity.
  *
- * ``/home/wally/.octop/agents/main/generated/a.pptx``,
- * ``C:/Users/wally/.octop/agents/main/generated/a.pptx``, and
- * ``/.octop/agents/main/generated/a.pptx`` all become
+ * ``/home/wally/.kxcz/agents/main/generated/a.pptx``,
+ * ``C:/Users/wally/.kxcz/agents/main/generated/a.pptx``, and
+ * ``/.kxcz/agents/main/generated/a.pptx`` all become
  * ``generated/a.pptx``.
  *
  * Do **not** use this for download / file API paths — use
@@ -49,25 +49,25 @@ export function canonicalizeDockFilePath(
   if (agentId) {
     const id = agentId.replace(/\\/g, "/");
     const idLower = id.toLowerCase();
-    const markers = [`/.octop/agents/${idLower}/`, `.octop/agents/${idLower}/`];
+    const markers = [`/.kxcz/agents/${idLower}/`, `.kxcz/agents/${idLower}/`];
     for (const marker of markers) {
       const idx = lower.lastIndexOf(marker);
       if (idx >= 0) {
         return posix.slice(idx + marker.length);
       }
     }
-    const agentRoot = `/.octop/agents/${idLower}`;
+    const agentRoot = `/.kxcz/agents/${idLower}`;
     if (
       lower === agentRoot ||
       lower.endsWith(agentRoot) ||
       lower === agentRoot.slice(1) ||
-      lower.endsWith(`.octop/agents/${idLower}`)
+      lower.endsWith(`.kxcz/agents/${idLower}`)
     ) {
       return "";
     }
   }
 
-  const anyAgent = posix.match(/(?:^|\/)\.octop\/agents\/[^/]+\/(.+)$/i);
+  const anyAgent = posix.match(/(?:^|\/)\.kxcz\/agents\/[^/]+\/(.+)$/i);
   if (anyAgent?.[1]) return anyAgent[1];
 
   if (posix === "/workspace") return "";
@@ -121,9 +121,9 @@ function preferDisplayPath(current: string, candidate: string): string {
     let s = p.length;
     if (p.startsWith("/") || /^[A-Za-z]:\//.test(p)) s += 1000;
     if (
-      p.includes("/.octop/agents/") ||
-      p.startsWith("/.octop/agents/") ||
-      /(?:^|\/)\.octop\/agents\//i.test(p)
+      p.includes("/.kxcz/agents/") ||
+      p.startsWith("/.kxcz/agents/") ||
+      /(?:^|\/)\.kxcz\/agents\//i.test(p)
     ) {
       s += 500;
     }

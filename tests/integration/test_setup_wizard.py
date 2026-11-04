@@ -17,8 +17,11 @@ from tests.support.app import octop_client, write_octop_config
 
 
 @pytest.fixture
-async def env(patched_app_client):
-    yield patched_app_client
+async def env(tmp_octop_home: Path):
+    # These tests explicitly cover the optional password-protected setup mode.
+    write_octop_config(tmp_octop_home, require_setup_password=True)
+    async with octop_client(tmp_octop_home) as (client, server):
+        yield client, server, tmp_octop_home
 
 
 # ─── verify-password ────────────────────────────────────────────────

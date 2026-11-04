@@ -49,7 +49,7 @@ export function isNamedBackend(ref: string): ref is `named:${string}` {
 
 export function backendRefToSpec(
   ref: string,
-  rootDir?: string,
+  rootDir?: string | null,
 ): Record<string, unknown> {
   if (isNamedBackend(ref)) {
     return { type: "named", name: ref.slice("named:".length) };
@@ -58,7 +58,11 @@ export function backendRefToSpec(
     return { type: LEGACY_STATE_BACKEND };
   }
   if (ref === "local_shell" || ref === "filesystem") {
-    return { type: ref, virtual_mode: true, root_dir: rootDir ?? "/" };
+    return {
+      type: ref,
+      virtual_mode: true,
+      ...(rootDir === null ? {} : { root_dir: rootDir ?? "/" }),
+    };
   }
   return { type: ref, virtual_mode: true };
 }
@@ -277,7 +281,7 @@ export function buildBackendSpec(
   choice: string,
   compositeDefault: string,
   pathMappings: PathMapping[],
-  rootDir?: string,
+  rootDir?: string | null,
 ): Record<string, unknown> {
   if (choice === "composite") {
     const routes: Record<string, unknown> = {};

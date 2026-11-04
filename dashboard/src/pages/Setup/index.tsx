@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Segmented, Steps, Typography } from "antd";
-import { Lock, UserCog, Cpu, CheckCircle, Wand2, Database } from "lucide-react";
+import { Lock, UserCog, Cpu, CheckCircle, Wand2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ensureLocaleBundle } from "../../i18n";
 import { storeUiLocale, type UiLocale } from "../../utils/locale";
@@ -9,18 +9,15 @@ import { storeUiLocale, type UiLocale } from "../../utils/locale";
 import { authApi } from "../../api/modules/auth";
 import { preferencesApi } from "../../api/modules/preferences";
 import BootOfflinePanel from "../../components/BootOfflinePanel";
-import { useTheme } from "../../context/ThemeContext";
-import { isNetworkFetchError } from "../../utils/networkError";
-import DatabaseStep from "./steps/DatabaseStep";
+import ProductBrand from "../../components/ProductBrand";
 import PasswordStep from "./steps/PasswordStep";
 import AdminStep from "./steps/AdminStep";
-import ModelStep from "./steps/ModelStep";
+import ModelChoiceStep from "./steps/ModelChoiceStep";
 import FinishStep from "./steps/FinishStep";
 import type { ProviderDraft } from "./wizardClient";
 import {
   wizardApi,
   wizardSession,
-  STEP_DATABASE,
   STEP_PASSWORD,
   STEP_ADMIN,
   STEP_MODEL,
@@ -32,7 +29,6 @@ const { Text } = Typography;
 
 export default function SetupPage() {
   const { t, i18n } = useTranslation();
-  const { isDark } = useTheme();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -46,6 +42,7 @@ export default function SetupPage() {
   const [providerDraft, setProviderDraft] = useState<ProviderDraft | null>(
     null,
   );
+  const [companyModelId, setCompanyModelId] = useState<string | null>(null);
 
   const goToStep = useCallback((step: number) => {
     setCurrentRaw(step);
@@ -95,36 +92,28 @@ export default function SetupPage() {
             const { valid } = await wizardApi.validateToken(token);
             if (cancelled) return;
             if (valid) {
+              if (!status.database_bound) {
+                await wizardApi.applyDatabase({ driver: "sqlite" });
+                if (cancelled) return;
+              }
               if (
                 savedStep !== null &&
-                savedStep >= STEP_DATABASE &&
+                savedStep >= STEP_ADMIN &&
                 savedStep <= STEP_MODEL
               ) {
-                if (savedStep === STEP_DATABASE && status.database_bound) {
-                  goToStep(STEP_ADMIN);
-                } else {
-                  goToStep(savedStep);
-                }
-              } else if (
-                savedStep === STEP_PASSWORD &&
-                status.wizard_password_required
-              ) {
-                goToStep(STEP_PASSWORD);
+                goToStep(savedStep);
               } else {
-                goToStep(status.database_bound ? STEP_ADMIN : STEP_DATABASE);
+                goToStep(STEP_ADMIN);
               }
               setChecking(false);
               return;
             }
-          } catch (err) {
-            if (isNetworkFetchError(err)) {
-              if (!cancelled) {
-                setOffline(true);
-                setChecking(false);
-              }
-              return;
+          } catch {
+            if (!cancelled) {
+              setOffline(true);
+              setChecking(false);
             }
-            /* fall through */
+            return;
           }
         }
 
@@ -132,12 +121,12 @@ export default function SetupPage() {
         if (status.wizard_password_required) {
           goToStep(STEP_PASSWORD);
         } else {
-          try {
-            await ensureWizardToken();
-          } catch {
-            /* continue into database step; begin can be retried */
+          await ensureWizardToken();
+          if (cancelled) return;
+          if (!status.database_bound) {
+            await wizardApi.applyDatabase({ driver: "sqlite" });
           }
-          if (!cancelled) goToStep(STEP_DATABASE);
+          if (!cancelled) goToStep(STEP_ADMIN);
         }
         if (!cancelled) setChecking(false);
       })
@@ -152,28 +141,22 @@ export default function SetupPage() {
     };
   }, [navigate, goToStep, ensureWizardToken, statusRetryKey]);
 
-  const handlePasswordVerified = () => {
-    goToStep(STEP_DATABASE);
-  };
-
-  const handleDatabaseContinue = async () => {
+  const handlePasswordVerified = async () => {
     try {
-      await ensureWizardToken();
+      const status = await authApi.getAuthStatus();
+      if (!status.database_bound) {
+        await wizardApi.applyDatabase({ driver: "sqlite" });
+      }
+      goToStep(STEP_ADMIN);
     } catch {
-      /* token may already exist after password step */
+      setOffline(true);
     }
-    goToStep(STEP_ADMIN);
   };
 
   const handleBackFromAdmin = () => {
     setAdminCreds(null);
     setProviderDraft(null);
     wizardSession.saveDraft({});
-    goToStep(STEP_DATABASE);
-  };
-
-  const handleBackFromDatabase = () => {
-    if (!passwordRequired) return;
     wizardSession.clearToken();
     goToStep(STEP_PASSWORD);
   };
@@ -225,25 +208,22 @@ export default function SetupPage() {
   const stepItems = passwordRequired
     ? [
         { title: t("wizard.steps.password"), icon: <Lock size={22} /> },
-        { title: t("wizard.steps.database"), icon: <Database size={22} /> },
         { title: t("wizard.steps.admin"), icon: <UserCog size={22} /> },
         { title: t("wizard.steps.model"), icon: <Cpu size={22} /> },
         { title: t("common.done"), icon: <CheckCircle size={22} /> },
       ]
     : [
-        { title: t("wizard.steps.database"), icon: <Database size={22} /> },
         { title: t("wizard.steps.admin"), icon: <UserCog size={22} /> },
         { title: t("wizard.steps.model"), icon: <Cpu size={22} /> },
         { title: t("common.done"), icon: <CheckCircle size={22} /> },
       ];
 
   const stepIndex = (() => {
-    if (passwordRequired) return current;
-    // Password step omitted visually: map DATABASE..FINISH → 0..3
-    if (current <= STEP_DATABASE) return 0;
-    if (current === STEP_ADMIN) return 1;
-    if (current === STEP_MODEL) return 2;
-    return 3;
+    const offset = passwordRequired ? 1 : 0;
+    if (current === STEP_PASSWORD) return 0;
+    if (current === STEP_ADMIN) return offset;
+    if (current === STEP_MODEL) return offset + 1;
+    return offset + 2;
   })();
 
   return (
@@ -256,15 +236,7 @@ export default function SetupPage() {
         <div className={styles.wizardHeader}>
           <div className={styles.wizardHeaderTop}>
             <div className={styles.wizardHeaderBrand}>
-              <img
-                src={
-                  isDark
-                    ? "/logo_horizontal_white.png"
-                    : "/logo_horizontal_dark.png"
-                }
-                alt="Octop"
-                className={styles.wizardHeaderLogo}
-              />
+              <ProductBrand />
               <div className={styles.wizardHeaderBrandText}>
                 <Text type="secondary" className={styles.wizardHeaderSubtitle}>
                   <Wand2 size={11} /> {t("wizard.title")}
@@ -297,18 +269,12 @@ export default function SetupPage() {
           }`}
         >
           {current === STEP_PASSWORD && passwordRequired && (
-            <PasswordStep onVerified={handlePasswordVerified} />
-          )}
-          {current === STEP_DATABASE && (
-            <DatabaseStep
-              onContinue={() => void handleDatabaseContinue()}
-              onBack={passwordRequired ? handleBackFromDatabase : undefined}
-            />
+            <PasswordStep onVerified={() => void handlePasswordVerified()} />
           )}
           {current === STEP_ADMIN && (
             <AdminStep
               createdCreds={adminCreds}
-              onBack={handleBackFromAdmin}
+              onBack={passwordRequired ? handleBackFromAdmin : undefined}
               onCreated={(creds) => {
                 setAdminCreds(creds);
                 wizardSession.saveDraft({ adminUsername: creds.username });
@@ -317,21 +283,32 @@ export default function SetupPage() {
             />
           )}
           {current === STEP_MODEL && (
-            <ModelStep
+            <ModelChoiceStep
               onBack={() => goToStep(STEP_ADMIN)}
               onSkip={() => {
                 setProviderDraft(null);
+                setCompanyModelId(null);
                 wizardSession.saveDraft({});
                 goToStep(STEP_FINISH);
               }}
               onContinue={(draft) => {
                 setProviderDraft(draft);
+                setCompanyModelId(null);
+                goToStep(STEP_FINISH);
+              }}
+              onCompanyContinue={(modelId) => {
+                setProviderDraft(null);
+                setCompanyModelId(modelId);
                 goToStep(STEP_FINISH);
               }}
             />
           )}
           {current === STEP_FINISH && adminCreds && (
-            <FinishStep adminCreds={adminCreds} providerDraft={providerDraft} />
+            <FinishStep
+              adminCreds={adminCreds}
+              providerDraft={providerDraft}
+              companyModelId={companyModelId}
+            />
           )}
         </div>
       </div>

@@ -1,4 +1,8 @@
 {
+  "brand": {
+    "cli_description": "KXCZ 财税管家 command-line interface.",
+    "cli_version_help": "Show the installed KXCZ version."
+  },
   "slash": {
     "error": {
       "unknown_command": "Unknown command: /{name}. Type /help for available commands."
@@ -409,6 +413,8 @@
     "SETUP_PASSWORD_WRONG": "Incorrect setup password.",
     "SETUP_RATE_LIMITED": "Too many setup password attempts. Try again later.",
     "SETUP_TOKEN_INVALID": "Setup session is invalid or expired. Verify the setup password again.",
+    "COMPANY_MODEL_CONFIG_INVALID": "Company model configuration is invalid. Ask an administrator to check the server settings.",
+    "COMPANY_MODEL_UNAVAILABLE": "The selected company model is unavailable. Choose another or contact an administrator.",
     "AGENT_NOT_FOUND": "Agent not found.",
     "AGENT_NOT_RUNNING": "This expert is not enabled.",
     "CHECKPOINT_DELETE_FAILED": "Conversation data was not deleted. The thread is still here; try again.",

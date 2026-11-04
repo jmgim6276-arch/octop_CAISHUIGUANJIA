@@ -385,12 +385,12 @@ def test_under_root_home_exempts_octop_home(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(browser_setup.sys, "platform", "linux")
 
     def _fake_from_env() -> PathLayout:
-        return PathLayout(root=Path("/root/.octop"))
+        return PathLayout(root=Path("/root/.kxcz"))
 
     monkeypatch.setattr(
         "octop.infra.utils.paths.PathLayout.from_env",
         staticmethod(_fake_from_env),
     )
 
-    assert browser_setup._under_root_home(Path("/root/.octop/browser-profiles/default")) is False
+    assert browser_setup._under_root_home(Path("/root/.kxcz/browser-profiles/default")) is False
     assert browser_setup._under_root_home(Path("/root/.harness-browser/profiles/default")) is True

@@ -27,6 +27,7 @@ import {
 } from "../../utils/passwordPolicy";
 import { ensureLocaleBundle, refreshServerLabels } from "../../i18n";
 import { useTheme } from "../../context/ThemeContext";
+import ProductBrand from "../../components/ProductBrand";
 import styles from "./invite.module.less";
 
 const { Text, Title } = Typography;
@@ -140,6 +141,7 @@ export default function InvitePage() {
             .filter(Boolean)
             .join(" ")}
         >
+          <ProductBrand />
           <div className={styles.inviteHeader}>
             <Title level={3} className={styles.inviteTitle}>
               {t("invite.title")}
