@@ -8,22 +8,18 @@
       "slug": "kxcz-audit-report",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "c20bb4fd47d339ddfc9d2ba2310ed84b74e8de853915fe943ca0fd0d600533f4"
-        },
-        {
           "path": "scripts/generate_draft.py",
           "sha256": "abad576a811de660241ea7bdc9c1ab87e9f070e903426861b3aa849a8a053e9e"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "c20bb4fd47d339ddfc9d2ba2310ed84b74e8de853915fe943ca0fd0d600533f4"
         }
       ]
     },
     {
       "slug": "kxcz-audit-report-review",
       "files": [
-        {
-          "path": "SKILL.md",
-          "sha256": "e75426398ef6283640e41c980db78b741ba808c948ca8242def0b5509a808974"
-        },
         {
           "path": "scripts/calculator.py",
           "sha256": "68b597c9eeeb75d55ffc54e3644d64b72d804a3b73becf241b5dbbc73e4975a6"
@@ -33,8 +29,20 @@
           "sha256": "4a4a0e316a811773f9f5e60598fed6095be224719fc742276b8d4c572baf7e84"
         },
         {
+          "path": "scripts/parse_report.py",
+          "sha256": "da1b532b07f8e73319c7108ee2d37df4c6731c4fcd7906b8174d93119388f069"
+        },
+        {
           "path": "scripts/review_simple_report.py",
           "sha256": "da527ba3f4c083a978bd6e2d4939ad48cc770a07c2c8915a828cc515dc8a42ef"
+        },
+        {
+          "path": "scripts/run_check.py",
+          "sha256": "24804dccd9ab355baa8e6cc7a8939e5af33153e05313b138dc405372aa69ddab"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "e75426398ef6283640e41c980db78b741ba808c948ca8242def0b5509a808974"
         }
       ]
     },
@@ -42,12 +50,12 @@
       "slug": "kxcz-audit-working-papers",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "37557cd54758e04a8a7acdeb06d16e0e70e56c73e86a3b55f9a4cf2275b6664c"
-        },
-        {
           "path": "scripts/receivables_workpaper.py",
           "sha256": "2778887320bbbacdca3af22886158344ddc2886f1c5a8179d1736e01a4fb5c6a"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "37557cd54758e04a8a7acdeb06d16e0e70e56c73e86a3b55f9a4cf2275b6664c"
         }
       ]
     },
@@ -82,12 +90,12 @@
       "slug": "kxcz-liquidation-tax",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "a4997dab17aa3659bf068f4c174d6ffb9acb448b2d26b41058753d3d94e24790"
-        },
-        {
           "path": "scripts/liquidation_arithmetic.py",
           "sha256": "6692d4b9b6f8abf0c5a85e8bd5ec9b52cfe0e66ca52ea9d16dc7be963dab73bd"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "a4997dab17aa3659bf068f4c174d6ffb9acb448b2d26b41058753d3d94e24790"
         }
       ]
     },
@@ -105,7 +113,7 @@
       "files": [
         {
           "path": "scripts/tax_risk_check.py",
-          "sha256": "86ed7ea9b449a961daa40f58907254c5090f21bc05903d80cac48ea594e0c035"
+          "sha256": "3f31c023f2192556ba58fe7b9f775fbff0dce38213de3c1323bfda9a7b2d036a"
         }
       ]
     },
@@ -113,12 +121,12 @@
       "slug": "kxcz-voucher-generator",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "c7ff0a72efbaf61049fc8ffc39f0df88cddd7752c33199ee1b7d501f61ba8358"
-        },
-        {
           "path": "scripts/voucher_generator.py",
           "sha256": "df158529fe63924b2f62ef9433bbc0a200ebd974d2b4435ce6e7dee892e0f1e6"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "c7ff0a72efbaf61049fc8ffc39f0df88cddd7752c33199ee1b7d501f61ba8358"
         }
       ]
     },
@@ -126,16 +134,16 @@
       "slug": "kxcz-cicpa-audit-papers",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "ed9baf3e983ca31a70835b9be1952a1ef0187633c7746d29364a7686a65e318f"
-        },
-        {
           "path": "scripts/convert_legacy.py",
           "sha256": "36c798f429fe93690c92572ae1d5d21a445a9d0fe33c2ae1206eb6220ddd8c6a"
         },
         {
           "path": "scripts/generate_audit_papers.py",
           "sha256": "bbd00c459c1c1935e18ec4f20897c44a550e7bfd35d5ce61f7ecdd9fd9a50517"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "ed9baf3e983ca31a70835b9be1952a1ef0187633c7746d29364a7686a65e318f"
         }
       ]
     },
@@ -143,22 +151,18 @@
       "slug": "kxcz-consolidated-statements",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "fd0b316b3edee6ff8538c329d0a20c7751edd0cfa70a15e8d0a0cede1ed92f71"
-        },
-        {
           "path": "scripts/consolidation_calculator.py",
           "sha256": "b234987532d2155f0516bc9ce0505192a135de5f7144ac139ae311fdc48e4dfe"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "fd0b316b3edee6ff8538c329d0a20c7751edd0cfa70a15e8d0a0cede1ed92f71"
         }
       ]
     },
     {
       "slug": "kxcz-mercury-bookkeeping",
       "files": [
-        {
-          "path": "SKILL.md",
-          "sha256": "ff3cb360c27e7d63b03175a023ef3fd53fe992c06afc369a63dc82617f70ac38"
-        },
         {
           "path": "scripts/compare-with-bookkeeper.mjs",
           "sha256": "51c1b33fa2b5db9df195001968cd297463bfe31bc92fed82b12f877e6a32d793"
@@ -170,6 +174,18 @@
         {
           "path": "scripts/init_db.mjs",
           "sha256": "9634d9f67b655156516794f15669716c5021b3892eece84e527fd6ae577893d8"
+        },
+        {
+          "path": "scripts/lib/db.js",
+          "sha256": "cce30f0390a22d8243dba5a006533038262e721cae4130a55ef07209b341df75"
+        },
+        {
+          "path": "scripts/lib/excel-books.js",
+          "sha256": "185631f38202e410bab66e5d7bf2d590c414d05060f2c4a6ff6ad9ec7dccabd3"
+        },
+        {
+          "path": "scripts/lib/runtime-deps.js",
+          "sha256": "6f30a1c65aab78d0b6900369c6f62a3348d3ecd4200ddcf273636f4576d34de1"
         },
         {
           "path": "scripts/offline_reconciliation.mjs",
@@ -188,16 +204,8 @@
           "sha256": "c953121e06f1be3ae862f0afe0b09caca9cbd465268084a690e81d93d03c8fa4"
         },
         {
-          "path": "scripts/lib/db.js",
-          "sha256": "cce30f0390a22d8243dba5a006533038262e721cae4130a55ef07209b341df75"
-        },
-        {
-          "path": "scripts/lib/excel-books.js",
-          "sha256": "185631f38202e410bab66e5d7bf2d590c414d05060f2c4a6ff6ad9ec7dccabd3"
-        },
-        {
-          "path": "scripts/lib/runtime-deps.js",
-          "sha256": "6f30a1c65aab78d0b6900369c6f62a3348d3ecd4200ddcf273636f4576d34de1"
+          "path": "SKILL.md",
+          "sha256": "ff3cb360c27e7d63b03175a023ef3fd53fe992c06afc369a63dc82617f70ac38"
         }
       ]
     },
@@ -205,12 +213,12 @@
       "slug": "kxcz-construction-audit",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "fa89c6fb70a761c7efcbb5b1006b54623663387f5d4d5e3ad79542ba5c0fd043"
-        },
-        {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "fa89c6fb70a761c7efcbb5b1006b54623663387f5d4d5e3ad79542ba5c0fd043"
         }
       ]
     },
@@ -218,12 +226,12 @@
       "slug": "kxcz-construction-bidding",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "41217195c7bae84508b4c6cae4ca7415ab21ca0607fa5b2d9ec81fbbec8498ca"
-        },
-        {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "41217195c7bae84508b4c6cae4ca7415ab21ca0607fa5b2d9ec81fbbec8498ca"
         }
       ]
     },
@@ -231,12 +239,12 @@
       "slug": "kxcz-construction-completion",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "e89e1a098778da0fb2570473331a702a8bd1ca76e0a83c2f690e46a0aab60ec5"
-        },
-        {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "e89e1a098778da0fb2570473331a702a8bd1ca76e0a83c2f690e46a0aab60ec5"
         }
       ]
     },
@@ -244,12 +252,12 @@
       "slug": "kxcz-construction-cost",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "022da568d1005ee31f6745311fac2d89f854e7b874d9946a8dfa753e83a7e247"
-        },
-        {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "022da568d1005ee31f6745311fac2d89f854e7b874d9946a8dfa753e83a7e247"
         }
       ]
     },
@@ -257,26 +265,22 @@
       "slug": "kxcz-construction-execution",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "d21e33e59d228312e3c5289aa354e9a7a2da75770aa7b5287bb18a58a191481a"
-        },
-        {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
         },
         {
           "path": "scripts/progress_payment_audit.py",
           "sha256": "575b5da434271d12fc36655eae2647db3974c39806255bd005a27bdb46e58b01"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "d21e33e59d228312e3c5289aa354e9a7a2da75770aa7b5287bb18a58a191481a"
         }
       ]
     },
     {
       "slug": "kxcz-finance-tax-law",
       "files": [
-        {
-          "path": "SKILL.md",
-          "sha256": "6e404f8a9b7cb8440c9ffde00e79f20f83ba5617ae2241ca1643ea4c1394a0f8"
-        },
         {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
@@ -292,16 +296,16 @@
         {
           "path": "scripts/official_reference.py",
           "sha256": "574a3918f91972d6f223180d3228656050aff3065e66faf3e860351c8c2db6c1"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "6e404f8a9b7cb8440c9ffde00e79f20f83ba5617ae2241ca1643ea4c1394a0f8"
         }
       ]
     },
     {
       "slug": "kxcz-tax-compliance-planning",
       "files": [
-        {
-          "path": "SKILL.md",
-          "sha256": "b8bcdd23a1cdf19b743ca8cc964b1a599ed0c46daa0ad53b0a343854ff897518"
-        },
         {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
@@ -321,6 +325,10 @@
         {
           "path": "scripts/stitch_images.py",
           "sha256": "2c4ff729b951bbdc42644bc55c6942b9e7df66ce1567f5cd45aca5362d2dcd0a"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "b8bcdd23a1cdf19b743ca8cc964b1a599ed0c46daa0ad53b0a343854ff897518"
         }
       ]
     },
@@ -328,22 +336,18 @@
       "slug": "kxcz-bookkeeping-agency",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "60c68e58a667db16c931e39f157d731ca3f8119224da052451984be1ae93e199"
-        },
-        {
           "path": "scripts/build_onboarding.py",
           "sha256": "63872f91dfe5d333571cee55318b0e2c818fe460db5798f687e6d5efecc07a7a"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "60c68e58a667db16c931e39f157d731ca3f8119224da052451984be1ae93e199"
         }
       ]
     },
     {
       "slug": "kxcz-nonprofit-audit",
       "files": [
-        {
-          "path": "SKILL.md",
-          "sha256": "f02bee060bc87a87c0ea20920484049a77ccc334cb4502ed88b370021e26dce0"
-        },
         {
           "path": "references/kxcz-policy-baseline.md",
           "sha256": "b7bbecc045f508d6000b4b47c5f2c2d30f4cb05af3a632b31d8b5c39e04259cf"
@@ -355,6 +359,10 @@
         {
           "path": "scripts/generate_working_papers.py",
           "sha256": "317932931979ec70ef7246e390aff5b1667a82a6b208ce47a0266c962cfaa6ca"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "f02bee060bc87a87c0ea20920484049a77ccc334cb4502ed88b370021e26dce0"
         }
       ]
     },
@@ -362,12 +370,12 @@
       "slug": "kxcz-tax-audit-papers",
       "files": [
         {
-          "path": "SKILL.md",
-          "sha256": "5a6cb058edb83b1823b15262cd286a431389e8008ba2612a3ed5fea7c8d350aa"
-        },
-        {
           "path": "scripts/build_tax_workpaper.py",
           "sha256": "4566a6187f86e00b979a1e64410c75ae146f6378ce62df3d3ffc813e616201e4"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "5a6cb058edb83b1823b15262cd286a431389e8008ba2612a3ed5fea7c8d350aa"
         }
       ]
     },
@@ -379,12 +387,12 @@
           "sha256": "1c791e9a039d8321321b880a4410cf58534e19a3ca87101e6c88f01965bc9889"
         },
         {
-          "path": "SKILL.md",
-          "sha256": "f8371d271d156187a88ad56fdf9a2fc6ba5115c57cc07ac890025befec00da81"
-        },
-        {
           "path": "scripts/risk_engine.py",
           "sha256": "bf12117ee29faef82de1515de5265c08774979d75d36d62f6f49df613e9f1903"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "f8371d271d156187a88ad56fdf9a2fc6ba5115c57cc07ac890025befec00da81"
         }
       ]
     },
@@ -396,14 +404,194 @@
           "sha256": "ce7b7717f17f2186d5cfb2d2d6e594422569cb5c95b82b81392b132ffd33e506"
         },
         {
-          "path": "SKILL.md",
-          "sha256": "79c07ba8ac484817bf443e1f1c9078f0c5939c6055d95c89124e773af049a63a"
-        },
-        {
           "path": "scripts/risk_engine.py",
           "sha256": "bf12117ee29faef82de1515de5265c08774979d75d36d62f6f49df613e9f1903"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "79c07ba8ac484817bf443e1f1c9078f0c5939c6055d95c89124e773af049a63a"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-accounting-standards",
+      "files": [
+        {
+          "path": "references/official/cas-04-depreciation.json",
+          "sha256": "6911afe6b973e12c824b0250277dca63871da284cecce4690b23853b0c6f2ebc"
+        },
+        {
+          "path": "references/official/cas-04.json",
+          "sha256": "420dba1b70b78ac6207e0a4fb7e2fc3dd54548ab02d950b1903d629f02192846"
+        },
+        {
+          "path": "references/official/index.json",
+          "sha256": "601365385ca592b34d477664caa96abdbd9804a66e31a71f4294ade9b6f5dd2a"
+        },
+        {
+          "path": "scripts/build_depreciation.py",
+          "sha256": "52108449111e3ca12b8821079154eaf7ced082dd2ea25a50cce1d81177dbae63"
+        },
+        {
+          "path": "scripts/fetch_standards.py",
+          "sha256": "44de30de74a027fd28e0680a1cec585f20abccd5b709b5221a68c94ea825598c"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "032e8f8d0a94c03d7331efce6d2f8265202781c06135e9dccd96545fa41931aa"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-cfo",
+      "files": [
+        {
+          "path": "scripts/build_investment.py",
+          "sha256": "b5fd4b3c6106aee59cce4b68f70f1fa59306b70d70a57617be544681ca440602"
+        },
+        {
+          "path": "scripts/investment-evaluation.py",
+          "sha256": "e0b7dfcb61d5b679e310b980fc1e26efb057161a72a22a9e3e44b048ee267dfb"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "7784f57f778b6ac3f8fdc7c108602058a9f2c80206801fb262cdce9199b2976a"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-construction-final-accounts-audit",
+      "files": [
+        {
+          "path": "scripts/build_final_accounts.py",
+          "sha256": "cea3f789b75e7078952a2545630cfe0ea130b7fa4eeafd30d13389d0752e9255"
+        },
+        {
+          "path": "scripts/generate_workpapers.py",
+          "sha256": "fa6af1157c90cd8aeac17298ab2120b4c920b5d6aaabc0b621185f33d358580f"
+        },
+        {
+          "path": "scripts/templates/section_bcdao.py",
+          "sha256": "6d4eb0f15888825c02663ff3048da0c28988069575774000137023d276647291"
+        },
+        {
+          "path": "scripts/templates/section_en_substantive.py",
+          "sha256": "f8cfe70b1ff994ca4417fe07671d36c16fac6d23d68bc5c587ab619b524f7776"
+        },
+        {
+          "path": "scripts/utils.py",
+          "sha256": "e1c481e83a83e520f28dda8653f8b6d74da3d7edcb2cd07168a07f8a92744089"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "dac18ddfc50fac6803ae5d2994ffca3d6e03aff29d3c34e0866d2ae073741658"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-foreign-trade-tax",
+      "files": [
+        {
+          "path": "scripts/build_reconciliation.py",
+          "sha256": "852233ebe0a92481876dedf55f3f20787f91315f2e877c77be7067920054382b"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "6351d1f596c3b6cc4eedd149258c6f6f58ee285cfe5cc8d80c2e86d921e5223b"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-soe-responsibility-audit",
+      "files": [
+        {
+          "path": "references/official/audit-law-2021.json",
+          "sha256": "e467a6fd10254568f9d1f9bd337cb61b62df0a05c868b72c4964848604c8a678"
+        },
+        {
+          "path": "references/official/audit-ordinance-2026.json",
+          "sha256": "bf11d63708b0183ef98948519f9cc19ff3ff9b2c126887681225290ec3de66ae"
+        },
+        {
+          "path": "references/official/economic-responsibility.json",
+          "sha256": "230832f1aca7f6519e85b53869f3f1d8f0a06e6f2596508f393ebe13d1adfc05"
+        },
+        {
+          "path": "references/official/index.json",
+          "sha256": "2588c4264dc0cad3040240e84c6a063188894de460509b6cb0418b1f454ec22d"
+        },
+        {
+          "path": "references/official/internal-audit-2205.json",
+          "sha256": "3f4106757c5af8d93c098cc17ffc4eafcb6a02fc9620b5c95669b8dfd6cec3d4"
+        },
+        {
+          "path": "references/审计法规速查.md",
+          "sha256": "ad1157aad1779b3093c428029677dfe60ae87961a7b59f3663d6eeaa4a97802e"
+        },
+        {
+          "path": "scripts/build_responsibility.py",
+          "sha256": "0d506c0b5a7be19381311d98e1d94fd4315bd596f5bacea910ab7c74dffb62da"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "71c81e24806c679da2fd46778c8c0bccadd8b5ee4ee59432c2f6c545dcd4d1ef"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-tax-consulting",
+      "files": [
+        {
+          "path": "assets/consultation_example.md",
+          "sha256": "04fe07fb753edef4113db437c99dabcda2f84dfebf52d53abdc2842dfa64854f"
+        },
+        {
+          "path": "references/official/index.json",
+          "sha256": "15c89d662694dd705972209421375d12ebaa7706b04dc8cac0af8056be8ea3e0"
+        },
+        {
+          "path": "references/official/vat-act.json",
+          "sha256": "02359b06d57a0b5c864f5f49305baa90f408e2b707d30eb424597ef7ce1ef5ef"
+        },
+        {
+          "path": "references/official/vat-implementation.json",
+          "sha256": "3873d7f3cffb8412e5da9fa82622079375f2e6ba7311e66b407914381c949c07"
+        },
+        {
+          "path": "references/tax_laws.md",
+          "sha256": "ab02e6925476dd451489701d70c09269b26297bad1478b114c830d78176e699f"
+        },
+        {
+          "path": "references/tax_regulations.md",
+          "sha256": "bda2573d5f73c0275dd6cb45be5a85bd8d2b85f6cd62d8e95b0ab455d3a6f1b1"
+        },
+        {
+          "path": "scripts/build_quote.py",
+          "sha256": "9adb07b56a9c3e2cb1c2d1ecbed38c5a09e6b0b6c08658669445cf438505209c"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "9a38c2c0feb963268140ad9ad5b62030a2deb485fe9c32d4cbdc0a174e4294de"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-tax-risk-check-variant-0ca9e487",
+      "files": [
+        {
+          "path": "scripts/build_check.py",
+          "sha256": "4ce3a12ab686a6121db11d0ce162b7a6441d52efd2b4ccd6ffd0106bc11a5b86"
+        },
+        {
+          "path": "scripts/risk_score.py",
+          "sha256": "73e705c651aed48336865a61bc7fb7ad23e5f8f4fdfc9dc35da72eff1dcd483e"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "99996d50971e81b34c9de30acb83c5517ec0941e2dbe0e1c9354493f0aa27c86"
         }
       ]
     }
-  ]
+  ],
+  "revision": 2
 }

@@ -134,6 +134,91 @@ def recalculate(relative: str, *, workspace: Path | None = None) -> dict[str, ob
     }
 
 
+def recalculate_many(
+    relatives: list[str], *, workspace: Path | None = None
+) -> list[dict[str, object]]:
+    """Recalculate a batch in one renderer process, validating every file first."""
+    root = (workspace or Path.cwd()).resolve()
+    targets = [(root / name).resolve() for name in relatives]
+    if len(set(targets)) != len(targets):
+        raise ValueError("Do not include the same workbook twice")
+    for path in targets:
+        if not path.is_relative_to(root) or path.suffix.lower() != ".xlsx" or not path.is_file():
+            raise ValueError("Choose existing .xlsx files inside the current workspace")
+    if len({p.name.casefold() for p in targets}) != len(targets):
+        # Renderer output is a flat directory. Keep duplicate names separate.
+        return [recalculate(p.relative_to(root).as_posix(), workspace=root) for p in targets]
+    if not targets:
+        return []
+    engine = (
+        os.environ.get("KXCZ_SOFFICE") or shutil.which("soffice.exe") or shutil.which("soffice")
+    )
+    if not engine or not Path(engine).is_file():
+        raise RuntimeError("No local recalculation engine is configured (KXCZ_SOFFICE)")
+    if os.name == "nt" and Path(engine).with_suffix(".com").is_file():
+        engine = str(Path(engine).with_suffix(".com"))
+    scratch = root / ".kxcz/delivery-tmp"
+    backups = root / ".kxcz/delivery-backups"
+    if not scratch.resolve().is_relative_to(root) or not backups.resolve().is_relative_to(root):
+        raise ValueError("Delivery paths must remain inside the workspace")
+    scratch.mkdir(parents=True, exist_ok=True)
+    backups.mkdir(parents=True, exist_ok=True)
+    before = {p: formula_count(p) for p in targets}
+    with tempfile.TemporaryDirectory(
+        dir=scratch, prefix="batch-", ignore_cleanup_errors=True
+    ) as temporary:
+        output = Path(temporary) / "output"
+        output.mkdir()
+        with tempfile.TemporaryDirectory(prefix="kxcz-lo-", ignore_cleanup_errors=True) as profile:
+            result = subprocess.run(
+                [
+                    engine,
+                    "--headless",
+                    "--norestore",
+                    f"-env:UserInstallation={Path(profile).resolve().as_uri()}",
+                    "--convert-to",
+                    "xlsx",
+                    "--outdir",
+                    str(output),
+                    *map(str, targets),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        if result.returncode:
+            raise RuntimeError(
+                f"Batch recalculation failed (exit {result.returncode}); originals retained"
+            )
+        for target in targets:
+            rendered = output / target.name
+            if not rendered.is_file() or formula_count(rendered) != before[target]:
+                raise ValueError(
+                    "Missing workbook or changed formula count; originals retained: " + target.name
+                )
+            try:
+                validate_results(rendered)
+            except ValueError as exc:
+                raise ValueError(target.name + ": " + str(exc)) from exc
+        records = []
+        for target in targets:
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()[:16]
+            backup = backups / f"{target.stem}-{digest}.xlsx"
+            if not backup.exists():
+                shutil.copyfile(target, backup)
+            os.replace(output / target.name, target)
+            records.append(
+                {
+                    "file": target.relative_to(root).as_posix(),
+                    "formulas_retained": before[target],
+                    "recalculated": True,
+                }
+            )
+        return records
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workbook", help="Workspace-relative .xlsx path")

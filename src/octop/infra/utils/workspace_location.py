@@ -19,8 +19,11 @@ def user_downloads_directory() -> Path:
             uuid.UUID("374de290-123f-4565-9164-39c4925e467b").bytes_le
         )
         value = ctypes.c_wchar_p()
-        shell = ctypes.windll.shell32
-        ole = ctypes.windll.ole32
+        windows_apis = getattr(ctypes, "windll", None)
+        if windows_apis is None:
+            raise OSError("Windows ctypes API loader is unavailable")
+        shell = windows_apis.shell32
+        ole = windows_apis.ole32
         ole.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         ole.CoInitializeEx.restype = ctypes.c_long
         initialized = ole.CoInitializeEx(None, 2)

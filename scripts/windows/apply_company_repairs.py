@@ -141,8 +141,14 @@ async def main() -> None:
                 )
                 sources = {
                     relative: ROOT / "company-content/experts/shared" / relative
-                    for relative in ("COMMON.md", "tools/recalculate_workbook.py")
+                    for relative in ("COMMON.md",)
                 }
+                sources.update(
+                    {
+                        "tools/" + path.name: path
+                        for path in (ROOT / "company-content/experts/shared/tools").glob("*.py")
+                    }
+                )
                 if aid == "A5WCQ9":
                     sources["tools/build_risk_response.py"] = (
                         ROOT / "company-content/experts/kxcz-tax-risk/tools/build_risk_response.py"

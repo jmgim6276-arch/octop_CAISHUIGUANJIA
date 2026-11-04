@@ -27,7 +27,9 @@
     "model_policy": "inherit",
     "shared_files": [
       "COMMON.md",
-      "tools/recalculate_workbook.py"
+      "tools/recalculate_workbook.py",
+      "tools/business_delivery.py",
+      "tools/official_reference.py"
     ]
   },
   "quick_prompts": [
