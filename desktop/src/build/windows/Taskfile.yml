@@ -21,7 +21,7 @@ tasks:
       - cmd: rm -f *.syso
         platforms: [linux, darwin]
     vars:
-      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{else}}-buildvcs=false -gcflags=all="-l"{{end}}'
+      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.companyAccountURL={{.COMPANY_ACCOUNT_URL | default ""}}"{{else}}-buildvcs=false -gcflags=all="-l"{{end}}'
       VERSION: '{{.VERSION | default "dev"}}'
     env:
       GOOS: windows
@@ -52,6 +52,7 @@ tasks:
           PRODUCTION: "true"
           ARCH: "{{.ARCH}}"
           VERSION: "{{.VERSION}}"
+          COMPANY_ACCOUNT_URL: "{{.COMPANY_ACCOUNT_URL}}"
       - task: create:nsis:installer
         vars:
           ARCH: "{{.ARCH}}"
@@ -66,6 +67,10 @@ tasks:
       ARCH: "{{.ARCH | default ARCH}}"
       VERSION: '{{.VERSION | default "dev"}}'
       PORTABLE_ZIP: '{{.PORTABLE_ZIP | default (printf "../portable/release/KXCZ-portable-windows-%s-%s.zip" .ARCH .VERSION)}}'
+      COMPANY_ACCOUNT_URL:
+        sh: >-
+          python "{{.ROOT_DIR}}/../portable/desktop_profile.py"
+          --archive "{{.PORTABLE_ZIP}}" --platform "windows-{{.ARCH}}"
       ARCHIVE: '{{.BIN_DIR}}/{{.APP_NAME}}-desktop-windows-{{.ARCH}}-{{.VERSION}}.exe'
 
   create:nsis:installer:

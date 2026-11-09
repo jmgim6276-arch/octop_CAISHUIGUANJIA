@@ -101,10 +101,24 @@ echo "[desktop-release] verifying portable imports"
 PYTHONNOUSERSITE=1 "$portable_python" \
   "${REPO_ROOT}/desktop/portable/verify_imports.py" "${verify_args[@]}"
 
+# Derive the native profile from the ZIP we actually embed, including when
+# --reuse-portable is used. A company ZIP must never become a generic shell.
+profile_args=(--archive "$portable_zip" --platform "$plat")
+if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" ]]; then
+  profile_args+=(--require-company)
+fi
+company_url="$("$portable_python" -I "${REPO_ROOT}/desktop/portable/desktop_profile.py" "${profile_args[@]}")"
+company_url="${company_url//$'\r'/}"
+if [[ -n "$company_url" && "$plat" != windows-* ]]; then
+  echo "company desktop packaging currently requires Windows" >&2
+  exit 1
+fi
+
 echo "[desktop-release] packaging Wails application"
 (
   cd "${REPO_ROOT}/desktop/src"
-  wails3 task package "ARCH=${arch}" "PORTABLE_ZIP=${portable_zip}" "VERSION=${ver}"
+  wails3 task package "ARCH=${arch}" "PORTABLE_ZIP=${portable_zip}" "VERSION=${ver}" \
+    "COMPANY_ACCOUNT_URL=${company_url}"
 )
 
 output="${REPO_ROOT}/desktop/src/bin/$(desktop_pkg_basename "$plat")"

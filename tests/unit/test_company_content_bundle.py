@@ -83,6 +83,49 @@ def test_bundle_does_not_convert_an_existing_local_installation(tmp_path, source
     with pytest.raises(ContentError, match="existing configuration kept"):
         prepare_client_profile(bundle, home)
     assert (home / "config.json").read_bytes() == before
+
+
+def test_native_first_run_accepts_its_own_verified_runtime(tmp_path, source):
+    home = tmp_path / "customer-client"
+    runtime = home / "portable"
+    runtime.mkdir(parents=True)
+    bundle = make_bundle(runtime, source, Ed25519PrivateKey.generate())
+    settings = home / "desktop-settings.json"
+    settings.write_text('{"Locale":"zh"}', encoding="utf-8")
+    (home / "desktop-port").write_text("8198", encoding="utf-8")
+    prepare_client_profile(bundle, home)
+    config = load_config(home / "config.json")
+    assert config.company_auth_mode == "client"
+    assert config.company_auth_url == "http://127.0.0.1:8094"
+    assert settings.read_text("utf-8") == '{"Locale":"zh"}'
+    assert (home / "desktop-port").read_text("utf-8") == "8198"
+    assert (bundle / "content.zip").is_file()
+
+
+@pytest.mark.parametrize("existing", ["kxcz.db", "business.json", "desktop-settings.json"])
+def test_native_first_run_still_preserves_unrecognized_customer_data(tmp_path, source, existing):
+    home = tmp_path / "customer-client"
+    runtime = home / "portable"
+    runtime.mkdir(parents=True)
+    bundle = make_bundle(runtime, source, Ed25519PrivateKey.generate())
+    path = home / existing
+    if existing == "desktop-settings.json":
+        path.mkdir()  # A directory with this name is not native shell metadata.
+    else:
+        path.write_bytes(b"preserve")
+    with pytest.raises(ContentError, match="fresh or configured"):
+        prepare_client_profile(bundle, home)
+    assert not (home / "config.json").exists()
+    assert path.is_dir() or path.read_bytes() == b"preserve"
+
+
+def test_external_bundle_cannot_claim_an_existing_portable_directory(tmp_path, source):
+    bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
+    home = tmp_path / "unrelated-home"
+    (home / "portable").mkdir(parents=True)
+    with pytest.raises(ContentError, match="fresh or configured"):
+        prepare_client_profile(bundle, home)
+    assert not (home / "config.json").exists()
     assert not (home / "company-content-trust.json").exists()
 
 

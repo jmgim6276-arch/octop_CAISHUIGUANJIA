@@ -97,6 +97,21 @@ def inspect_bundle(bundle: Path) -> tuple[dict[str, Any], bytes]:
     return profile, public
 
 
+def _fresh_client_home(home: Path, bundle: Path) -> bool:
+    """A native shell extracts its runtime before starting the fresh backend."""
+    desktop = bundle == home / "portable" / "company-content"
+    for item in home.iterdir():
+        if item.name in {".write.lock", TRUST_FILE}:
+            continue
+        if desktop and not item.is_symlink() and not item.is_junction():
+            if item.name == "portable" and item.is_dir():
+                continue
+            if item.name in {"desktop-settings.json", "desktop-port"} and item.is_file():
+                continue
+        return False
+    return True
+
+
 def prepare_client_profile(bundle: Path, home: Path) -> None:
     """Initialize a fresh customer home, or relocate the same pinned distribution."""
     bundle = store_path(bundle)
@@ -107,9 +122,7 @@ def prepare_client_profile(bundle: Path, home: Path) -> None:
     with content_lock(home):
         path = home / "config.json"
         previous = parse_json(path.read_bytes()) if path.exists() else {}
-        if not path.exists() and any(
-            item.name not in {".write.lock", TRUST_FILE} for item in home.iterdir()
-        ):
+        if not path.exists() and not _fresh_client_home(home, bundle):
             raise ContentError("customer bundle requires a fresh or configured customer home")
         if path.exists() and (
             not isinstance(previous, dict)
