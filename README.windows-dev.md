@@ -2,17 +2,35 @@
 
 这是凯旋创智基于 Octop 的独立开发仓库。本文是启动、隔离和开发状态的现役入口；产品约定见 [PRODUCT.md](PRODUCT.md)，模型交付设计见 [公司模型接入](docs/company-models.md)。
 
-2026-11-09 最新交付：客户自行配置模型；公司管理软件账号，每个付费客户 1 个主账号加最多 3 个独立成员，共用软件有效期，每次启动必须联网验证。独立公司账号服务及客户登录桥接已在本机实现；阿里云宝塔 `https://csgj.uf-tree.com` 尚未部署。当前开发版保持 `local` 模式及原有专家/数据，未切换为公司登录。使用及验证见 [软件账号服务](docs/software-accounts.md)。公司模型网关、共享模型额度和年费赠送模型额度退出当前范围；下文旧基线中的相关待办以本段为准。
+2026-11-09 最新交付：客户自行配置模型；公司管理软件账号，每个付费客户 1 个主账号加最多 3 个独立成员，共用软件有效期，每次启动必须联网验证。独立公司账号服务及客户登录桥接已实现；阿里云宝塔账号后台 <https://csgj.uf-tree.com/company-accounts> 已部署并通过公网 TLS/登录检查，Linux 29 项定向验收通过。当前开发版保持 `local` 模式及原有专家/数据，未切换为公司登录；正式客户安装包、完整 Linux CI 与发布门禁仍待完成。使用及验证见 [软件账号服务](docs/software-accounts.md)。公司模型网关、共享模型额度和年费赠送模型额度退出当前范围；下文旧基线中的相关待办以本段为准。
 
-## 运行基线（2026-11-05 核对）
+## 当前源码、运行与发布状态（2026-11-09）
+
+本节是跨任务交接的状态入口；各功能文档保留其具体操作和历史验收。提交、远端 CI、独立部署与客户安装包分别核对，不能互相代替。
+
+| 事实面 | 当前证据与边界 |
+| --- | --- |
+| 公司源码 | 公司分支 `codex/windows-dev` 最近一次业务源码提交为 `35672ac36046d7220c0dc79d63df06d2260b41f7`；技能提交为 `ee6c399f`。两次提交已推送至 [PR #1](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/pull/1)，目标 `develop`，OPEN，未合并。后续文档提交不改变该业务快照的验证范围。 |
+| 冻结快照检查 | `35672ac3` 通过原 Windows 提交钩子：Python 5111 passed、226 skipped、9 条依赖警告；Ruff、格式、Mypy（632 个源文件）、Go 测试/编译、TypeScript/Vite/PWA 构建通过。相关前端 8 个文件、37 项通过；不表示全量前端套件通过。 |
+| 共享工作区 | 冻结后仍有账号 Linux 路径修复、公司内容跟随更新等未提交变更。账号部署接续的 5116 项完整检查、内容接续的 101 passed / 10 skipped 分别对应其日志时的工作树，不能继承给 PR 快照或之后所有修改。 |
+| 当前本机 | 本次只读复核：`8088/8089` 健康接口、`5174/experts` 与 API 代理均 HTTP 200；开发后端仍运行 17 位专家，原安装版保持独立。本次未重启服务、迁移数据或重新进行模型业务测试。 |
+| 公司账号后台 | <https://csgj.uf-tree.com/company-accounts> 页面及健康接口 HTTP 200，健康响应为 `authority`，未登录 `/api/auth/me` 返回 401。已部署冻结 wheel 候选 `20261109-eca34ea02e35`，不是 PR HEAD 的直接部署；Linux 29 项定向及安装文件哈希凭证见 [软件账号服务](docs/software-accounts.md)。 |
+| 公司内容与客户发行 | 内容发布、安装、个性化保护等已有本机证据；公司内容更新尚未部署，正式信任公钥、客户安装包、签名、全新 Windows 用户与真实设备试点仍待完成。具体状态见 [公司内容更新](docs/company-content-updates.md)。 |
+| 远端门禁 | 最新 [Actions 检查](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/42598093055/job/129095575604) 因 GitHub 账户付款或 Actions 支出额度限制未启动，不能写成代码测试失败或 CI 通过。旧 Linux 路径失败已由独立候选在目标 Linux 修复并通过定向测试；修复尚未进入本业务快照，完整 Linux CI 仍待重跑。 |
+
+提交与逐文件审计回执位于忽略目录 `.dev-state/publish-20261109/publication.json`；本次知识收尾盘点、事实矩阵及清场预览位于 `.dev-state/neat-20261109/`。业务快照的 2927 个文件与 Git blob 核对无遗漏，凭证扫描未发现候选密钥；这些回执不进入客户安装包。
+
+## 历史运行基线（2026-11-05）
+
+以下是当日记录；当前状态以上节和功能文档为准。
 
 - 公司仓库：<https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA>（`origin`）；原项目为 <https://github.com/TencentCloud/Octop>（`upstream`）。
-- 分支 `codex/windows-dev`；本次文档收尾前，本地与远端分支提交同为 `a472ec08582e40e071a22970316fdafe3d32262e`。基线为上游 `v1.0.2` / `dd9dce470844c25d59effb50615bb3c667ea25cd`。
+- 当日本地与远端 `codex/windows-dev` 同为 `a472ec08582e40e071a22970316fdafe3d32262e`。上游来源基线为 `v1.0.2` / `dd9dce470844c25d59effb50615bb3c667ea25cd`。
 - [PR #1](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/pull/1) 目标为公司仓库 `develop`，状态 OPEN，尚未合并。调用 `gh` 时显式指定 `--repo jmgim6276-arch/octop_CAISHUIGUANJIA`，避免默认指向上游。
 - 开发实例健康检查返回正常；数据库有 1 个用户、17 位专家、18 个技能包，17 位专家运行中。`5174` 的 API 代理与 `8089` 返回同一后端状态；原版 `8088` 健康检查也正常。
 - 已实现品牌与地球图标、简化初始化、`.kxcz` 默认目录、公司模型预设、公司技能修复，以及吴问专家白底地球图标。
 - 专家构成为原有 2 位、公司 7 位、吴问来源 8 位。显示名称可以由用户修改，按专家 ID 和来源确认身份，不强制恢复名称或追加“吴问”后缀。
-- 客户统一账号、4 人共享额度、模型网关、收费额度账本和性能压测仍待开发/验证；本机模型设置不代表客户云服务已上线。
+- 当时尚无公司账号服务；后续已实现独立软件账号，模型网关与共享额度退出当前范围，容量压测仍待完成。
 - 公司内容的一键装入、全新客户安装验收、签名和正式发布仍待完成；本机专家数据不等于已包含在安装包。
 
 ## 技能接入进展（2026-11-06）
@@ -25,7 +43,7 @@
 | 财务经营分析专家 `BRY0CP` | 抖店电商核算 `21ZRG8` | `company-content/commerce-skills/` | 1 项技能；导出文件核算、退款、供应商结算与报表通过 |
 | 税务咨询专家 `40XF2D` | 江苏办税工具 `W5VTP3` | `company-content/etax-skills/` | 5 项技能；本地参数校验和开票资料核对通过，真实在线流程待验证 |
 
-本次只读计数为 1 个用户、17 位专家、21 个技能包。注销技能仍在原包 `56567R`，升级源位于 `company-content/skill-overrides/kxcz-liquidation-tax/`。本轮不是 Git 分支合并或 PR 发布。
+当日只读计数为 1 个用户、17 位专家、21 个技能包。注销技能仍在原包 `56567R`，升级源位于 `company-content/skill-overrides/kxcz-liquidation-tax/`。该轮未执行 Git 发布；源码现已随 `ee6c399f` 提交并进入 PR，见页首当前状态。
 
 用户已明确将抖店、江苏电子税务局的真实账号联调延后。江苏开票目前提供资料检查和预览，自动开票未开放；税收分类、税率、身份和最终操作需人工核对。申报脚本的在线填表、确认和回执流程尚未使用真实账号验收，验证码与最终申报由用户操作。
 
@@ -49,7 +67,7 @@
 
 独立开发版新增 [客户管理](http://127.0.0.1:5174/customers)：个人客户档案、独立资料副本、沟通摘录、待归档池、跟进、回收站、后台整理和历史选择入口。SQLite/PostgreSQL schema 升至 22；备份即使排除聊天也包含客户存储区。使用及完整证据见 [客户管理文档](docs/customers.md#本轮验收2026-11-06)。
 
-本轮 Windows 完整检查 4999 passed、225 skipped，桌面编译及前端生产构建通过；最终客户专项 33 passed，相关前端 18 passed，桌面/390px 复核完成。wheel 在独立目录和空白数据下完成建档及备份恢复冒烟，不含开发数据库。真实历史由用户稍后自行选择；既有 Linux CI、全量前端失败以及正式安装包、签名和全新安装仍是发布门禁。保留原有文档、技能及其他未提交修改，本轮未提交或推送。
+当日 Windows 完整检查 4999 passed、225 skipped，桌面编译及前端生产构建通过；最终客户专项 33 passed，相关前端 18 passed，桌面/390px 复核完成。wheel 在独立目录和空白数据下完成建档及备份恢复冒烟，不含开发数据库。真实历史由用户稍后自行选择；全量 CI、前端基线失败以及正式安装包、签名和全新安装仍是发布门禁。客户管理源码现已随 `35672ac3` 推送；冻结之后的并行修改仍保留。
 
 | 项目 | 原已安装版 | 本仓库开发版 |
 | --- | --- | --- |
@@ -113,17 +131,17 @@ Vite 自动更新前端；Python 后端修改后重启开发实例。开发服�
 
 | 证据 | 状态与限制 |
 | --- | --- |
-| 2026-11-04 本机完整检查 | 后端 4917 passed、225 skipped；Ruff、mypy、Go 测试/编译、前端构建通过。日志 `.dev-state/wuwen-experts-20261104/repository-check.log` 与 `commit-check.log`；是历史检查，本次文档收尾未重跑代码全量检查。 |
+| 2026-11-04 本机完整检查 | 后端 4917 passed、225 skipped；Ruff、mypy、Go 测试/编译、前端构建通过。日志 `.dev-state/wuwen-experts-20261104/repository-check.log` 与 `commit-check.log`；是历史检查，最新冻结业务快照结果见页首。 |
 | 2026-11-05 当前运行态 | `8088/8089` 健康检查、`5174` 专家页 HTML 与 API 代理均 HTTP 200；结合只读数据库计数确认开发实例。不是登录交互或全部业务功能的新验收。 |
 | 2026-11-06 技能接入检查 | 本轮全量 Windows 检查后端 4943 passed、225 skipped，Ruff、mypy、Go 测试/编译和前端构建通过；最终技能变更另完成 104 项 Python + 22 项 Node 定向测试、11 个应用内虚构业务场景及源文件/安装文件一致性检查。全量日志位于 `.dev-state/finance-skills-integration-20261106/liquidation/repository-check.log`；不代表真实账号在线办税验收。 |
-| PR CI（2026-11-05 记录） | Windows 检查通过；Linux [Python 3.12 检查](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/41826090107/job/126561068349) 有 1 failed、5107 passed、34 skipped。失败为 `test_scoped_workspace_can_load_shared_package_without_host_access`：共享包目录未发现预期 `demo` 技能，根因待复现；本轮未重跑远端 CI。 |
+| PR CI（2026-11-05 记录） | Windows 检查通过；Linux [Python 3.12 检查](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/41826090107/job/126561068349) 有 1 failed、5107 passed、34 skipped。失败为 `test_scoped_workspace_can_load_shared_package_without_host_access`。2026-11-09 已在目标 Linux 复现并修复，29 项定向验收通过；完整远端 CI 尚未重跑，见 [软件账号服务](docs/software-accounts.md)。 |
 | 桌面构建 CI | [构建运行](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/41826089989) 的 Windows/macOS 构建通过；Release 附件和 COS 上传跳过。构建成功不能代替客户安装、签名和正式发布验收。 |
 | 真实模型 CI | 本次 “Live tests” 作业 35 项全部 skipped、5142 项 deselected；作业绿灯不证明真实模型、存储或连接器可用。 |
 | 业务及视觉验收 | 公司技能和吴问接入的历史记录在相应 `company-content/acceptance/`、`.dev-state/`、`.impeccable/review/`；缺资料时的 partial 不等于安装失败，也不等于完整财税业务验收。 |
 
 已知警告：历史检查存在第三方依赖弃用提示、前端大 chunk/Browserslist 提示；完整前端 lint 曾有既有问题，未由上述构建证明已消除。Linux CI 失败是发布待办，不能并入普通 warning。
 
-2026-11-05 知识收尾回执及全量路径盘点在 `.dev-state/neat-20261105/`。2026-11-06 技能接入和文档修改留在工作区，本轮未提交或推送；PR 未合并，公司云端尚未部署验证，清场尚未执行。
+2026-11-05 知识收尾回执及路径盘点在 `.dev-state/neat-20261105/`；2026-11-09 源码提交和本次知识收尾分别见页首回执。仍有其他任务并行开发，正式安装包、发布门禁和工作区清场单独记录。
 
 ## 代码入口
 

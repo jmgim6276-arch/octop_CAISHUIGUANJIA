@@ -38,6 +38,8 @@ SQLite/PostgreSQL 采用成对迁移 `022_customers`。上传响应增加 `archi
 
 ## 本轮验收（2026-11-06）
 
+以下保留当日证据。客户管理源码后续已随 `35672ac3` 提交并推送至 PR #1；当前源码、远端 CI 和独立账号部署状态统一见 [开发指南](../README.windows-dev.md#当前源码运行与发布状态2026-11-09)。原 Linux 技能路径问题已由账号部署候选在目标 Linux 修复并通过定向测试，但该修复尚未进入此业务快照，完整远端 CI 仍待重跑。
+
 开发入口：<http://127.0.0.1:5174/customers>。只重启了独立开发服务；原安装版 `8088`、开发后端 `8089` 和前端代理 `5174` 的健康检查均为 HTTP 200。虚构客户标有「验收虚构」，可用于检查页面。真实历史由用户在「整理历史」自行勾选，本轮不代替用户选择。
 
 | 检查 | 结果与范围 |
@@ -51,4 +53,4 @@ SQLite/PostgreSQL 采用成对迁移 `022_customers`。上传响应增加 `archi
 | wheel 安装与恢复冒烟 | 构建 wheel 后安装到独立目标目录，使用空白数据建档、复制原件、排除聊天备份及恢复均通过。确认 API、后台服务、SQLite/PostgreSQL 022 和前端产物入包；未包含开发数据目录、数据库或 `.env`。日志 `.dev-data/customer-package-smoke.log`。这不是 Windows 安装向导或签名验收。 |
 | Linux 复现 | 本机原来没有可运行的 Linux Python 容器。启动 Docker 后尝试 `ghcr.io/astral-sh/uv:python3.12-bookworm-slim` 和 `python:3.12-slim-bookworm`，分层下载持续未完成，未获得可运行镜像。本轮已停止下载并保留 `.dev-data/customer-linux-image.log`、`customer-linux-python-image.log`；没有执行 Linux 测试，也没有重跑远端 CI。既有 `test_scoped_workspace_can_load_shared_package_without_host_access` 失败仍开放，不能以 Windows 通过代替。 |
 
-发布门禁仍保留：既有 Linux CI 失败需在 Linux 完成复现和解决、全量前端既有失败、用户选择的真实历史验收、Windows 正式安装包与签名/全新安装验证。此轮不提交或推送代码，不替换现有安装版。
+当前发布门禁仍保留：完整 Linux CI、全量前端既有失败、用户选择的真实历史验收、Windows 正式安装包与签名/全新安装验证。上述 2026-11-06 验收未替换现有安装版；后续源码提交与 Linux 定向修复以上节当前状态指针为准。

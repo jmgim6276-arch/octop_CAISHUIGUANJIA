@@ -1,6 +1,8 @@
 # 软件账号服务
 
-2026-11-09：账号后台与客户端桥接已在隔离本机实现，已完成专项回归、桌面与 390px 界面复核；完整发布门禁仍以本节末的验证记录为准。正式服务目标为阿里云宝塔 `https://csgj.uf-tree.com`；公网尚未部署，本机无法完成该域名的 TLS 握手。本文件中的域名是用户确认的部署目标，不表示已经上线。
+2026-11-09：公司账号服务已部署到阿里云宝塔服务器，运营入口为 <https://csgj.uf-tree.com/company-accounts>。公网 TLS、页面资源、运营管理员登录、未登录拒绝与接口隔离已通过；客户安装包仍未正式发布。账号后台与客户端桥接此前已完成本机专项、桌面与 390px 复核，完整发布门禁见本节末的验证记录。
+
+源码与部署分开记录：账号基础已随 `35672ac3` 推送至 PR #1；线上候选 `20261109-eca34ea02e35` 来自独立冻结 wheel，包含尚未进入该提交的 Linux 路径修复。本文件的部署记录不表示 PR HEAD 已合并或与线上逐文件相同；后续源码门禁与交接见 [开发指南当前状态](../README.windows-dev.md#当前源码运行与发布状态2026-11-09)。
 
 ## 业务操作
 
@@ -31,13 +33,25 @@ SQLite/PostgreSQL 新增成对 `023_company_accounts` 迁移：付费客户、�
 
 ## 宝塔部署准备
 
-配置模板位于 [deploy/company-accounts](../deploy/company-accounts/)。当前只准备文件，未修改 DNS、宝塔网站、证书或远程服务器。用户于 2026-11-09 提供的服务器输出确认：Alibaba Cloud Linux 4.0.3（OpenAnolis Edition），CPU 架构为 `x86_64`，现有 `python3` 为 3.11.6，宝塔面板版本为 11.7.0。已有站点配置仍需在部署时核对。
+配置模板位于 [deploy/company-accounts](../deploy/company-accounts/)。目标为 Alibaba Cloud Linux 4.0.3（OpenAnolis Edition）、`x86_64`，系统 Python 3.11.6、宝塔 11.7.0。用户授权代为完成部署后，使用本机已有的专用 SSH 身份连接，严格校验已记录的服务器主机密钥；没有关闭宝塔安全入口或修改系统解释器。
 
-项目声明 `requires-python = ">=3.12"`，因此现有 Python 3.11.6 不能作为本服务运行环境。准备独立的 Python 3.12 环境与虚拟环境，保留系统和宝塔已有解释器。可使用 [uv 的指定版本安装](https://docs.astral.sh/uv/guides/install-python/#installing-a-specific-version)，解释器须位于服务账户可访问的独立程序目录，不能引用管理员 `/root/` 下的环境。还需在目标服务器验证下载源可达性、依赖安装及 Linux 测试结果；当前尚未执行远程安装。
+项目声明 `requires-python = ">=3.12"`，因此使用独立 Python 3.12.16，保留系统和宝塔已有解释器。SSH 实测 OpenSSL 3.5.9、SQLite 3.53.1；解释器位于 `/opt/kxcz-accounts/python/`，不引用管理员 `/root/` 环境。程序安装于 `/opt/kxcz-accounts/.venv/`，运行依赖带哈希安装，`uv pip check` 检查 200 个包通过。
 
-已临时生成分步运行环境向导，仅核对服务器并在 `/opt/kxcz-accounts/` 内准备 uv、Python 3.12 与 `.venv`。它在终端确认步骤顺序与安装范围，不创建管理员、不安装账号程序或启动公网服务；本机通过 Bash 语法及结构检查，目标 Linux 执行仍待用户回传。正式程序与公网步骤须在后续 Linux 门禁、安装及证书验收后进行。
+运行环境准备向导的 `KXCZ_RUNTIME_READY` 标记已由用户回传，随后 SSH 独立核实以上版本。原向导仅准备环境；账号程序、管理员、服务和 HTTPS 由后续部署步骤完成。生产程序目录由 root 管理并允许服务身份读取/执行；数据及缓存归低权限 `kxcz-accounts` 用户，目录权限为 `0700`。管理员随机密码仅经 SSH 传回本机受限文件，不写入命令参数、仓库或部署日志。
 
-[systemd 服务模板](../deploy/company-accounts/kxcz-accounts.service)约定程序和虚拟环境位于 `/opt/kxcz-accounts/`，数据位于 `/var/lib/kxcz-accounts/`，缓存位于 `/var/cache/kxcz-accounts/`，服务账户及组名为 `kxcz-accounts`。专用数据与缓存目录由 [systemd 的目录配置](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec)管理。先创建服务账户、独立运行环境、配置及运营管理员，再部署该模板；它不包含密码，也不会自行下载软件或创建账号。模板仅完成静态核对，尚未在目标 Linux 上执行 `systemd-analyze verify` 或启动验收。
+Linux 原候选 `20261109-4d85b4d1d874` 实测账号 10 项通过，既有技能挂载 1 项失败。已确认 POSIX 主机绝对路径被再次解释为虚拟路径，并发现窄工作区的主机读取回退越界。修复为投影根使用工作区相对路径，并在 harness 兼容层限制本地物化回退；保留宿主根后端的现有行为。没有修改第三方安装文件，也没有取消权限断言来掩盖问题。
+
+修复候选编号为 `20261109-eca34ea02e35`；wheel SHA-256 为 `eca34ea02e358d051064180130a9d7c89b96681819c2e7fea66574847f0192c7`，验收包 SHA-256 为 `acb9af0d5cadee300d9bde8f965381a8445220f4d0a08f24522c120678cb0626`。它从此前受检 wheel 的冻结内容重建，仅改 `infra/agents/manager.py` 和新增 `infra/backend/scoped_paths.py`；包元数据保持相同，未混入其他并行修改。目标 Linux 对已安装 wheel 的账号 10 项、技能挂载全部 16 项、物化边界 3 项共 29 项通过，零跳过；候选依赖一致性检查 218 个包通过。原失败及新成功结果均保留。安装使用阿里云官方 PyPI HTTPS 镜像、锁定哈希和 TLS 校验，未修改全局 pip 配置。
+
+[systemd 服务模板](../deploy/company-accounts/kxcz-accounts.service)已通过目标服务器 `systemd-analyze verify` 并部署，`kxcz-accounts.service` 为 enabled/active。程序位于 `/opt/kxcz-accounts/`，数据为 `/var/lib/kxcz-accounts/`，缓存为 `/var/cache/kxcz-accounts/`，用户及组为 `kxcz-accounts`。服务只监听 `127.0.0.1:8094`，运营管理员已离线创建，未开放空白注册。以下步骤保留用于重新部署，不能对现有数据库重复创建管理员或覆盖配置。
+
+现有 DNS 已指向 `47.95.235.145`，复用服务器现有 `*.uf-tree.com` 证书，实测有效期至 2027-03-04。新增 nginx 配置 `/www/server/panel/vhost/nginx/csgj.uf-tree.com.conf`，HTTP 跳转 HTTPS，HTTPS 代理到回环端口；配置检查后仅平滑重载 nginx。原有站点配置哈希保持不变，未修改共享证书。该配置通过 SSH 部署，未向宝塔网站数据库插入记录。
+
+公网检查在 Windows 外部网络完成，保留证书校验；健康检查、登录 HTML/JS、管理员登录及空账号列表、未登录拒绝、业务接口 404 均通过。正常 DNS 与显式目标 IP 的连接均成功。三次健康响应为 200/30/33ms，是少量探测，不代表 100 户并发容量或模型响应速度。
+
+服务器已验证服务重启后仍能加载运营身份，并启用应用自带备份：每天北京时间 04:00，保留最近 7 份，包含配置与身份数据。首份备份已在服务账户的独立临时目录完成恢复，schema 23、运营管理员、JWT 秘密及 authority 配置均保留；没有覆盖运行中的数据。首份备份另经 SSH 下载至本机受限私有目录。当前备份位于服务私有数据目录。本机管理员交接文件为桌面「财税管家-账号后台登录信息.txt」，仅当前 Windows 用户及 SYSTEM 可读，不应加入 Git 或安装包；交接并验证公网登录后，服务器上的明文密码文件已移除。
+
+部署回执、原始 Linux 日志及公网检查记录位于本机 `.dev-state/company-accounts-deploy-20261109/`，私有凭证及备份位于其 `private/` 子目录。安装后逐项校验 wheel 内 2308 个应用文件均与已验收候选一致，程序文件归 root 且不可由服务账户改写。原安装版 `8088` 与开发版 `8089/5174` 均健康，开发实例仍有 17 位专家并保持 `local` 模式。
 
 1. 为公司服务设置独立程序目录、专用数据目录和低权限服务账户，安装已验收的 Python 3.12+ 包。使用 `authority.config.json` 作为数据目录中的 `config.json`。服务监听 `127.0.0.1:8094`，该端口无需对公网开放。
 2. 在同一操作系统服务账户和同一 `OCTOP_HOME` 下执行 `kxcz user create <运营登录名> --role admin`，在交互提示中填写密码；密码不放命令参数、安装包或聊天里。创建后再启动 `kxcz run`，并由服务器服务管理器托管。
@@ -62,10 +76,11 @@ SQLite/PostgreSQL 新增成对 `023_company_accounts` 迁移：付费客户、�
 - Ruff、格式及 626 个源文件的 mypy 通过；Go 测试、通用桌面外壳、固定公司地址的客户版外壳、TypeScript 与 Vite/PWA 构建通过。客户版外壳是候选预览构建，尚未制作或发布正式安装器。
 - Wheel 候选在新目录安装后，验证从安装目录加载代码、迁移至 23、建立四人账号；包内包含后端、成对迁移与前端，不含验收数据库、虚构密码或本机测试夹具。该验证不是公网或 Linux 发布验收。
 - Windows 全量首轮为 5076 通过、225 跳过，另有 2 项终端用例加载到旧夹具失败；当前夹具已补齐 `local` 模式并通过上述定向回归。共享工作区后续完整 `dev.cmd check` 通过：5083 通过、225 跳过，Ruff、格式、mypy、Go 测试与构建、TypeScript 与 Vite/PWA 构建通过；对应日志是 `.dev-state/followup-check-20261109/dev-check-final.log`。另行复跑的最新范围 lint、格式及 626 个源文件类型检查也通过。
-- 既有 Linux CI 失败尚未在 Linux 成功复现/关闭，不能据 Windows 结果宣布 Linux 发布通过。此前 Docker 官方镜像拉取失败，不重复占用用户机器等待下载。
+- 2026-11-09 部署接续：本轮完整 `dev.cmd check` 退出 0，后端 5116 通过、226 跳过、9 个既有弃用警告；Ruff、1305 个文件格式检查、634 个源文件 mypy、Go 测试/桌面编译、TypeScript 与 Vite/PWA 构建全部通过。日志为 `.dev-state/company-accounts-deploy-20261109/windows-check.log`。全量测试耗时 39 分 28 秒，本机另有并行检查；抽样堆栈显示集成夹具在扫描专家模板目录，未据此改动目录扫描实现。该完整检查覆盖当时共享工作区；已部署候选的确定性证据是前述冻结 wheel、29 项 Linux 检查与安装文件哈希。
+- 既有 Linux 技能挂载失败已在真实 Linux 复现、定位并修复；目标服务器 29 项定向测试通过。完整 Linux CI 尚未重跑，不能把定向结果写成完整发布门禁通过。此前 Docker 拉取失败及本机依赖预解析超时已由目标服务器实际安装/定向验证接续，但历史失败日志仍保留。
 - 完整前端测试套件仍有此前已复现的基线失败，记录于 [客户档案验收](customers.md#本轮验收2026-11-06)；本轮未扩大修复范围，15 项相关回归与生产构建通过不代表完整前端套件通过。
 
-本机视觉测试使用独立的虚构身份夹具，不接触真实客户。当前开发实例 `8089/5174` 保持原模式；原已安装版 `8088` 未修改，未提交、推送或正式发布。
+本机视觉测试使用独立的虚构身份夹具，不接触真实客户。当前开发实例 `8089/5174` 保持原模式；原已安装版 `8088` 保留。公司账号后台现已部署，正式客户安装器尚未发布。账号基础源码已推送，Linux 修复与线上候选的区别见页首；完整 Linux CI、既有前端套件基线失败与客户安装发布验收仍单独跟进，共享工作区的其他修改不混入本次冻结候选。
 
 本轮日志和候选构建位于本机忽略目录 `.dev-data/company-accounts-*.log`、`.dev-data/company-accounts-candidate/` 与 `.dev-state/KXCZ-customer-preview.exe`。虚构验收入口及测试账号只记录在 `.dev-data/company-accounts-qa/README.md`，不放入发布包；临时视觉夹具 8096/8097 已关闭。
 

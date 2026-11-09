@@ -7,6 +7,8 @@ chat runtime), `octop-gateway` (IM channel pipeline), and a React
 + TypeScript dashboard — into one wheel that ships with a CLI, an
 HTTP/WebSocket API, and a web UI.
 
+This is the shared local-runtime architecture. In this company's fork, customer builds additionally require the separate company account authority for software authorization; model requests still use the customer's configured provider. See [software accounts](software-accounts.md) for the three operating modes and [the development guide](../README.windows-dev.md) for current source and deployment status.
+
 > Looking for the contributor-facing navigation guide (module boundaries,
 > change workflow, hard bans)? See [AGENTS.md](../AGENTS.md) at the repo
 > root. This document is the **human-readable** overview; AGENTS.md is
