@@ -47,7 +47,7 @@ class UsageRow:
         return cls(
             id=r["id"],
             ts=r["ts"],
-            agent_id=r["agent_id"],
+            agent_id=r["agent_id"] or "",
             user_id=r["user_id"],
             thread_id=r["thread_id"],
             model=r["model"],
@@ -145,7 +145,7 @@ class UsageRepo:
     def record(
         self,
         *,
-        agent_id: str,
+        agent_id: str | None,
         user_id: int,
         input_tokens: int,
         output_tokens: int,

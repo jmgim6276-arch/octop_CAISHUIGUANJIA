@@ -37,6 +37,7 @@ describe("sidebarNavLayout", () => {
     expect(editor.ungrouped).toEqual([
       "chat",
       "experts",
+      "customers",
       "tasks",
       "token-usage",
     ]);

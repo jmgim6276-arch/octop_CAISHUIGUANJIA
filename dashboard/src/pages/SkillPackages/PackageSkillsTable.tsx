@@ -29,12 +29,6 @@ export default function PackageSkillsTable({
       ellipsis: true,
     },
     {
-      title: t("skillPackages.skillSlug"),
-      dataIndex: "slug",
-      width: "16%",
-      ellipsis: true,
-    },
-    {
       title: t("skills.skillDescription"),
       dataIndex: "description",
       ellipsis: true,

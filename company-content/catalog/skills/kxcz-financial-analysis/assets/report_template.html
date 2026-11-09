@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{COMPANY_NAME}} 经营分析报告</title>
+<style>
+  :root {
+    --primary: #1a3c5e;
+    --accent: #2e7bd6;
+    --green: #16a34a;
+    --yellow: #d97706;
+    --red: #dc2626;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #1e293b;
+    --sub: #64748b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 24px 20px 60px; }
+
+  /* ── 报告头部 ── */
+  .report-header {
+    background: linear-gradient(135deg, #1a3c5e 0%, #2e7bd6 100%);
+    color: white;
+    padding: 36px 40px 28px;
+    border-radius: 12px;
+    margin-bottom: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+  .report-header::after {
+    content: "";
+    position: absolute;
+    right: -40px; top: -40px;
+    width: 200px; height: 200px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.07);
+  }
+  .report-header h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  .report-header .meta { font-size: 13px; opacity: 0.8; }
+  .report-header .period { 
+    display: inline-block; margin-top: 12px;
+    background: rgba(255,255,255,0.2); 
+    padding: 4px 14px; border-radius: 20px; font-size: 13px;
+  }
+
+  /* ── 通用卡片 ── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+  }
+  .section-title {
+    font-size: 16px; font-weight: 700;
+    color: var(--primary);
+    border-left: 4px solid var(--accent);
+    padding-left: 12px;
+    margin-bottom: 16px;
+  }
+  .section-sub { font-size: 13px; color: var(--sub); margin-bottom: 12px; }
+
+  /* ── 经营概况 ── */
+  .summary-text {
+    font-size: 15px; line-height: 1.9;
+    color: var(--text);
+    background: #f0f7ff;
+    border-left: 3px solid var(--accent);
+    padding: 16px 20px;
+    border-radius: 0 8px 8px 0;
+  }
+
+  /* ── 核心指标卡片网格 ── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 14px;
+  }
+  .kpi-card {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 14px;
+    text-align: center;
+    transition: box-shadow 0.2s;
+  }
+  .kpi-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+  .kpi-label { font-size: 12px; color: var(--sub); margin-bottom: 6px; }
+  .kpi-value { font-size: 22px; font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+  .kpi-badge {
+    display: inline-block; font-size: 11px;
+    padding: 2px 8px; border-radius: 12px;
+  }
+  .badge-green { background: #dcfce7; color: var(--green); }
+  .badge-yellow { background: #fef3c7; color: var(--yellow); }
+  .badge-red { background: #fee2e2; color: var(--red); }
+  .badge-neutral { background: #f1f5f9; color: var(--sub); }
+
+  /* ── 分析表格 ── */
+  .analysis-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .analysis-table th {
+    background: #f1f5f9; 
+    font-weight: 600; font-size: 13px;
+    padding: 10px 14px; text-align: left;
+    border: 1px solid var(--border);
+    color: var(--primary);
+  }
+  .analysis-table td {
+    padding: 10px 14px; font-size: 13px;
+    border: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .analysis-table tr:nth-child(even) td { background: #f8fafc; }
+  .analysis-table .num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .up { color: #dc2626; }
+  .down { color: #16a34a; }
+
+  /* ── 风险预警 ── */
+  .risk-item {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 14px 18px;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    border: 1px solid transparent;
+  }
+  .risk-red { background: #fff5f5; border-color: #fecaca; }
+  .risk-yellow { background: #fffbeb; border-color: #fde68a; }
+  .risk-green { background: #f0fdf4; border-color: #bbf7d0; }
+  .risk-icon { font-size: 18px; flex-shrink: 0; margin-top: 2px; }
+  .risk-content strong { display: block; margin-bottom: 3px; font-size: 14px; }
+  .risk-content p { font-size: 13px; color: var(--sub); }
+
+  /* ── 建议列表 ── */
+  .suggestion-list { list-style: none; }
+  .suggestion-list li {
+    display: flex; gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--border);
+  }
+  .suggestion-list li:last-child { border-bottom: none; }
+  .suggestion-num {
+    width: 26px; height: 26px; flex-shrink: 0;
+    background: var(--accent); color: white;
+    border-radius: 50%; display: flex;
+    align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; margin-top: 2px;
+  }
+  .suggestion-text strong { display: block; margin-bottom: 2px; font-size: 14px; }
+  .suggestion-text p { font-size: 13px; color: var(--sub); }
+
+  /* ── 深度分析折叠块 ── */
+  .detail-section { margin-bottom: 16px; }
+  .detail-header {
+    background: #f1f5f9;
+    padding: 12px 18px;
+    border-radius: 8px 8px 0 0;
+    font-weight: 600; font-size: 14px;
+    color: var(--primary);
+    cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center;
+    border: 1px solid var(--border);
+  }
+  .detail-header:hover { background: #e8f0f8; }
+  .detail-body {
+    border: 1px solid var(--border); border-top: none;
+    padding: 18px;
+    border-radius: 0 0 8px 8px;
+    font-size: 13px; line-height: 1.8;
+    color: var(--text);
+  }
+  .detail-body .formula {
+    background: #f8fafc; border: 1px solid var(--border);
+    border-radius: 6px; padding: 10px 14px;
+    font-family: "Courier New", monospace;
+    font-size: 12px; color: #475569;
+    margin: 8px 0;
+  }
+  .detail-conclusion {
+    background: #eff6ff;
+    border-left: 3px solid var(--accent);
+    padding: 8px 12px;
+    border-radius: 0 6px 6px 0;
+    font-weight: 600;
+    margin-top: 10px;
+  }
+
+  /* ── 附录 ── */
+  .appendix { font-size: 12px; color: var(--sub); }
+  .appendix table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .appendix th, .appendix td { 
+    padding: 7px 12px; border: 1px solid var(--border); 
+  }
+  .appendix th { background: #f1f5f9; font-weight: 600; }
+
+  /* ── 页脚 ── */
+  .report-footer {
+    text-align: center; margin-top: 40px;
+    color: var(--sub); font-size: 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 20px;
+  }
+
+  @media print {
+    body { background: white; }
+    .card { box-shadow: none; }
+    .container { padding: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- 报告头部 -->
+  <div class="report-header">
+    <h1>{{COMPANY_NAME}}</h1>
+    <div class="meta">经营分析报告 · 财务专项</div>
+    <div class="period">{{PERIOD}} &nbsp;|&nbsp; 报告生成日期：{{REPORT_DATE}}</div>
+  </div>
+
+  <!-- 一、经营概况（老板视角） -->
+  <div class="card">
+    <div class="section-title">一、经营概况</div>
+    <div class="section-sub">管理层摘要 · 一分钟读懂公司经营状况</div>
+    <div class="summary-text">{{SUMMARY_TEXT}}</div>
+  </div>
+
+  <!-- 二、核心数据一览 -->
+  <div class="card">
+    <div class="section-title">二、核心数据一览</div>
+    <div class="kpi-grid">
+      {{KPI_CARDS}}
+    </div>
+  </div>
+
+  <!-- 三、分项深度分析（财务视角） -->
+  <div class="card">
+    <div class="section-title">三、分项深度分析</div>
+    <div class="section-sub">财务专业视角 · 含计算过程与数据依据</div>
+
+    {{DETAIL_SECTIONS}}
+  </div>
+
+  <!-- 四、风险预警 -->
+  <div class="card">
+    <div class="section-title">四、风险预警</div>
+    {{RISK_ITEMS}}
+  </div>
+
+  <!-- 五、管理建议 -->
+  <div class="card">
+    <div class="section-title">五、管理建议</div>
+    <ul class="suggestion-list">
+      {{SUGGESTION_ITEMS}}
+    </ul>
+  </div>
+
+  <!-- 六、附录 -->
+  <div class="card appendix">
+    <div class="section-title">六、附录：数据来源与计算说明</div>
+    <p>以下数据摘录自用户提供的财务报表原始数据，供财务人员核对。</p>
+    {{APPENDIX_TABLE}}
+  </div>
+
+  <div class="report-footer">
+    本报告由 WorkBuddy · 的财务分析Skills 自动生成 &nbsp;|&nbsp; 数据来源：公司财务报表 &nbsp;|&nbsp; 仅供内部管理决策参考
+  </div>
+
+</div>
+</body>
+</html>

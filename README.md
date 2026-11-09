@@ -1,3 +1,5 @@
+> **凯旋创智 · 财税管家 fork:** Start with the [Windows development guide](README.windows-dev.md) for this fork’s current status, isolated startup and release limits. [Product requirements](PRODUCT.md) and [model delivery design](docs/company-models.md) distinguish implemented features from proposals. The upstream overview follows.
+
 <p align="center">
   <img src="docs/assets/readme-banner.png" alt="Octop Banner" width="600" />
 </p>

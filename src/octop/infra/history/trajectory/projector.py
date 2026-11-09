@@ -69,6 +69,19 @@ def _project_harness_chunk(
         "request_seq": request_seq,
     }
 
+    if ctype == "performance":
+        measurements = chunk.get("measurements")
+        if not isinstance(measurements, dict) or measurements.get("schema_version") != 1:
+            return []
+        return [
+            _event(
+                **common,
+                kind="system",
+                summary="Execution timing",
+                payload={"performance": measurements},
+            )
+        ]
+
     if ctype == "tool_call_chunk":
         call_id = str(chunk.get("id") or chunk.get("index", 0))
         name = str(chunk.get("name") or "")

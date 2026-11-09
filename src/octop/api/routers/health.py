@@ -19,10 +19,17 @@ async def health(server: Any = Depends(get_server)) -> dict[str, Any]:
     agents = (
         len(server.app_runtime.agent_registry.list_rows()) if server.app_runtime is not None else 0
     )
-    return {
+    result: dict[str, Any] = {
         "ok": True,
         "started_at": server._started_at,
         "db": bound,
         "users_loaded": users,
         "agents_running": agents,
     }
+    config = server.services.config if server.services else None
+    mode = getattr(config, "company_auth_mode", "local")
+    if mode != "local":
+        result["company_auth_mode"] = mode
+        if mode == "client":
+            result["company_auth_url"] = str(getattr(config, "company_auth_url", "")).rstrip("/")
+    return result

@@ -1,0 +1,22 @@
+{
+  "archive": "合同涉税审核-wuwen-2026.10.29.zip",
+  "archive_sha256": "1a6037a99c51815b5e4b4f6e40d1ee322d467fb44594bb43da6cb18631a4ae44",
+  "original_files": {
+    "README.md": "7ee31a024e55f2f47244d5c78d69983026a082627570082fe12d4fee87e7196c",
+    "SKILL.md": "68e2c973c32c2d8c89eaea8494abade9662aec6a2eb1248609f42a0c4e08f2b0",
+    "assets/report_template.html": "f2392a0e96127170e48648f3572ed57f05db1be2f7c335c877db67d25d58d1d4",
+    "references/case-snippets.md": "bfa53da6b0d101700baa2cc277c2ca8e85865367f07be75c67e71e4119e94473",
+    "references/clause-mapping.md": "835a39bf9591f23c01ccbde8a85a4e35bb494e6f621f8a31c05943088780a8ca",
+    "references/deliverables.md": "ab186b04d6481e8c3187ca83c550e2143e412d5fa3d8a131a14a897434d36d0b",
+    "references/score-rubric.md": "94f27b15620ad1b459ef48a183bb50aca0c0ac35c904e7c26130b42396a6fe83",
+    "references/tax-profile.md": "d8f05c97e25f54734899471ae7e977689179ac41fc36a4780ed27a78b5acff75",
+    "references/trigger-rules.md": "9bdfb18abc013234d1cf0ac82471ec21ee3ac8593aee9e20e28734bd26356037",
+    "scripts/generate_tax_report.py": "6f62e57d06b527e8d79fe9cf62a7f2bba82b2c77efc4c108c4f3469c1e8e84c4",
+    "scripts/tax_prescan.py": "8a89a0c9d0bfe50aaa227d364c7fb8850f357d623cdfebe292b0e24d4bac46d1"
+  },
+  "local_changes": [
+    "SKILL.md: evidence before severity",
+    "references/clause-mapping.md"
+  ],
+  "source_notice": "原始压缩包、README 与授权声明保留；本次仅在用户本机开发版接入。"
+}

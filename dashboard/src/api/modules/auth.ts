@@ -23,6 +23,7 @@ import {
  */
 
 export interface AuthStatus {
+  company_auth_mode?: "local" | "authority" | "client";
   /** True when no admin exists yet — UI must redirect to /setup. */
   setup_required: boolean;
   /** Legacy alias of ``!setup_required`` kept for compat. */
@@ -48,6 +49,12 @@ export interface SsoIdentity {
 }
 
 export interface OctopUser {
+  company_auth_mode?: "local" | "authority" | "client";
+  company_account?: {
+    account_name: string;
+    expires_at: number;
+    kind: "owner" | "member";
+  };
   id: number;
   username: string;
   /** Role-template public id: admin | user | custom ULID. */
@@ -109,6 +116,7 @@ export interface SetupBody {
 }
 
 interface RawSetupStatus {
+  company_auth_mode?: "local" | "authority" | "client";
   setup_required: boolean;
   wizard_password_required?: boolean;
   wizard_password_exists?: boolean;
@@ -150,6 +158,7 @@ export const authApi = {
       try {
         const raw = await request<RawSetupStatus>("/setup/status");
         const value: AuthStatus = {
+          company_auth_mode: raw.company_auth_mode,
           setup_required: raw.setup_required,
           setup_done: !raw.setup_required,
           enabled: true,
@@ -192,14 +201,16 @@ export const authApi = {
     username: string,
     password: string,
     captchaToken?: string,
+    deviceId?: string,
   ): Promise<LoginResponse> => {
     const raw = await request<RawLoginResponse>("/auth/login", {
       method: "POST",
-      body: JSON.stringify(
-        captchaToken
-          ? { username, password, captcha_token: captchaToken }
-          : { username, password },
-      ),
+      body: JSON.stringify({
+        username,
+        password,
+        ...(captchaToken ? { captcha_token: captchaToken } : {}),
+        ...(deviceId ? { device_id: deviceId } : {}),
+      }),
     });
     return { ...raw, token: raw.access_token };
   },

@@ -144,6 +144,9 @@ export function useChatNavigation({
     }
     if (initialNavDone.current === agent) return;
     initialNavDone.current = agent;
+    // Customer records start a fresh conversation. Reopening a previous thread
+    // would discard the explicit customer and mix an unrelated historical context.
+    if (new URLSearchParams(location.search).has("customer")) return;
     if (preferEmptyChatRef.current) {
       preferEmptyChatRef.current = false;
       return;
@@ -165,6 +168,7 @@ export function useChatNavigation({
     routeAgentId,
     navigate,
     prefillInputRef,
+    location.search,
   ]);
 
   const ensureThreadAttemptRef = useRef<string | null>(null);

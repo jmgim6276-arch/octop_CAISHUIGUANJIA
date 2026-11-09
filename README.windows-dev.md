@@ -1,203 +1,130 @@
-# Octop Windows 独立开发环境
+# 财税管家 Windows 独立开发环境
 
-本仓库用于 Windows 上的 Octop 二次开发，后续再接入公司 Skills。
+这是凯旋创智基于 Octop 的独立开发仓库。本文是启动、隔离和开发状态的现役入口；产品约定见 [PRODUCT.md](PRODUCT.md)，模型交付设计见 [公司模型接入](docs/company-models.md)。
 
-## 源码与工具版本
+2026-11-09 最新交付：客户自行配置模型；公司管理软件账号，每个付费客户 1 个主账号加最多 3 个独立成员，共用软件有效期，每次启动必须联网验证。独立公司账号服务及客户登录桥接已在本机实现；阿里云宝塔 `https://csgj.uf-tree.com` 尚未部署。当前开发版保持 `local` 模式及原有专家/数据，未切换为公司登录。使用及验证见 [软件账号服务](docs/software-accounts.md)。公司模型网关、共享模型额度和年费赠送模型额度退出当前范围；下文旧基线中的相关待办以本段为准。
 
-- 上游：<https://github.com/TencentCloud/Octop>
-- 基线：`v1.0.2`，提交 `dd9dce470844c25d59effb50615bb3c667ea25cd`
-- 本地分支：`codex/windows-dev`
-- 远程名：`upstream`。尚未创建公司远程仓库，也未提交或推送本次改动。
-- Python：`3.12.13`，依赖按 `uv.lock` 安装到 `.venv/`，Octop 以 editable 模式指向 `src/octop/`。
-- Node.js：当前使用 `24.20.0`，前端依赖按 `dashboard/package-lock.json` 安装。
-- Go：`1.25.14`，官方 SDK 校验 SHA-256 后解压到 `.tools/go/`。
-- Wails：项目 `desktop/src/go.mod` 锁定 `v3.0.0-beta.13`。
+## 运行基线（2026-11-05 核对）
+
+- 公司仓库：<https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA>（`origin`）；原项目为 <https://github.com/TencentCloud/Octop>（`upstream`）。
+- 分支 `codex/windows-dev`；本次文档收尾前，本地与远端分支提交同为 `a472ec08582e40e071a22970316fdafe3d32262e`。基线为上游 `v1.0.2` / `dd9dce470844c25d59effb50615bb3c667ea25cd`。
+- [PR #1](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/pull/1) 目标为公司仓库 `develop`，状态 OPEN，尚未合并。调用 `gh` 时显式指定 `--repo jmgim6276-arch/octop_CAISHUIGUANJIA`，避免默认指向上游。
+- 开发实例健康检查返回正常；数据库有 1 个用户、17 位专家、18 个技能包，17 位专家运行中。`5174` 的 API 代理与 `8089` 返回同一后端状态；原版 `8088` 健康检查也正常。
+- 已实现品牌与地球图标、简化初始化、`.kxcz` 默认目录、公司模型预设、公司技能修复，以及吴问专家白底地球图标。
+- 专家构成为原有 2 位、公司 7 位、吴问来源 8 位。显示名称可以由用户修改，按专家 ID 和来源确认身份，不强制恢复名称或追加“吴问”后缀。
+- 客户统一账号、4 人共享额度、模型网关、收费额度账本和性能压测仍待开发/验证；本机模型设置不代表客户云服务已上线。
+- 公司内容的一键装入、全新客户安装验收、签名和正式发布仍待完成；本机专家数据不等于已包含在安装包。
+
+## 技能接入进展（2026-11-06）
+
+注销升级已合并到公司技能源并装入开发实例；新增 15 项技能，按业务绑定到已有专家，保留原技能绑定：
+
+| 专家 | 新技能包 | 内容来源 | 本轮状态 |
+| --- | --- | --- | --- |
+| 财务会计专家 `0DMQE4` | 财务日常工作流 `AHQ5ZA` | `company-content/finance-skills/` | 9 项技能；逐项虚构业务场景通过 |
+| 财务经营分析专家 `BRY0CP` | 抖店电商核算 `21ZRG8` | `company-content/commerce-skills/` | 1 项技能；导出文件核算、退款、供应商结算与报表通过 |
+| 税务咨询专家 `40XF2D` | 江苏办税工具 `W5VTP3` | `company-content/etax-skills/` | 5 项技能；本地参数校验和开票资料核对通过，真实在线流程待验证 |
+
+本次只读计数为 1 个用户、17 位专家、21 个技能包。注销技能仍在原包 `56567R`，升级源位于 `company-content/skill-overrides/kxcz-liquidation-tax/`。本轮不是 Git 分支合并或 PR 发布。
+
+用户已明确将抖店、江苏电子税务局的真实账号联调延后。江苏开票目前提供资料检查和预览，自动开票未开放；税收分类、税率、身份和最终操作需人工核对。申报脚本的在线填表、确认和回执流程尚未使用真实账号验收，验证码与最终申报由用户操作。
+
+开发安装脚本 `scripts/windows/apply_finance_skills.py` 默认只预览，使用 `--apply` 才会装入隔离开发实例；它不负责客户安装包的首次播种。公司 Node 依赖新增锁定的 `playwright-core`，引导脚本安装后验证 SQLite 原生模块、ExcelJS 和 Playwright 可用。
+
+本轮详细回执：`.dev-state/finance-skills-integration-20261106/final-verification.json`；业务场景、安装备份、日志与报表示例保存在同目录。真实账号在线联调及客户安装包验收仍是后续工作。
+
+## 税费性能试点（2026-11-09）
+
+隔离开发实例的税费计算专家 `N0B503` 已启用分段计时与固定计算工具。相同 GLM-5.2 虚构普通货物样本，旧流程本轮 123.9 秒、24 次模型调用；最终流程 5 次中位数 28.4 秒，范围 19.1–45.3 秒，3–4 次模型调用，15 份成果核对通过。其余专家保持原流程，客户并发能力与费用尚未据此验收。
+
+启用、回退、原始证据和测量边界统一见 [公司模型文档中的试点记录](docs/company-models.md#分段计时与税费固定流程试点2026-11-09)。这是开发版局部试点，尚未进入客户安装包。
+
+后续底层排查确认：本项目使用 Deep Agents，DeerFlow 2.0 是另一套产品。GLM-5.2 已补齐思考强度选项，并修复导航把旧会话模型设置重置为自动的问题；相同完整任务 `low` 两次为 17.2/21.9 秒，金额和文件通过，仍属小样本，不修改全局默认。升级判断、关闭思考的质量限制及本轮验证状态见 [模型思考与会话设置排查](docs/company-models.md#模型思考与会话设置排查2026-11-09)。
+
+2026-11-09 接续排查：剩余两项终端失败来自模拟服务对象缺少账号配置，已补齐并新增授权异常拒绝连接回归。完整 `dev.cmd check` 已通过（5083 passed、225 skipped，Go 与前端构建通过）；并行变更后的认证、下载、终端及性能专项也已通过，计数与验证边界见 [终端回归记录](docs/company-models.md#剩余终端回归排查2026-11-09)。
 
 ## 与已安装版隔离
 
-| 项目 | 已安装版 | 本仓库开发版 |
+### 客户管理开发验收（2026-11-06）
+
+独立开发版新增 [客户管理](http://127.0.0.1:5174/customers)：个人客户档案、独立资料副本、沟通摘录、待归档池、跟进、回收站、后台整理和历史选择入口。SQLite/PostgreSQL schema 升至 22；备份即使排除聊天也包含客户存储区。使用及完整证据见 [客户管理文档](docs/customers.md#本轮验收2026-11-06)。
+
+本轮 Windows 完整检查 4999 passed、225 skipped，桌面编译及前端生产构建通过；最终客户专项 33 passed，相关前端 18 passed，桌面/390px 复核完成。wheel 在独立目录和空白数据下完成建档及备份恢复冒烟，不含开发数据库。真实历史由用户稍后自行选择；既有 Linux CI、全量前端失败以及正式安装包、签名和全新安装仍是发布门禁。保留原有文档、技能及其他未提交修改，本轮未提交或推送。
+
+| 项目 | 原已安装版 | 本仓库开发版 |
 | --- | --- | --- |
 | 后端 | `http://127.0.0.1:8088` | `http://127.0.0.1:8089` |
-| 开发前端 | 不使用本仓库 | `http://127.0.0.1:5174` |
-| Python | 已安装版便携解释器 | `.venv/Scripts/python.exe` |
-| 数据、配置、数据库、模型配置 | 用户原有 `.octop/` | 本仓库 `.dev-data/` |
-| 进程内用户主目录 | 原用户主目录 | 本仓库 `.dev-home/` |
-| 首次初始化口令 | 原用户目录中的文件 | 默认不要求，可显式启用 |
-| 日志和开发进程记录 | 已安装版管理 | `.dev-state/` |
+| 前端 | 原程序管理 | `http://127.0.0.1:5174` |
+| Python | 原程序便携解释器 | `.venv/Scripts/python.exe` |
+| 数据、配置、数据库 | 原程序原有目录 | `.dev-data/`，数据库 `kxcz.db` |
+| 进程内主目录 | 原用户主目录 | `.dev-home/` |
+| 日志、开发进程记录 | 原程序管理 | `.dev-state/` |
 
-启动脚本只给子进程设置环境变量，不更改用户或系统级环境变量，不复制现有账号、密码、API Key、会话或 Skills。
-开发数据、口令、日志、虚拟环境和下载的工具均被 Git 忽略。不要直接执行未隔离的 `octop run`、`make dev` 或原生桌面 EXE；请使用下面的开发入口。
+启动脚本只给子进程设置环境变量。使用本仓库 `dev.cmd`，保留 `8088` 原程序及其账号、密钥和工作区。开发数据库、私有配置、恢复备份、验收脚本和工具目录均由 Git 忽略，不能放入客户安装包。
 
-## 凯旋创智品牌定制
+## 日常操作
 
-公司名称为「凯旋创智」，产品名称为「财税管家」。本次保持上游主题、配色和主要布局，统一登录、初始化、邀请注册、侧栏、移动页头、网页标题、PWA 与 Windows 桌面外壳的品牌展示。
-
-- 前端品牌常量：`dashboard/src/config/brand.ts`。
-- 共用展示组件：`dashboard/src/components/ProductBrand/`。
-- 公司完整 Logo：`dashboard/public/branding/company-logo.jpg`，保留用户提供的原图。
-- 应用图标：`dashboard/public/branding/app-icon.png`，由原图提取地球标识；Windows 外壳使用 `desktop/src/assets/brand-icon.png`。
-- 无需初始化账号的品牌预览：<http://127.0.0.1:5174/branding-preview.html>。该入口只供 Vite 开发预览，不是生产构建入口，也不连接账号或业务数据。
-
-Windows 外壳源码已同步产品名、公司名和图标。此处只构建独立开发版，不覆盖 `C:\Program Files\Octop` 中的已安装程序。
-
-确认的产品范围和品牌资产来源见 `PRODUCT.md`。
-
-应用内章鱼形象已统一为同一份蓝色地球 Logo：`assets/mascot.ts` 覆盖各页面共享空状态，聊天欢迎、思考中、远程连接等待和内置渠道图标直接读取 `BRAND.icon`。原表情切换入口已移除；业务操作与状态文字保留。旧品牌图片不再加入离线预缓存。
-
-可在 <http://127.0.0.1:5174/branding-preview.html?view=states> 查看真实共享组件的应用内标识预览。此次补充修改的 33 项渠道、思考计时、页头、侧栏及启动主题回归测试通过，ESLint 和前端生产构建通过；浅深主题及小屏显示证据位于 `.impeccable/review/globe-replacement/`。没有重新运行全量测试。
-
-本阶段验证（2026-11-02）：52 项品牌、登录与主题相关测试通过；变更文件 ESLint、前端生产构建、Windows `go test ./...` 与 `go build` 通过。完整前端测试仍有失败；在未改动的上游基线中已复现多项相同失败，其余存在运行时序差异，因此未宣称全量验收通过。没有后端业务代码改动，本阶段未重跑完整后端套件。
-
-浅色、深色及小屏品牌展示已检查。`.dev-state/branding-review/` 中移动品牌预览 PNG 的实际尺寸为 375×957，初始化手机页为 390×844。完整已登录界面、原生窗口/图标、PWA 安装和计算后的对比度尚未视觉验收。该阶段记录的小屏副标题换行和步骤条问题，已由下文首次使用流程改造修正。
-
-## 日常启动
-
-在本仓库打开 PowerShell，运行：
+在本仓库 PowerShell 中运行：
 
 ```powershell
 .\dev.cmd start
 .\dev.cmd status
 ```
 
-访问 <http://127.0.0.1:5174/>。首次运行自动使用本地 SQLite，直接创建开发专用管理员，再选择模型。默认不要求初始化口令，不显示数据库配置；已有数据库保持不变。开发账号独立于已安装版，不要在聊天、代码或日志中粘贴密码和模型密钥。
-
-配置公司阿里云模型：
+访问 <http://127.0.0.1:5174/>。首次初始化自动使用 SQLite，流程为“管理员 → 模型 → 完成”；已有数据库及当前模型保留。健康检查为 <http://127.0.0.1:8089/api/health>，API 文档为 <http://127.0.0.1:8089/api/docs>。
 
 ```powershell
 .\dev.cmd company-model
-```
-
-在本机终端隐藏输入普通百炼按量 API Key，选择地域和向用户开放的模型。命令会同步并验证清单，不强制指定默认模型。已有账号的实例重启后自动加入公司模型，保留当前模型；新安装用户可以直接选择公司模型，或保留自行配置其他服务商的入口。原有初始化口令模式仍可通过 `OCTOP_REQUIRE_SETUP_PASSWORD=true` 显式启用；开发启动脚本固定使用简化流程。
-
-接口地址、共享 Key 限制和运营边界见 [阿里云公司模型接入](docs/company-models.md)。Key 不随前端或安装包分发；完整多用户发行应连接公司统一后端。
-
-公司模型选择的界面演示：<http://127.0.0.1:5174/branding-preview.html?view=models>。演示复用真实选择组件，但不发起模型请求，也不代表真实 Key 已配置。
-
-### 首次使用流程改造验证（2026-11-02）
-
-- 相关后端测试 88 项、i18n 测试 82 项、前端流程/登录/主题测试 16 项通过。
-- 全部 `src/tests` Ruff 检查、1,243 个文件格式检查、598 个源码文件 mypy、变更前端 ESLint、TypeScript 与生产构建通过。
-- 新增公司模型接口已出现在 OpenAPI 文档中；开发实例已重启，`8088` 已安装版继续正常响应。
-- 已有开发管理员及数据库保留；首次安装页面使用另一个临时数据目录检查，没有为测试重置实际账号或创建新管理员。
-- 当次流程改造验证时尚未录入真实阿里云 Key，开发实例模型服务商列表为空。后续用户配置 Token Plan 后，已确认 `glm-5.2` 可调用；其他模型及共享配额仍需分别验证。
-- 页面证据在 `.impeccable/review/onboarding/`；前两轮后，用户批准再增加一轮修复与复验，390px 步骤条已等分并完整位于卡片内容区内，独立复核结论为 `ship`（仅覆盖已评分修复）。桌面布局及公司模型浅深色、小屏未见新增可见回归。全仓库测试及原生安装包未在本阶段验收。
-- 临时测试实例 `8090` 已关闭，正常开发实例 `8089/5174` 保持运行。
-
-后续连通性修复：提供商测试曾误用列表第一项已关闭的 `qwen3.6-plus`，复现 `403 AccessDenied.Unpurchased`；显式使用已启用的 `glm-5.2` 成功。现改为默认优先测试已启用模型，保留显式模型选择。相关测试 80 passed、3 skipped，Ruff 与 mypy 通过；开发服务重启后页面测试显示连接成功（3,528ms），没有改动 Key、勾选项或已安装版。
-
-后端健康检查：<http://127.0.0.1:8089/api/health>。
-后端 API 文档：<http://127.0.0.1:8089/api/docs>。
-
-### 新建专家的默认文件位置
-
-新建专家使用本地完整环境或本地文件系统时，无需选择目录。服务会在当前 Windows 用户的下载文件夹下自动创建 `.kxcz/<专家 ID>/`。本机路径为：
-
-```text
-C:\Users\10255\Downloads\.kxcz\<专家 ID>\
-```
-
-每位专家单独存放文件；技能、提示词等内部文件写入该工作区内的 `.kxcz/`。写入权限探测文件使用 `.kxcz-root-probe-*` 名称。已有专家的已保存位置和 `.octop` 内部目录继续兼容，不移动旧文件，也不改变已安装版的位置。
-
-Windows 下载位置通过 [Known Folder API](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath) 读取，支持系统重定向的下载文件夹，不依赖开发环境的隔离 HOME。测试设置 `OCTOP_WORKSPACES_DIR` 到临时目录，避免测试文件进入实际下载目录。远程和组合后端仍按原配置工作。
-
-本次验证（2026-11-02）：工作区、权限探测、专家管理和真实运行组件的创建集成测试共 231 passed、12 skipped；技能包、技能转移、备份及文件 API 兼容测试 48 passed、2 skipped；i18n 82 passed；前端自动位置相关测试 3 passed。真实运行组件测试确认新建、上传技能写入 `.kxcz/skills/` 和从模板新建时挂载技能包可用，未调用真实模型。Ruff、1,246 文件格式检查、599 源码文件 mypy、变更前端 ESLint、TypeScript 和生产构建通过。桌面与 390px 小屏两轮复核完成，最后已评分修复结论为 `ship`；证据位于 `.impeccable/review/workspace-default/round-2/`。本次未运行全仓库测试及原生安装包验收。
-
-### 公司发行版的统一命名
-
-用户随后确认，目录改名覆盖整个公司发行版。新安装及新生成文件采用以下规则：
-
-| 用途 | 名称或默认位置 |
-| --- | --- |
-| 全局安装环境、配置及数据 | `%USERPROFILE%\.kxcz\`，可通过兼容变量 `OCTOP_HOME` 指定其他位置 |
-| 专家文件 | 真实下载文件夹下 `.kxcz\<专家 ID>\` |
-| 专家内部数据 | 工作区内 `.kxcz\`，含技能、清单、头像、会话及鉴权文件 |
-| 数据库、日志、初始化提示 | `kxcz.db`、`logs/kxcz.log`、`kxcz-login.txt` |
-| CLI | `kxcz`；保留内部 `octop` 兼容入口 |
-| Windows 程序及安装包 | `KXCZ.exe`、`KXCZ-desktop-windows-<架构>-<版本>.exe`，显示名称为“财税管家” |
-| 便携包 | `KXCZ-portable-<平台>-<版本>.zip`，启动器默认数据目录为解压目录内 `.kxcz/` |
-
-权限探测、更新暂存、浏览器状态以及连接器指纹文件也已更新前缀。Python 包、SDK、环境变量和协议字段保留兼容名称；旧格式只作兼容读取，不作为新安装的默认目录。构建脚本使用本仓库生成的 wheel；CLI 安装脚本默认使用本仓库源码，或由运营人员指定 `-Package <公司 wheel 路径或地址>`（PowerShell/CMD）或 `--package`（Unix）。不再默认静默安装原版 PyPI 应用。
-
-当前开发数据明确覆盖默认路径，继续隔离在 `.dev-data/`，数据库已改为 `.dev-data/kxcz.db`。两个现有开发专家已迁至 `C:\Users\10255\Downloads\.kxcz\<专家 ID>\`，迁移时逐文件校验内容，保留 1 个账号、2 个专家、1 个服务商、2 个会话及已有密钥记录。迁移前的恢复副本及报告保存在 `.dev-state/before-kxcz-20261102-161649/`，不会进入发行包。`8088` 上的原安装版未改动。
-
-正式分发须用这份源码重新生成公司安装包；上游已经发布的 Octop 安装包不会自动改变。本轮已验证 Windows 桌面测试与编译、前端生产构建和 Python wheel 生成，尚未制作或运行完整 NSIS 安装包，也没有签名或发布。
-
-最终验证：`uv run pytest tests/unit tests/integration -m 'not live' -n 4 --dist loadscope -q` 为 **4853 passed、225 skipped**（Windows，Git Bash 在检查子进程 PATH 中）；相关前端 95 项通过。Ruff、1,248 文件格式检查、599 源码文件 mypy、变更前端 ESLint（0 error、5 个原有 Hook 警告）、TypeScript、生产构建、Windows Go 测试及桌面编译通过。wheel 包含新版前端和 `kxcz` 入口，未包含开发数据库、个人配置或恢复备份。完整前端 lint 仍有变更范围外的既有错误，未宣称其通过。日志位于 `.dev-state/kxcz-*`。
-
-停止开发进程：
-
-```powershell
+.\dev.cmd cli user list
+.\dev.cmd cli user passwd <开发账号>
+.\dev.cmd desktop
 .\dev.cmd stop
 ```
 
-脚本只停止自己记录且命令行属于本仓库的进程树，不停止 `8088` 上的已安装版。
-前端修改由 Vite 热更新；修改 Python 后端后，用 `stop`、`start` 重启开发实例。
-开发服务不会随系统登录自动启动。
+`company-model` 在本机终端隐藏输入普通百炼按量 API Key，验证运营人员选择的模型；细节与客户交付边界见 [公司模型接入](docs/company-models.md)。密码使用交互式输入。`desktop` 要求前后端先启动，通过 `OCTOP_DESKTOP_URL` 连接开发前端；`stop` 仅停止脚本记录且属于本仓库的进程树。
 
-## 开发版 CLI
+Vite 自动更新前端；Python 后端修改后重启开发实例。开发服务不会随系统登录自动启动。
 
-CLI 同样经过独立环境配置：
+## 文件、品牌与专家
 
-```powershell
-.\dev.cmd cli user list
-.\dev.cmd cli user passwd <开发账号>
-```
+- 品牌常量：`dashboard/src/config/brand.ts`；共用组件：`dashboard/src/components/ProductBrand/`。
+- 原始完整 Logo：`dashboard/public/branding/company-logo.jpg`；地球图标：`dashboard/public/branding/app-icon.png`；桌面图标：`desktop/src/assets/brand-icon.png`。
+- 开发预览：<http://127.0.0.1:5174/branding-preview.html>，支持 `?view=states` 和 `?view=models`。只用于展示，不代表真实模型可用，也不进入生产构建。
+- 新专家文件默认存于 Windows 真实下载目录的 `.kxcz/<专家 ID>/`，内部文件在该工作区的 `.kxcz/`。测试通过 `OCTOP_WORKSPACES_DIR` 隔离。旧工作区和 `.octop` 格式按兼容逻辑读取，保留用户已有位置。
+- 公司发行命名规则见 [PRODUCT.md](PRODUCT.md#distribution-namespace)。本开发环境继续使用上述隔离目录。
+- 已入库的 7 位公司专家定义在 `company-content/experts/`，技能修复覆盖在 `company-content/skill-overrides/`，业务验收材料在 `company-content/acceptance/`。
+- 8 位吴问专家已装入本机开发实例，`icon_name=globe-white`；原始资料、转换和安装脚本、安装回执及复测材料保存在忽略的 `.dev-state/wuwen-experts-20261104/`。源码提交包含图标支持和运行依赖，不包含完整吴问素材包或全新安装播种流程。该目录仍是后续打包的重要输入，应保留。
+- 专家工作区内容通过 `BackendWorkspace` 访问。`.dev-data/kxcz.db` 是控制面数据库，不直接编辑线上业务记录来“同步文档”。
 
-密码使用交互式输入，不通过命令参数保存。
+## 依赖与检查
 
-## 安装或恢复开发依赖
-
-本机需要 Git、uv、Node.js 24，以及 PowerShell。运行：
+本机使用 Python 3.12.13、Node.js 24、Git、uv、PowerShell，Go SDK 由项目脚本安装在 `.tools/`，具体版本以锁文件和脚本为准。
 
 ```powershell
 .\setup-dev.cmd
-```
-
-该命令安装锁定依赖、检查本仓库 Go SDK，并设置仓库级 Git 配置。它不会安装 Windows 系统服务，也不会更新已安装版 Octop。
-Go 模块仅在本仓库的构建进程中使用 `goproxy.cn`，Go 的模块校验保持启用；缓存位于 `.tools/`。
-
-## 校验与提交
-
-```powershell
 .\dev.cmd check
 ```
 
-该命令依次执行 Ruff 检查、格式检查、mypy、两进程的全部非 live 后端测试、原生桌面测试与编译，以及前端 TypeScript 检查和生产构建。完整后端套件有 5,056 项，运行时间较长。
-所有检查子进程使用开发数据目录与独立用户主目录，避免测试触及日常实例。
+`setup-dev.cmd` 使用锁定依赖和 `company-skills` extra，并以 `--inexact` 保留已有额外依赖；安装公司技能 Node 依赖、前端依赖和 Go 工具，配置 `core.hooksPath=scripts/windows/hooks`。不安装系统服务。避免另用不含相应 extra 的精确同步移除已部署技能依赖。
 
-仓库的 Windows 提交钩子位于 `scripts/windows/hooks/`，执行与上游 `make all` 对应的格式化、后端检查及测试，并构建前端；保留格式化后的已暂存文件。
-这样无需在 Windows 全局安装 GNU make，也不会绕过上游质量检查。除非用户明确要求，不自动提交或推送代码。
+`dev.cmd check` 执行 Ruff、格式检查、mypy、两进程全部非 live 后端测试、Windows Go 测试和编译、前端 TypeScript 与构建。提交钩子再加格式化，保留已暂存文件的格式化结果；不能为绕过失败而关闭钩子。完整前端 lint/test 并不包含在这条 Windows 检查命令内，需要按变更范围另行运行。
 
-## 原生桌面壳
+## 验证与发布边界
 
-先启动前后端，再运行：
+| 证据 | 状态与限制 |
+| --- | --- |
+| 2026-11-04 本机完整检查 | 后端 4917 passed、225 skipped；Ruff、mypy、Go 测试/编译、前端构建通过。日志 `.dev-state/wuwen-experts-20261104/repository-check.log` 与 `commit-check.log`；是历史检查，本次文档收尾未重跑代码全量检查。 |
+| 2026-11-05 当前运行态 | `8088/8089` 健康检查、`5174` 专家页 HTML 与 API 代理均 HTTP 200；结合只读数据库计数确认开发实例。不是登录交互或全部业务功能的新验收。 |
+| 2026-11-06 技能接入检查 | 本轮全量 Windows 检查后端 4943 passed、225 skipped，Ruff、mypy、Go 测试/编译和前端构建通过；最终技能变更另完成 104 项 Python + 22 项 Node 定向测试、11 个应用内虚构业务场景及源文件/安装文件一致性检查。全量日志位于 `.dev-state/finance-skills-integration-20261106/liquidation/repository-check.log`；不代表真实账号在线办税验收。 |
+| PR CI（2026-11-05 记录） | Windows 检查通过；Linux [Python 3.12 检查](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/41826090107/job/126561068349) 有 1 failed、5107 passed、34 skipped。失败为 `test_scoped_workspace_can_load_shared_package_without_host_access`：共享包目录未发现预期 `demo` 技能，根因待复现；本轮未重跑远端 CI。 |
+| 桌面构建 CI | [构建运行](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/41826089989) 的 Windows/macOS 构建通过；Release 附件和 COS 上传跳过。构建成功不能代替客户安装、签名和正式发布验收。 |
+| 真实模型 CI | 本次 “Live tests” 作业 35 项全部 skipped、5142 项 deselected；作业绿灯不证明真实模型、存储或连接器可用。 |
+| 业务及视觉验收 | 公司技能和吴问接入的历史记录在相应 `company-content/acceptance/`、`.dev-state/`、`.impeccable/review/`；缺资料时的 partial 不等于安装失败，也不等于完整财税业务验收。 |
 
-```powershell
-.\dev.cmd desktop
-```
+已知警告：历史检查存在第三方依赖弃用提示、前端大 chunk/Browserslist 提示；完整前端 lint 曾有既有问题，未由上述构建证明已消除。Linux CI 失败是发布待办，不能并入普通 warning。
 
-桌面壳通过 `OCTOP_DESKTOP_URL` 连接 `5174` 上的开发前端，使用开发数据目录。
-当前任务配置本地源码开发和原生编译环境；NSIS 安装包制作、代码签名、自动更新、macOS 构建属于后续发行工作，参考 `desktop/README.md`。
+2026-11-05 知识收尾回执及全量路径盘点在 `.dev-state/neat-20261105/`。2026-11-06 技能接入和文档修改留在工作区，本轮未提交或推送；PR 未合并，公司云端尚未部署验证，清场尚未执行。
 
 ## 代码入口
 
-- `dashboard/src/`：React 前端源码。
-- `src/octop/api/`：API 适配层。
-- `src/octop/infra/`：业务与运行基础设施。
-- `desktop/src/`：Wails 桌面壳。
-- `src/octop/dashboard/`：自动生成的前端产物，修改前端时应编辑 `dashboard/src/`。
-
-公司 Skills 尚未接入，也没有从当前安装版复制私人工作区。
-
-## 本次验证记录
-
-- 源码 editable 导入、独立 Python、独立用户主目录和 SQLite 路径验证通过。
-- 后端 `8089`、前端 `5174`、API 代理与 API 文档可访问。
-- 停止开发进程后，已安装版 `8088` 继续运行；开发实例已重新启动。
-- 后端 Ruff、1,240 个文件的格式检查和 597 个源码文件的 mypy 检查通过。
-- 路径与初始化口令测试：18 passed、1 skipped。
-- 前端 TypeScript 检查与生产构建通过。
-- Windows 原生桌面 `go test ./...` 与 `go build` 通过。
-- 全部 5,056 项后端测试曾启动，因耗时较长中止，未宣称全量通过。后续可运行 `dev.cmd check` 完整验收。
-
-为通过 Windows 原生桌面测试，本分支包含两处小修复：删除 `filedrop_test.go` 中的重复变量声明；端口占用判断在 Windows 使用 `WSAEADDRINUSE`，Unix 维持 `EADDRINUSE`。对应的真实监听端口测试已通过。以上改动只在此源码仓库中。
+`dashboard/src/` 是 React 源码，`src/octop/api/` 是 API 适配层，`src/octop/infra/` 是业务基础设施，`desktop/src/` 是 Wails 桌面壳。`src/octop/dashboard/` 是生成产物。通用架构见 [docs/architecture.md](docs/architecture.md)，规则见 [AGENTS.md](AGENTS.md)，桌面构建见 [desktop/README.md](desktop/README.md)。

@@ -457,7 +457,7 @@ export function useChatComposerResources(
   );
 
   const handleModelChange = useCallback(
-    (model: string | null) => {
+    (model: string | null, options?: { persist?: boolean }) => {
       setSelectedModel(model);
       const defaults = model ? modelReasoning[model] : undefined;
       const capability = availableModels.find(
@@ -467,6 +467,9 @@ export function useChatComposerResources(
       const nextEffort = defaults?.effort || capability?.default_effort || null;
       setReasoningMode(nextMode);
       setReasoningEffort(nextEffort);
+      // Navigation clears the draft before leaving the current route. It must
+      // not erase the model/reasoning settings of the thread being left.
+      if (options?.persist === false) return;
       if (activeThreadId) {
         setConversationOverrides((current) => ({
           ...current,

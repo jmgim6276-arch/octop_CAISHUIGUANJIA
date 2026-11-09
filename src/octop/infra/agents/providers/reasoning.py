@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
+
+# Alibaba's OpenAI-compatible GLM 5.2 supports these tiers. No default tier
+# is imposed: auto still delegates to the provider unless the user selects one.
+ALIYUN_GLM_52_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 REASONING_MODES = frozenset({"auto", "enabled", "disabled"})
 REASONING_ADAPTERS = frozenset(
@@ -104,6 +109,18 @@ def reasoning_capability(
                     else "thinking",
                 }
             )
+
+    try:
+        hostname = (urlsplit(base_url or "").hostname or "").lower()
+    except ValueError:
+        hostname = ""
+    if (
+        model_id in {"glm-5.2", "glm-5.2-fast-preview"}
+        and (hostname == "dashscope.aliyuncs.com" or hostname.endswith(".maas.aliyuncs.com"))
+        and raw.get("adapter", "dashscope") == "dashscope"
+        and "efforts" not in raw
+    ):
+        raw = {**raw, "efforts": list(ALIYUN_GLM_52_EFFORTS)}
 
     if raw.get("supported", True) is not True:
         return None

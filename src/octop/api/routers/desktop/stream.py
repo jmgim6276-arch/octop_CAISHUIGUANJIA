@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from octop.api.deps import resolve_user_from_token
+from octop.api.deps import ensure_company_access, resolve_user_from_token
 from octop.infra.desktop.input import canvas_to_screen, run_desktop_action
 from octop.infra.desktop.session import (
     DesktopSession,
@@ -279,6 +279,7 @@ async def desktop_stream_ws(
             return
         try:
             user = resolve_user_from_token(server, auth_token)
+            await ensure_company_access(server, user, auth_token)
         except Exception as exc:
             await _send_json(
                 websocket, {"type": "error", "code": "AUTH_FAILED", "message": str(exc)}

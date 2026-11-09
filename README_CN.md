@@ -1,3 +1,5 @@
+> **凯旋创智 · 财税管家定制仓库**：当前状态、隔离启动和发布边界以 [Windows 开发指南](README.windows-dev.md) 为准；[产品约定](PRODUCT.md) 与 [公司模型交付](docs/company-models.md) 区分已实现功能和待实施方案。下方保留原项目通用介绍。
+
 <p align="center">
   <img src="docs/assets/readme-banner-zh.png" alt="Octop Banner" width="600" />
 </p>

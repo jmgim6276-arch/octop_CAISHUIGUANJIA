@@ -1,0 +1,25 @@
+{
+  "_说明": "本文件是该技能唯一的地区/环境适配点。换省份、换浏览器端口、换依赖技能名，只改这里，不要改 scripts/vat-declare.mjs。",
+  "_字段": {
+    "region": "省份名，仅用于自检显示",
+    "loginUrl": "电子税务局登录页（工作台入口）",
+    "hostPattern": "税务站点 URL 正则，用于判断标签页是否属于税局",
+    "formNamePattern": "工作台待办里申报表那一行的名称正则",
+    "declTabPattern": "申报表标签页 URL 正则",
+    "resultTabPattern": "提交结果页 URL 正则",
+    "debugPort": "Edge 调试端口，默认 9222",
+    "menuPanelMaxX": "左侧报表目录的最大横向坐标(px)，超出认为不是目录项；页面缩放变化导致点不到目录时调这个值",
+    "loginSkill": "依赖：登录技能目录名",
+    "switchSkill": "依赖：切户技能目录名"
+  },
+  "region": "江苏",
+  "loginUrl": "https://etax.jiangsu.chinatax.gov.cn:8443/loginb/",
+  "hostPattern": "jiangsu\\.chinatax\\.gov\\.cn",
+  "formNamePattern": "增值税及附加税费申报",
+  "declTabPattern": "sbzx/view/lzsfjssb",
+  "resultTabPattern": "submitResult",
+  "debugPort": 9333,
+  "menuPanelMaxX": 420,
+  "loginSkill": "kxcz-jiangsu-etax-login",
+  "switchSkill": "kxcz-jiangsu-etax-switch"
+}

@@ -86,6 +86,9 @@ export default function LoginPage() {
   const [captchaReady, setCaptchaReady] = useState(false);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [companyMode, setCompanyMode] = useState<
+    "local" | "authority" | "client"
+  >("local");
   const [captcha, setCaptcha] = useState<PublicCaptchaConfig>({
     provider: "slider",
   });
@@ -101,6 +104,7 @@ export default function LoginPage() {
       .getAuthStatus()
       .then((status) => {
         if (cancelled) return;
+        setCompanyMode(status.company_auth_mode ?? "local");
         if (status.setup_required) {
           clearAuthToken();
           navigate("/setup", { replace: true });
@@ -221,11 +225,20 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const token = await captchaRef.current?.getToken();
-      const res = await authApi.login(username, password, token);
+      let deviceId: string | undefined;
+      if (companyMode === "authority") {
+        deviceId =
+          localStorage.getItem("kxcz:account-portal-device") ??
+          crypto.randomUUID();
+        localStorage.setItem("kxcz:account-portal-device", deviceId);
+      }
+      const res = await authApi.login(username, password, token, deviceId);
       setAuthToken(res.access_token, remember);
       await applyUserLocale(res.user.locale);
       void refreshServerLabels(res.user.locale);
-      navigate("/chat", { replace: true });
+      navigate(companyMode === "authority" ? "/company-accounts" : "/chat", {
+        replace: true,
+      });
     } catch (err) {
       message.error(apiErrorMessage(err, t("login.failed"), t));
       resetCaptcha();
@@ -279,8 +292,17 @@ export default function LoginPage() {
             textAlign: "center",
           }}
         >
-          {t("login.title")}
+          {t(
+            companyMode === "authority"
+              ? "companyAccounts.consoleTitle"
+              : "login.title",
+          )}
         </h2>
+        {companyMode === "client" && (
+          <p style={{ color: "var(--fn-text-secondary)", lineHeight: 1.6 }}>
+            {t("companyAccounts.loginHint")}
+          </p>
+        )}
 
         <Input
           prefix={
@@ -394,6 +416,7 @@ export default function LoginPage() {
             </button>
           </div>
           <ForgotPasswordModal
+            companyAccount={companyMode === "client"}
             open={showForgotHelp}
             onClose={() => setShowForgotHelp(false)}
           />

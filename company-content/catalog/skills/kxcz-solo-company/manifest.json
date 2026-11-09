@@ -1,0 +1,16 @@
+{
+  "id": "opc-solo-company",
+  "name": "opc-solo-company",
+  "displayName": "OPC一人公司经营助理",
+  "version": "1.0.0",
+  "description": "专为一人公司（超级个体）设计的管理助手，覆盖商业模式、产品体系、流量获客、时间管理、流程工具、财务合规、个人IP、外包协作8大核心维度，帮助用户系统化、杠杆化、轻资产化运营。",
+  "type": "skill",
+  "author": "your-name",
+  "tags": ["solo-business", "one-person-company", "entrepreneurship", "business-management", "freelancer"],
+  "category": "productivity",
+  "entry": "SKILL.md",
+  "output": ["text", "docx"],
+  "config": {
+    "file": "config.json"
+  }
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import shutil
 import sqlite3
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ try:
 except ImportError:  # pragma: no cover - optional PostgreSQL driver
     pg_errors = None  # type: ignore[assignment]
 
+from octop.infra.content.packages import OfficialPackages, is_official
 from octop.infra.db.repos.skill_packages import SkillPackageRepo, SkillPackageRow
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.skills.presentation import apply_skill_presentation
@@ -72,6 +74,23 @@ class SkillPackageStore:
         self.repo = repo
         self.root = root
 
+    @cached_property
+    def official(self) -> OfficialPackages:
+        return OfficialPackages(self.root)
+
+    def get(self, pack_id: str) -> SkillPackageRow | None:
+        if is_official(pack_id):
+            return next((row for row in self.official.rows() if row.id == pack_id), None)
+        return self.repo.get(pack_id)
+
+    def list_rows(self) -> list[SkillPackageRow]:
+        return [*self.official.rows(), *self.repo.list_all()]
+
+    @staticmethod
+    def _assert_personal(pack_id: str) -> None:
+        if is_official(pack_id):
+            raise OctopError(ErrorCode.FORBIDDEN, "official packages are updated by the publisher")
+
     def create(
         self,
         *,
@@ -93,6 +112,8 @@ class SkillPackageStore:
         return row
 
     def package_skills_dir(self, pack_id: str) -> Path:
+        if is_official(pack_id):
+            return self.official.skills_dir(pack_id)
         return self.root / pack_id / "skills"
 
     def list_skill_summaries(
@@ -159,6 +180,7 @@ class SkillPackageStore:
         slug: str,
         files: list[tuple[str, bytes]],
     ) -> None:
+        self._assert_personal(pack_id)
         try:
             safe_slug = validate_skill_slug(slug)
             normalized_files = normalize_skill_files(files)
@@ -179,6 +201,7 @@ class SkillPackageStore:
         self._update_skill_count(pack_id)
 
     def delete_skill(self, pack_id: str, slug: str) -> None:
+        self._assert_personal(pack_id)
         try:
             safe_slug = validate_skill_slug(slug)
         except SkillPackageError as exc:
@@ -188,6 +211,7 @@ class SkillPackageStore:
         self._update_skill_count(pack_id)
 
     def delete_package(self, pack_id: str) -> None:
+        self._assert_personal(pack_id)
         self.repo.delete(pack_id)
         shutil.rmtree(self.root / pack_id, ignore_errors=True)
 
@@ -223,6 +247,8 @@ class SkillPackageStore:
         )
 
     def can_mutate(self, row: SkillPackageRow, user: User) -> bool:
+        if is_official(row.id):
+            return False
         return user.is_admin or str(user.id) == row.created_by
 
     def _update_skill_count(self, pack_id: str) -> None:

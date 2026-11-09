@@ -531,7 +531,16 @@
     "LOCAL_DOWNLOAD_UNAVAILABLE": "仅在本机打开 Octop 时才能保存到系统「下载」文件夹。",
     "SKILL_PACKAGE_COPY_DENIED": "该技能包的创建者已禁止复制其中的技能。",
     "SKILL_PACKAGE_DOWNLOAD_DENIED": "该技能包已禁止打包下载。",
-    "SKILL_PACKAGE_LOCKED": "此技能复制自锁定策略的技能包，无法在工作区编辑。"
+    "SKILL_PACKAGE_LOCKED": "此技能复制自锁定策略的技能包，无法在工作区编辑。",
+    "CUSTOMER_INVALID": "客户档案操作无效，请检查输入或刷新后重试。",
+    "COMPANY_ACCOUNT_INVALID": "请填写客户名称、登录账号和有效的软件到期时间。",
+    "COMPANY_LICENSE_INACTIVE": "软件授权已到期或已停用，请联系公司管理员。",
+    "COMPANY_AUTH_UNAVAILABLE": "无法连接公司账号服务，请检查网络后重试。启动需要联网验证。",
+    "COMPANY_SESSION_REVOKED": "登录已失效或设备已退出，请重新登录公司账号。",
+    "COMPANY_SEAT_LIMIT": "每个客户最多使用四个名额（含主账号）。请先停用一名成员。",
+    "COMPANY_CONTENT_INVALID": "内容操作未完成。请重新加载，核对版本号、文件清单及依赖后重试。",
+    "COMPANY_CONTENT_STORAGE": "内容存储暂时不可用，请稍后重试；如更新恢复尚未完成，请重启软件。",
+    "COMPANY_CONTENT_BUSY": "软件正在执行任务、保存内容或更新，请等待完成后重试。"
   },
   "desktop": {
     "install_log_deps": "正在安装 Python 依赖…",
@@ -650,7 +659,9 @@
     "generate_image": "生成图片",
     "generate_video": "生成视频",
     "bilibili_search_anime": "搜索番剧",
-    "search_arxiv": "查询 arXiv 论文"
+    "search_arxiv": "查询 arXiv 论文",
+    "search_customer_archive": "检索当前客户档案",
+    "run_tax_calculation": "固定流程算税"
   },
   "plugins": {
     "arxiv_search": {
@@ -999,5 +1010,8 @@
     "error_exited": "laya-serve 在就绪前退出了。",
     "error_not_installed": "尚未安装 Laya。",
     "error_stalled": "安装长时间没有结果，已停止。"
+  },
+  "tax_calculation": {
+    "report": "# 税费计算结果\n\n所属期间：{period}\n\n不含税金额：{net}\n\n销项税额：{tax}\n\n依据：{basis}\n\n本结果由已校验版本的计算脚本生成，文件已保存并复读核对。\n\n仅按用户已确认的业务假设测算。依据来自随附规则版本，尚未在线核验现行适用性；本结果不构成申报结论。\n"
   }
 }

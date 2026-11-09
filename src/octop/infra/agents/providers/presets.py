@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from octop.infra.agents.providers.reasoning import ALIYUN_GLM_52_EFFORTS
+
 
 def _reasoning_profile(provider_id: str, model_id: str) -> dict[str, Any] | None:
     """Reasoning metadata for bundled models with documented request semantics."""
@@ -137,6 +139,14 @@ def _reasoning_profile(provider_id: str, model_id: str) -> dict[str, Any] | None
         }
 
     if provider.startswith(("dashscope", "aliyun-")):
+        if model in {"glm-5.2", "glm-5.2-fast-preview"}:
+            return {
+                "supported": True,
+                "adapter": "dashscope",
+                "toggle": True,
+                "default_mode": "auto",
+                "efforts": list(ALIYUN_GLM_52_EFFORTS),
+            }
         if model.startswith("minimax-") or model == "glm-5.3" or "-thinking-" in model:
             return {
                 "supported": True,

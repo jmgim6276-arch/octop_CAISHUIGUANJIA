@@ -1,0 +1,20 @@
+{
+  "archive": "做账算税-20261029.zip",
+  "archive_sha256": "da28dd6e39d36b0d13c78218b6aef97f789a01ec4d847e57ae89629d066f18fd",
+  "original_files": {
+    "references/cit.md": "4c5d97fa7faccdeacc782cc3b7e7def3471f488a0239b1880f162cd2174d5987",
+    "references/iit.md": "d7786e02ea4c83d0819429a1b0b7addaa3710d76fe15a099e12d826a9c5fc31b",
+    "references/minor-taxes.md": "f9e5b01a6269782a21997e867ba4437959294115d4ec8bdd95460a0dc5f0d33a",
+    "references/long-tail-taxes.md": "6b31c503ab6ee11939148f76f39f1dd620957c22ac945f20d5411d5694c99bef",
+    "references/stamp-duty.md": "973821abae5d287ec1ecee97ee4366d420345f0d817500a82442162557bb4905",
+    "references/vat.md": "fff6b7de2a9d074c54bf1769373709704d9900b97dfc8aed6ffdc7a45c10dd81",
+    ".gitignore": "fe0e583f8a8d534404037d4a46e0f3943a5c9ee7e01a06556d3170d4cc16e0f7",
+    "scripts/tax_calc.py": "63a0188b371cf8044d3f6f1f46c8d96bf4dd13abb0653defbf92fb72f34096a8",
+    "scripts/rates.json": "f3fd9e1faab36e6a693daf79dff87f7f8a854978afe9fdf204970ebb2d933765",
+    "scripts/expiry_alert.py": "2db87574b5c4704b4fb81abe6d74d887d0551d25fbc7292d1e7492782066af16",
+    "scripts/test_golden.py": "54499b4f0797ae7368b6b6700f82d360678cb377f283df778875d18a024b8245",
+    "SKILL.md": "f5efdc78b6dfa3b3817c57d8c6b520f84ccafe4b2aded6bbe7a12d493bab824e"
+  },
+  "local_changes": [],
+  "source_notice": "原始压缩包、README 与授权声明保留；本次仅在用户本机开发版接入。"
+}

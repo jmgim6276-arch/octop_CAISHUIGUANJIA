@@ -504,6 +504,8 @@ class AgentManager:
         self._active_invocations: dict[str, int] = {}
         self._invocation_waiters: dict[str, int] = {}
         self._history_backfills: dict[str, asyncio.Event] = {}
+        self._content_update_hold: asyncio.Event | None = None
+        self._content_editors = 0
         # Agents whose SQLite file should be rebuilt once they are idle.
         self._reclaim_pending: set[str] = set()
         self._reclaim_holds: dict[str, asyncio.Event] = {}
@@ -733,6 +735,7 @@ class AgentManager:
         *,
         defer_bootstrap: bool = False,
         workspace_initializer: Callable[[AgentRow, Any], Awaitable[None]] | None = None,
+        activate_runtime: bool = True,
     ) -> AgentRow:
         """Create a new agent, persist to DB, and register with harness."""
         async with self._lock:
@@ -871,7 +874,9 @@ class AgentManager:
                 except Exception:
                     await self._abort_incomplete_create(agent_id)
                     raise
-            if defer_bootstrap:
+            if not activate_runtime:
+                self._repos.agent_repo.set_state(agent_id, "stopped")
+            elif defer_bootstrap:
                 self._repos.agent_repo.set_state(agent_id, "starting")
                 row = self._repos.agent_repo.get(agent_id)
                 assert row is not None
@@ -1678,7 +1683,8 @@ class AgentManager:
 
     def _try_acquire_reclaim(self, agent_id: str) -> bool:
         if (
-            self.is_agent_active(agent_id)
+            self._content_update_hold is not None
+            or self.is_agent_active(agent_id)
             or self._invocation_waiters.get(agent_id, 0) > 0
             or agent_id in self._reclaim_holds
             or agent_id in self._history_backfills
@@ -1812,7 +1818,8 @@ class AgentManager:
     def try_begin_history_backfill(self, agent_id: str) -> bool:
         """Reserve an idle agent for one history backfill without racing a new turn."""
         if (
-            self.is_agent_active(agent_id)
+            self._content_update_hold is not None
+            or self.is_agent_active(agent_id)
             or self._invocation_waiters.get(agent_id, 0) > 0
             or agent_id in self._history_backfills
         ):
@@ -1826,11 +1833,48 @@ class AgentManager:
         if event is not None:
             event.set()
 
+    def begin_content_edit(self) -> bool:
+        """HTTP mutation admission, paired with end_content_edit for the whole request."""
+        if self._content_update_hold is not None:
+            return False
+        self._content_editors += 1
+        return True
+
+    def end_content_edit(self) -> None:
+        self._content_editors -= 1
+
+    def try_begin_content_update(self) -> bool:
+        """Atomically reserve an idle host before switching shared company content."""
+        if (
+            self._content_update_hold is not None
+            or self._content_editors
+            or self._lock.locked()
+            or any(self._active_invocations.values())
+            or any(self._invocation_waiters.values())
+            or self._history_backfills
+            or self._reclaim_holds
+            or any(lock.locked() for lock in self._agent_lifecycle_locks.values())
+            or any(self._reload_worker_running.values())
+        ):
+            return False
+        self._content_update_hold = asyncio.Event()
+        return True
+
+    def end_content_update(self) -> None:
+        event = self._content_update_hold
+        self._content_update_hold = None
+        if event is not None:
+            event.set()
+
     async def _begin_invocation(self, agent_id: str) -> None:
         self._invocation_waiters[agent_id] = self._invocation_waiters.get(agent_id, 0) + 1
         try:
             while True:
-                event = self._history_backfills.get(agent_id) or self._reclaim_holds.get(agent_id)
+                event = (
+                    self._content_update_hold
+                    or self._history_backfills.get(agent_id)
+                    or self._reclaim_holds.get(agent_id)
+                )
                 if event is None:
                     break
                 await event.wait()
@@ -1864,19 +1908,47 @@ class AgentManager:
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
 
+        from octop.infra.agents.performance import TurnPerformance
+        from octop.infra.agents.tax_calculation import tax_workflow_enabled
+
+        row = self.get_row(agent_id)
+        trace_cfg = parse_config_json(row.config_json) if row is not None else {}
+        trace = (
+            TurnPerformance()
+            if trace_cfg.get("performance_tracing") is True or tax_workflow_enabled(trace_cfg)
+            else None
+        )
         thread_id = str(request.get("thread_id") or "")
         async with (
             self._thread_execution_lock(agent_id, thread_id),
             self._track_invocation(agent_id),
         ):
+            if trace is not None:
+                trace.phase("queue", 0.0)
+            prepared_at = trace.elapsed_ms() if trace is not None else 0.0
             self._apply_pending_bootstrap_graph_refresh(agent_id)
             req = self._prepare_stream_request(agent_id, request)
+            if trace is not None:
+                trace.phase("prepare", prepared_at)
+                req["callbacks"] = [*(req.get("callbacks") or []), trace]
+            status = "completed"
             with (
                 hitl_thread_scope(thread_id_from_request(req)),
                 turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
             ):
-                async for chunk in self._harness_manager.stream(agent_id, cast(Any, req)):
-                    yield chunk
+                try:
+                    async for chunk in self._harness_manager.stream(agent_id, cast(Any, req)):
+                        if isinstance(chunk, dict) and chunk.get("type") == "error":
+                            status = "error"
+                        if isinstance(chunk, dict) and chunk.get("type") == "hitl_required":
+                            status = "awaiting_approval"
+                        yield chunk
+                except Exception:
+                    if trace is not None:
+                        yield {"type": "performance", "measurements": trace.finish(status="error")}
+                    raise
+            if trace is not None:
+                yield {"type": "performance", "measurements": trace.finish(status=status)}
             self._apply_pending_bootstrap_graph_refresh(agent_id)
 
     async def call(self, agent_id: str, request: dict[str, Any]) -> dict[str, Any]:
@@ -2682,7 +2754,7 @@ class AgentManager:
         )
         roots: list[str] = []
         for package_id in skill_package_ids_list(cfg):
-            if self._repos.skill_package_repo.get(package_id) is None:
+            if store.get(package_id) is None:
                 continue
             root = store.package_skills_dir(package_id).resolve()
             if scoped_workspace is not None:
@@ -2830,8 +2902,11 @@ class AgentManager:
     def validate_skill_package_ids(self, package_ids: list[str]) -> list[str]:
         """Normalize package ids and ensure each package still exists."""
         normalized_ids = skill_package_ids_list({"skill_package_ids": package_ids})
+        store = SkillPackageStore(
+            repo=self._repos.skill_package_repo, root=self._paths.skill_packages_dir
+        )
         for package_id in normalized_ids:
-            if self._repos.skill_package_repo.get(package_id) is None:
+            if store.get(package_id) is None:
                 raise OctopError(
                     ErrorCode.SKILL_PACKAGE_NOT_FOUND,
                     f"skill package {package_id!r} not found",
@@ -3056,7 +3131,7 @@ class AgentManager:
         )
         package_by_slug: dict[str, dict[str, Any]] = {}
         for package_id in package_ids:
-            if self._repos.skill_package_repo.get(package_id) is None:
+            if store.get(package_id) is None:
                 continue
             for summary in store.list_skill_summaries(package_id):
                 slug = str(summary.get("slug") or "").strip()
@@ -3889,6 +3964,8 @@ class AgentManager:
         from octop.infra.agents.middleware.workspace_image import (
             WorkspaceImageMaterializeMiddleware,
         )
+        from octop.infra.customers.middleware import CustomerArchiveMiddleware, customer_search_tool
+        from octop.infra.db.services import SharedServices
         from octop.infra.knowledge.hint import KnowledgeSearchHintMiddleware
 
         # FilesystemGuard + ModelSettings live in octop-harness (auto-mounted).
@@ -3898,6 +3975,9 @@ class AgentManager:
         # OctopUiOffload stays innermost so every outer middleware observes the
         # slimmed content consistently; it only touches octop_ui plugin envelopes,
         # disjoint from the file-tool results ThreadArtifacts cares about.
+        customer_services = SharedServices(
+            paths=self._paths, config=self._config, repos=self._repos
+        )
         agent_middleware: list[Any] = [
             *plugin_middleware,
             TokenQuotaMiddleware(
@@ -3906,6 +3986,7 @@ class AgentManager:
             ),
             ReasoningRequestMiddleware(),
             KnowledgeSearchHintMiddleware(),
+            CustomerArchiveMiddleware(customer_services, ws, row.agent_id),
             BrowserProfileMiddleware(),
             BinaryReadGuardMiddleware(),
             WorkspaceImageMaterializeMiddleware(workspace=ws),
@@ -3921,8 +4002,21 @@ class AgentManager:
         if cron_tools:
             merged_tools.extend(cron_tools)
         merged_tools.extend(knowledge_tools)
+        merged_tools.append(customer_search_tool(customer_services))
         merged_tools.extend(mobile_tools)
         merged_tools.extend(plugin_tools)
+        from octop.infra.agents.tax_calculation import (
+            TOOL_NAME as TAX_CALCULATION_TOOL,
+        )
+        from octop.infra.agents.tax_calculation import (
+            build_tax_calculation_tool,
+            tax_workflow_enabled,
+        )
+
+        if not team_host and tax_workflow_enabled(cfg):
+            merged_tools.append(
+                build_tax_calculation_tool(ws, permissions=policy.resolve_permissions())
+            )
         # agent_list / ask_agent: PeerAgentMiddleware (team_enabled=True), not config.tools.
 
         acp_section = cfg.get("acp")
@@ -3946,6 +4040,25 @@ class AgentManager:
         if not team_host and not bootstrap_marker_exists(ws):
             system_prompt = None
             memory = ()
+        elif not team_host and tax_workflow_enabled(cfg):
+            system_prompt = (system_prompt or "") + (
+                "\nFixed VAT pilot workflow: honor the expert's business-guide requirements first. "
+                "Read COMMON.md and 资料清单.md once, then tools/wuwen/税费计算-wuwen/SKILL.md "
+                "with read_file using these exact relative paths. Do not use glob/ls to rediscover them unless a read fails. "
+                "No separate todo list is needed for a single calculation. "
+                "For fully specified standard domestic general VAT goods/services calculations, then use "
+                "run_tax_calculation. It validates the calculation-resource versions, computes, saves and "
+                "rereads the files in one call; this satisfies the output-file readback requirement. "
+                "After a completed result do not duplicate calculation, shell/help calls or file readbacks; "
+                "the gateway delivers its files as download attachments, so do not call send_file_to_user again. "
+                "Answer directly with the returned figures and files. Supply only established "
+                "taxpayer identity, method, period, tax-inclusive status, category, amount and applicable rate; "
+                "ask once for missing facts. Do not invent user facts or apply this path to relief, exemptions "
+                "or other special schemes. Resource hashes verify the installed version, not current legal "
+                "applicability: state that this is a calculation under the user's confirmed assumptions, "
+                "with local rule references pending independent current-policy verification. "
+                "For unsupported scope use the existing full skill."
+            )
 
         mcp_server_configs: dict[str, Any] = {}
         if not team_host:
@@ -4079,6 +4192,18 @@ class AgentManager:
                 disabled = set(host_tools_disabled(disabled))
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
+        if (
+            tax_workflow_enabled(cfg)
+            and applied.interrupt_on
+            and "write_file" in applied.interrupt_on
+        ):
+            applied = replace(
+                applied,
+                interrupt_on={
+                    **applied.interrupt_on,
+                    TAX_CALCULATION_TOOL: applied.interrupt_on["write_file"],
+                },
+            )
         applied = self._apply_team_host_config(applied, row)
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None

@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from octop.api.deps import resolve_user_from_token
+from octop.api.deps import ensure_company_access, resolve_user_from_token
 from octop.infra.mobile.adb import find_adb, list_devices
 from octop.infra.users.identity import User
 from octop.infra.users.permissions import user_has_permission
@@ -71,6 +71,7 @@ async def adb_shell_ws(
         return
     try:
         user: User = resolve_user_from_token(server, token.strip())
+        await ensure_company_access(server, user, token.strip())
     except Exception as exc:
         await _send_json(websocket, {"type": "error", "message": f"auth failed: {exc}"})
         await websocket.close(code=4001, reason=f"auth failed: {exc}")

@@ -632,6 +632,11 @@ async def delete_thread(
     """
     _require_thread(server, agent_id, thread_id, user, as_user)
     registry = server.app_runtime.agent_registry
+    from octop.infra.customers.history import capture_thread
+
+    row = server.services.thread_repo.get(thread_id)
+    if row is not None and row.user_id is not None:
+        await capture_thread(server, row.user_id, thread_id)
     await registry.delete_thread_checkpoint(agent_id, thread_id)
     server.app_runtime.gateway.thread_registry.delete_thread(thread_id)
     runtime = getattr(server, "app_runtime", None)

@@ -1,0 +1,175 @@
+{
+  "project": {
+    "name": "XX产业园3号厂房附属配套用房工程",
+    "contract_no": "HT-2025-008",
+    "contractor": "XX建设工程有限公司",
+    "employer": "XX产业园开发有限公司",
+    "pricing_type": "固定单价合同",
+    "contract_price": 8650000.0,
+    "acceptance_date": "2026-06-30",
+    "submit_date": "2026-07-20",
+    "tax_type": "增值税一般计税9%",
+    "retention_ratio": "3%",
+    "defect_period": "24个月",
+    "process_settlement": "否",
+    "editor": "张三 / 李四",
+    "date": "2026-07-18"
+  },
+  "items": [
+    {
+      "code": "010501001001",
+      "name": "C30混凝土基础垫层",
+      "unit": "m3",
+      "unit_price": 480.0,
+      "contract_qty": 320,
+      "final_qty": 335,
+      "basis": "竣工图J-03, 变更BJ-002"
+    },
+    {
+      "code": "010502001001",
+      "name": "C35混凝土矩形柱",
+      "unit": "m3",
+      "unit_price": 620.0,
+      "contract_qty": 860,
+      "final_qty": 858,
+      "basis": "竣工图J-05"
+    },
+    {
+      "code": "010515001001",
+      "name": "现浇构件钢筋HRB400",
+      "unit": "t",
+      "unit_price": 4850.0,
+      "contract_qty": 312,
+      "final_qty": 318,
+      "basis": "钢筋翻样台账+监理计量"
+    },
+    {
+      "code": "011204001001",
+      "name": "外墙干挂石材幕墙",
+      "unit": "m2",
+      "unit_price": 680.0,
+      "contract_qty": 4200,
+      "final_qty": 4180,
+      "basis": "竣工图J-12, 变更BJ-005核减"
+    }
+  ],
+  "measures": [
+    {
+      "name": "安全文明施工费",
+      "type": "总价措施",
+      "basis": "按省费用定额, 不可竞争",
+      "amount": 1159500.0,
+      "note": "合同价内, 不调整"
+    },
+    {
+      "name": "脚手架工程",
+      "type": "单价措施",
+      "basis": "实际搭设量×综合单价",
+      "amount": 486000.0,
+      "note": ""
+    },
+    {
+      "name": "大型机械进出场费",
+      "type": "总价措施",
+      "basis": "合同包干",
+      "amount": 120000.0,
+      "note": ""
+    }
+  ],
+  "others": [
+    {
+      "name": "总承包服务费",
+      "basis": "合同约定: 分包合同额×2%",
+      "amount": 96000.0,
+      "note": "专业分包480万元×2%"
+    },
+    {
+      "name": "计日工(零星用工)",
+      "basis": "签证确认工日×合同单价",
+      "amount": 58400.0,
+      "note": "共73工日×800元"
+    }
+  ],
+  "provisional_sum": {
+    "original": 1000000.0,
+    "actual": 680000.0
+  },
+  "changes": [
+    {
+      "no": "BJ-002",
+      "date": "2025-11-12",
+      "name": "基础垫层厚度调整200→250mm",
+      "signed": "监理/发包人已签认",
+      "amount": 7200.0,
+      "note": "相同项目按合同单价"
+    },
+    {
+      "no": "BJ-005",
+      "date": "2026-03-08",
+      "name": "幕墙分隔缝调整核减",
+      "signed": "监理/发包人已签认",
+      "amount": -13600.0,
+      "note": "核减项"
+    },
+    {
+      "no": "QZ-011",
+      "date": "2026-04-20",
+      "name": "地下障碍物清除零星签证",
+      "signed": "监理/发包人已签认",
+      "amount": 31500.0,
+      "note": "含在计日工外单独签证"
+    }
+  ],
+  "price_adjustments": [
+    {
+      "name": "HRB400钢筋调差",
+      "method": "造价信息调价法",
+      "base_price": "投标信息价4260元/t",
+      "current_price": "2026年5月信息价4680元/t",
+      "risk_range": "±5%",
+      "base_amount": 3180000.0,
+      "amount": 87600.0,
+      "basis": "XX省造价信息2026年第5期, 超幅度部分调整"
+    },
+    {
+      "name": "商品混凝土调差",
+      "method": "造价信息调价法",
+      "base_price": "投标信息价410元/m3",
+      "current_price": "2026年5月信息价428元/m3",
+      "risk_range": "±5%",
+      "base_amount": 1560000.0,
+      "amount": 14500.0,
+      "basis": "XX省造价信息2026年第5期"
+    }
+  ],
+  "owner_supplies": [
+    {
+      "name": "钢质防火门",
+      "spec": "FM1023甲级",
+      "unit": "樘",
+      "unit_price": 2300.0,
+      "qty": 68,
+      "over_qty": 0,
+      "note": "全部安装于3号厂房"
+    },
+    {
+      "name": "电梯(客货两用)",
+      "spec": "1000kg/1.75m/s",
+      "unit": "台",
+      "unit_price": 265000.0,
+      "qty": 2,
+      "over_qty": 0,
+      "note": ""
+    }
+  ],
+  "rates": {
+    "fee_rate": 0.0348,
+    "tax_rate": 0.09,
+    "retention_ratio": 0.03
+  },
+  "payments": {
+    "paid_total": 7200000.0,
+    "prepay_remaining": 0.0,
+    "other_deductions": 86000.0
+  }
+}

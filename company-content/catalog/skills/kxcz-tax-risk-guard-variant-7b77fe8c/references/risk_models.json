@@ -1,0 +1,1701 @@
+{
+  "version": "1.1.0",
+  "last_updated": "2026-04-25",
+  "description": "企业所得税汇算清缴风险模型知识库 - 覆盖全行业全地域全税种（新增增值税、发票、其他税费风险域）",
+  "risk_domains": [
+    {
+      "id": "RD001",
+      "name": "收入确认风险",
+      "weight": 0.9,
+      "category": "收入类",
+      "sub_risks": [
+        {
+          "id": "RD001-01",
+          "name": "视同销售未申报",
+          "risk_level": "high",
+          "description": "将自产/委托加工货物用于职工福利、广告、样品等视同销售行为未确认收入",
+          "policy_basis": [
+            "国税函[2008]828号《关于企业处置资产所得税处理问题的通知》",
+            "《企业所得税法》第二十五条",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "视同销售申报率",
+              "threshold": "< 100%",
+              "calculation": "视同销售申报收入 / 应视同销售总收入 × 100%"
+            },
+            {
+              "indicator": "存货减少与收入匹配度",
+              "threshold": "差异率 > 5%",
+              "calculation": "(存货减少金额 - 结转成本金额) / 存货减少金额 × 100%"
+            }
+          ],
+          "scan_logic": "比对存货变动表与收入申报表，识别存货减少但无对应收入确认的情形",
+          "applicable_industries": [
+            "制造业",
+            "食品加工",
+            "医药制造"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD001-01-RESP"
+        },
+        {
+          "id": "RD001-02",
+          "name": "跨期收入确认不及时",
+          "risk_level": "high",
+          "description": "提前或延后确认收入，调节利润实现时间",
+          "policy_basis": [
+            "《企业所得税法实施条例》第九条",
+            "国税函[2010]79号《关于贯彻落实企业所得税法若干税收问题的通知》",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "收入确认时点合规性",
+              "threshold": "偏差天数 > 30天",
+              "calculation": "实际确认收入日期 - 按权责发生制应确认日期"
+            },
+            {
+              "indicator": "年末收入占比异常",
+              "threshold": "12月收入占比 > 30%或< 5%",
+              "calculation": "12月确认收入 / 年度总收入 × 100%"
+            }
+          ],
+          "scan_logic": "分析月度收入分布，识别年末收入集中或年末收入骤降的异常模式",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD001-02-RESP"
+        },
+        {
+          "id": "RD001-03",
+          "name": "价外费用未并入收入",
+          "risk_level": "medium",
+          "description": "收取的违约金、滞纳金、手续费等价外费用未计入应税收入",
+          "policy_basis": [
+            "《企业所得税法》第六条",
+            "《企业所得税法实施条例》第十二条",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "营业外收入占比",
+              "threshold": "营业外收入 < 0.1%且营收 > 1000万",
+              "calculation": "营业外收入 / 营业总收入 × 100%"
+            }
+          ],
+          "scan_logic": "检查营业外收入合理性，对比同行业水平",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD001-03-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD002",
+      "name": "税前扣除风险",
+      "weight": 0.9,
+      "category": "扣除类",
+      "sub_risks": [
+        {
+          "id": "RD002-01",
+          "name": "业务招待费超标扣除",
+          "risk_level": "high",
+          "description": "业务招待费实际发生额超过税法规定限额部分未做纳税调增",
+          "policy_basis": [
+            "《企业所得税法实施条例》第四十三条",
+            "业务招待费扣除限额=实际发生额60%与当年销售(营业)收入5‰孰低",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "业务招待费占收入比",
+              "threshold": "> 5‰",
+              "calculation": "业务招待费实际发生额 / 当年销售(营业)收入 × 1000‰"
+            },
+            {
+              "indicator": "纳税调增完整性",
+              "threshold": "调增率 < 100%",
+              "calculation": "实际调增金额 / 应调增金额 × 100%"
+            }
+          ],
+          "scan_logic": "计算业务招待费双限额，比对实际扣除额与法定限额",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD002-01-RESP"
+        },
+        {
+          "id": "RD002-02",
+          "name": "职工福利费超标扣除",
+          "risk_level": "high",
+          "description": "职工福利费实际发生额超过工资薪金总额14%部分未做纳税调增",
+          "policy_basis": [
+            "《企业所得税法实施条例》第四十条",
+            "国税函[2009]3号《关于企业工资薪金及职工福利费扣除问题的通知》",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "职工福利费占比",
+              "threshold": "> 14%",
+              "calculation": "职工福利费实际发生额 / 工资薪金总额 × 100%"
+            }
+          ],
+          "scan_logic": "比对职工福利费实际列支与工资薪金14%限额",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD002-02-RESP"
+        },
+        {
+          "id": "RD002-03",
+          "name": "广告费和业务宣传费超标",
+          "risk_level": "medium",
+          "description": "广告费和业务宣传费超过当年销售(营业)收入15%(特殊行业30%)部分未调增",
+          "policy_basis": [
+            "《企业所得税法实施条例》第四十四条",
+            "财税[2017]41号/财税[2020]43号",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "广告宣传费占比",
+              "threshold": "> 15%(一般) / > 30%(特殊)",
+              "calculation": "广告宣传费 / 当年销售(营业)收入 × 100%"
+            }
+          ],
+          "scan_logic": "按行业分类计算广告宣传费限额，比对实际列支",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD002-03-RESP"
+        },
+        {
+          "id": "RD002-04",
+          "name": "不得扣除项目未调增",
+          "risk_level": "high",
+          "description": "向投资者支付的股息红利、企业所得税税款、税收滞纳金、罚金罚款等不得扣除项目未做纳税调增",
+          "policy_basis": [
+            "《企业所得税法》第十条",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "营业外支出异常",
+              "threshold": "营业外支出中罚款/滞纳金/赞助支出 > 0且未调增",
+              "calculation": "检查营业外支出明细中是否有不得扣除项目"
+            }
+          ],
+          "scan_logic": "逐项检查营业外支出明细，识别不得扣除项目是否已调增",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD002-04-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD003",
+      "name": "研发费用加计扣除风险",
+      "weight": 0.85,
+      "category": "优惠类",
+      "sub_risks": [
+        {
+          "id": "RD003-01",
+          "name": "研发费用归集不合规",
+          "risk_level": "high",
+          "description": "将非研发活动费用归入研发费用，或研发费用辅助账设置不规范",
+          "policy_basis": [
+            "财税[2015]119号《关于完善研究开发费用税前加计扣除政策的通知》",
+            "国家税务总局公告2017年第40号",
+            "财税[2023]7号（研发费用加计扣除比例提高至100%）",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "研发费用占营收比",
+              "threshold": "与同行业均值偏差 > 50%",
+              "calculation": "研发费用总额 / 营业收入 × 100%"
+            },
+            {
+              "indicator": "研发人员占比异常",
+              "threshold": "研发人员占比 > 50%或与行业差异大",
+              "calculation": "研发人员数 / 总人数 × 100%"
+            },
+            {
+              "indicator": "研发辅助账完整性",
+              "threshold": "缺失必要字段或归集口径不一致",
+              "calculation": "定性检查"
+            }
+          ],
+          "scan_logic": "比对研发费用率与行业水平，检查辅助账设置规范性和备查资料完整性",
+          "applicable_industries": [
+            "制造业",
+            "信息技术",
+            "医药",
+            "科学研究"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD003-01-RESP"
+        },
+        {
+          "id": "RD003-02",
+          "name": "加计扣除备查资料缺失",
+          "risk_level": "medium",
+          "description": "未按规定留存研发项目计划书、费用分配说明等备查资料",
+          "policy_basis": [
+            "国家税务总局公告2018年第23号《关于研发费用税前加计扣除归集范围有关问题的公告》",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "备查资料完备度",
+              "threshold": "关键资料缺失 > 0项",
+              "calculation": "定性检查7类必备资料"
+            }
+          ],
+          "scan_logic": "检查7类必备备查资料是否齐全",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD003-02-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD004",
+      "name": "高新技术企业优惠风险",
+      "weight": 0.85,
+      "category": "优惠类",
+      "sub_risks": [
+        {
+          "id": "RD004-01",
+          "name": "高企资质维护不达标",
+          "risk_level": "high",
+          "description": "高企有效期内研发费用占比、高新技术产品收入占比等指标不持续达标",
+          "policy_basis": [
+            "国科发火[2016]32号《高新技术企业认定管理办法》",
+            "国科发火[2016]195号《高新技术企业认定管理工作指引》",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "高新技术产品收入占比",
+              "threshold": "< 60%",
+              "calculation": "高新技术产品(服务)收入 / 同期总收入 × 100%"
+            },
+            {
+              "indicator": "研发费用占比",
+              "threshold": "根据营收规模：< 3%/4%/5%",
+              "calculation": "研发费用总额 / 同期销售收入总额 × 100%"
+            },
+            {
+              "indicator": "科技人员占比",
+              "threshold": "< 10%",
+              "calculation": "科技人员数 / 企业当年职工总数 × 100%"
+            }
+          ],
+          "scan_logic": "检查三大核心指标是否持续达标，重点关注年度间的波动",
+          "applicable_industries": [
+            "高新技术行业"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD004-01-RESP"
+        },
+        {
+          "id": "RD004-02",
+          "name": "高企优惠叠加违规",
+          "risk_level": "medium",
+          "description": "高企优惠与定期减免税优惠叠加享受不符合规定",
+          "policy_basis": [
+            "财税[2009]69号《关于执行企业所得税优惠政策若干问题的通知》",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "优惠叠加合规性",
+              "threshold": "存在违规叠加情形",
+              "calculation": "定性检查"
+            }
+          ],
+          "scan_logic": "检查企业享受的各类税收优惠是否存在违规叠加",
+          "applicable_industries": [
+            "高新技术行业"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD004-02-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD005",
+      "name": "资产税务处理风险",
+      "weight": 0.8,
+      "category": "资产类",
+      "sub_risks": [
+        {
+          "id": "RD005-01",
+          "name": "固定资产折旧差异未调增",
+          "risk_level": "medium",
+          "description": "会计折旧与税法折旧存在差异但未在汇算时做纳税调整",
+          "policy_basis": [
+            "《企业所得税法》第十一条",
+            "国家税务总局公告2014年第29号",
+            "财税[2014]75号/财税[2018]54号（加速折旧政策）",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "折旧纳税调整完整性",
+              "threshold": "存在税会差异但调增金额=0",
+              "calculation": "会计折旧额 - 税法允许折旧额"
+            }
+          ],
+          "scan_logic": "比对会计折旧政策与税法折旧年限/方法，计算差异",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD005-01-RESP"
+        },
+        {
+          "id": "RD005-02",
+          "name": "资产减值准备纳税调整不完整",
+          "risk_level": "medium",
+          "description": "计提的坏账准备、存货跌价准备等减值准备未做纳税调增",
+          "policy_basis": [
+            "《企业所得税法》第十条第(七)项",
+            "国家税务总局公告2011年第25号",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "减值准备纳税调整率",
+              "threshold": "< 100%",
+              "calculation": "实际调增金额 / 应调增金额 × 100%"
+            }
+          ],
+          "scan_logic": "检查各类减值准备计提额与纳税调增额的匹配性",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD005-02-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD006",
+      "name": "关联交易风险",
+      "weight": 0.8,
+      "category": "关联类",
+      "sub_risks": [
+        {
+          "id": "RD006-01",
+          "name": "转让定价不公允",
+          "risk_level": "high",
+          "description": "与关联方之间的交易定价不符合独立交易原则，转移利润",
+          "policy_basis": [
+            "《企业所得税法》第四十一条",
+            "国家税务总局公告2017年第6号《特别纳税调查调整及相互协商程序管理办法》",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "关联交易利润率",
+              "threshold": "显著低于独立交易利润率",
+              "calculation": "关联交易毛利率/净利率 vs 行业均值"
+            },
+            {
+              "indicator": "关联采购占比",
+              "threshold": "> 50%且利润率低于同行",
+              "calculation": "关联方采购额 / 采购总额 × 100%"
+            }
+          ],
+          "scan_logic": "比对关联交易与非关联交易利润率，检查转让定价合理性",
+          "applicable_industries": [
+            "制造业",
+            "信息技术",
+            "跨国经营"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD006-01-RESP"
+        },
+        {
+          "id": "RD006-02",
+          "name": "资本弱化超标",
+          "risk_level": "medium",
+          "description": "关联方债资比超过标准(金融企业5:1/其他企业2:1)部分的利息支出未调增",
+          "policy_basis": [
+            "《企业所得税法》第四十六条",
+            "财税[2008]121号",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "关联债资比",
+              "threshold": "> 2:1(非金融) / > 5:1(金融)",
+              "calculation": "关联方债权性投资 / 权益性投资"
+            }
+          ],
+          "scan_logic": "计算关联方债资比，比对法定标准",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人"
+          ],
+          "response_strategy": "RD006-02-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD007",
+      "name": "税收优惠风险",
+      "weight": 0.75,
+      "category": "优惠类",
+      "sub_risks": [
+        {
+          "id": "RD007-01",
+          "name": "小型微利企业条件判断错误",
+          "risk_level": "high",
+          "description": "不符合小型微利企业条件但享受了优惠税率，或条件临界点计算错误",
+          "policy_basis": [
+            "《企业所得税法》第二十八条",
+            "财税[2023]6号（小微企业所得税优惠政策延续）",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "应纳税所得额临界",
+              "threshold": "在300万附近波动",
+              "calculation": "年度应纳税所得额检查"
+            },
+            {
+              "indicator": "从业人数和资产总额",
+              "threshold": "超过300人/5000万",
+              "calculation": "季度平均值计算"
+            }
+          ],
+          "scan_logic": "检查三条件（应纳税所得额/从业人数/资产总额）是否同时满足",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD007-01-RESP"
+        },
+        {
+          "id": "RD007-02",
+          "name": "优惠备案资料不完整",
+          "risk_level": "medium",
+          "description": "享受税收优惠但未按规定留存备查资料或备案",
+          "policy_basis": [
+            "国家税务总局公告2018年第23号",
+            "《税收优惠管理办法》",
+            "财税[2025]12号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "备查资料完备度",
+              "threshold": "关键资料缺失",
+              "calculation": "定性检查"
+            }
+          ],
+          "scan_logic": "逐项检查各类优惠对应的备查资料清单",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD007-02-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD008",
+      "name": "弥补亏损风险",
+      "weight": 0.7,
+      "category": "亏损类",
+      "sub_risks": [
+        {
+          "id": "RD008-01",
+          "name": "亏损弥补期限超限",
+          "risk_level": "medium",
+          "description": "超过5年(高新技术/科技型中小企业10年)弥补期限仍弥补亏损",
+          "policy_basis": [
+            "《企业所得税法》第十八条",
+            "财税[2018]76号（高新技术/科技型中小企业延长至10年）",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "弥补年限合规性",
+              "threshold": "超过法定弥补年限",
+              "calculation": "当前年度 - 亏损年度"
+            }
+          ],
+          "scan_logic": "检查弥补亏损对应年度是否超过法定年限",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD008-01-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD009",
+      "name": "申报表勾稽风险",
+      "weight": 0.7,
+      "category": "申报类",
+      "sub_risks": [
+        {
+          "id": "RD009-01",
+          "name": "表间逻辑不一致",
+          "risk_level": "medium",
+          "description": "主表与附表、附表之间数据勾稽关系异常",
+          "policy_basis": [
+            "国家税务总局关于企业所得税年度纳税申报表的公告"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "主附表一致性",
+              "threshold": "差异金额 > 0",
+              "calculation": "主表金额 - 对应附表汇总金额"
+            },
+            {
+              "indicator": "关键行次逻辑校验",
+              "threshold": "不符合勾稽公式",
+              "calculation": "按申报表填报说明的逻辑关系校验"
+            }
+          ],
+          "scan_logic": "按申报表勾稽关系逐项校验主表与附表数据",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD009-01-RESP"
+        },
+        {
+          "id": "RD009-02",
+          "name": "数据同比波动异常",
+          "risk_level": "medium",
+          "description": "关键指标同比波动超过合理范围",
+          "policy_basis": [
+            "金税四期大数据风控模型",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "收入同比变动率",
+              "threshold": "变动 > 30%且无合理解释",
+              "calculation": "(本年收入 - 上年收入) / 上年收入 × 100%"
+            },
+            {
+              "indicator": "利润率同比变动",
+              "threshold": "变动 > 5个百分点",
+              "calculation": "本年利润率 - 上年利润率"
+            },
+            {
+              "indicator": "税负率偏离行业均值",
+              "threshold": "偏离 > 1个标准差",
+              "calculation": "企业实际税负率 - 行业平均税负率"
+            }
+          ],
+          "scan_logic": "计算关键指标同比变动，比对行业均值",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD009-02-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD010",
+      "name": "预缴与汇算差异风险",
+      "weight": 0.65,
+      "category": "预缴类",
+      "sub_risks": [
+        {
+          "id": "RD010-01",
+          "name": "预缴率异常偏低",
+          "risk_level": "medium",
+          "description": "季度预缴税额占年度应纳税额比例异常偏低",
+          "policy_basis": [
+            "《企业所得税法》第五十四条",
+            "国税函[2009]34号",
+            "财税[2025]12号",
+            "国家税务总局公告2025年第8号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "预缴比例",
+              "threshold": "< 70%",
+              "calculation": "全年预缴税额 / 年度应纳税额 × 100%"
+            },
+            {
+              "indicator": "汇算补税金额占比",
+              "threshold": "> 30%",
+              "calculation": "汇算补税额 / 年度应纳税额 × 100%"
+            }
+          ],
+          "scan_logic": "计算预缴比例和汇算补税比例，识别异常偏低预缴",
+          "applicable_industries": [
+            "all"
+          ],
+          "applicable_taxpayer_types": [
+            "一般纳税人",
+            "小规模纳税人"
+          ],
+          "response_strategy": "RD010-01-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD011",
+      "name": "增值税风险",
+      "weight": 0.85,
+      "category": "流转税类",
+      "sub_risks": [
+        {
+          "id": "RD011-01",
+          "name": "增值税税负率异常",
+          "risk_level": "high",
+          "description": "增值税税负率显著低于或高于行业平均水平，可能存在虚增进项或隐瞒收入",
+          "policy_basis": [
+            "《增值税暂行条例》",
+            "财税[2016]36号",
+            "金税四期风控指标"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "年度税负率偏离度",
+              "threshold": "偏离行业均值>30%",
+              "calculation": "(企业税负率-行业均值)/行业均值×100%"
+            },
+            {
+              "indicator": "季度税负率波动",
+              "threshold": "环比下降>20%",
+              "calculation": "(本季税负-上季税负)/上季税负×100%"
+            }
+          ],
+          "scan_logic": "计算各期税负率，与行业均值和历史数据对比",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人"],
+          "response_strategy": "RD011-01-RESP"
+        },
+        {
+          "id": "RD011-02",
+          "name": "农产品收购发票风险",
+          "risk_level": "medium",
+          "description": "农产品收购发票抵扣占比过高，可能存在虚构收购业务虚抵进项",
+          "policy_basis": [
+            "《增值税暂行条例》第八条",
+            "财税[2017]37号",
+            "农产品收购发票管理规定"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "农产品抵扣占比",
+              "threshold": ">50%",
+              "calculation": "农产品抵扣额/进项总额×100%"
+            }
+          ],
+          "scan_logic": "监控农产品抵扣占比，核查收购业务真实性",
+          "applicable_industries": ["制造业", "食品加工", "商贸"],
+          "applicable_taxpayer_types": ["一般纳税人"],
+          "response_strategy": "RD011-02-RESP"
+        },
+        {
+          "id": "RD011-03",
+          "name": "进项转出不合规",
+          "risk_level": "high",
+          "description": "用于免税项目、简易计税项目、集体福利的进项税额未按规定转出",
+          "policy_basis": [
+            "《增值税暂行条例》第十条",
+            "财税[2016]36号",
+            "进项转出相关规定"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "应转出未转出金额",
+              "threshold": ">0",
+              "calculation": "免税销售额/总收入×进项总额-实际转出"
+            }
+          ],
+          "scan_logic": "检查免税收入、简易计税收入对应的进项是否转出",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人"],
+          "response_strategy": "RD011-03-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD012",
+      "name": "发票管理风险",
+      "weight": 0.9,
+      "category": "发票类",
+      "sub_risks": [
+        {
+          "id": "RD012-01",
+          "name": "虚开发票风险",
+          "risk_level": "high",
+          "description": "进销项品名严重不匹配、购销两头在外、资金回流等虚开特征",
+          "policy_basis": [
+            "《发票管理办法》",
+            "《刑法》第二百零五条",
+            "金税四期发票监控"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "进销品名匹配度",
+              "threshold": "<50%",
+              "calculation": "匹配的品名数量/总品名数量×100%"
+            },
+            {
+              "indicator": "购销两头在外",
+              "threshold": "跨省采购>50%且跨省销售>50%",
+              "calculation": "省外采购占比和省外销售占比"
+            }
+          ],
+          "scan_logic": "分析进销项品名匹配度、地域分布、资金流向",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人", "小规模纳税人"],
+          "response_strategy": "RD012-01-RESP"
+        },
+        {
+          "id": "RD012-02",
+          "name": "红冲作废发票异常",
+          "risk_level": "medium",
+          "description": "红字发票、作废发票占比异常，可能存在违规开票行为",
+          "policy_basis": [
+            "《发票管理办法实施细则》",
+            "红字发票开具规定"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "红字发票占比",
+              "threshold": ">10%",
+              "calculation": "红字发票金额/销项总额×100%"
+            },
+            {
+              "indicator": "作废发票占比",
+              "threshold": ">5%",
+              "calculation": "作废发票金额/销项总额×100%"
+            }
+          ],
+          "scan_logic": "统计红冲、作废发票占比，分析开票行为合理性",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人", "小规模纳税人"],
+          "response_strategy": "RD012-02-RESP"
+        },
+        {
+          "id": "RD012-03",
+          "name": "失控发票风险",
+          "risk_level": "high",
+          "description": "取得走逃失联企业开具的失控发票，需进项转出并补税",
+          "policy_basis": [
+            "《国家税务总局关于失控增值税专用发票处理的批复》",
+            "国税函[2008]607号"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "失控发票占比",
+              "threshold": ">5%",
+              "calculation": "失控发票金额/进项总额×100%"
+            }
+          ],
+          "scan_logic": "定期比对税务系统失控发票名单",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人"],
+          "response_strategy": "RD012-03-RESP"
+        }
+      ]
+    },
+    {
+      "id": "RD013",
+      "name": "其他税费风险",
+      "weight": 0.6,
+      "category": "其他税费类",
+      "sub_risks": [
+        {
+          "id": "RD013-01",
+          "name": "印花税漏缴",
+          "risk_level": "medium",
+          "description": "印花税计算税率低于法定税率，可能存在漏缴",
+          "policy_basis": [
+            "《印花税法》",
+            "印花税税目税率表"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "印花税推算税率",
+              "threshold": "<0.03%",
+              "calculation": "实缴印花税/(销售收入+采购金额)×100%"
+            }
+          ],
+          "scan_logic": "根据购销金额倒算印花税税率",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人", "小规模纳税人"],
+          "response_strategy": "RD013-01-RESP"
+        },
+        {
+          "id": "RD013-02",
+          "name": "城建税及附加漏缴",
+          "risk_level": "medium",
+          "description": "城建税、教育费附加计算税率低于法定标准",
+          "policy_basis": [
+            "《城市维护建设税法》",
+            "《征收教育费附加的暂行规定》"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "城建税计算税率",
+              "threshold": "<7%(市区)/<5%(县镇)/<1%(其他)",
+              "calculation": "城建税/增值税应纳税额×100%"
+            }
+          ],
+          "scan_logic": "倒算城建税和附加税费税率",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人", "小规模纳税人"],
+          "response_strategy": "RD013-02-RESP"
+        },
+        {
+          "id": "RD013-03",
+          "name": "房产税土地使用税漏缴",
+          "risk_level": "medium",
+          "description": "有房产或土地但未缴纳相应税款",
+          "policy_basis": [
+            "《房产税暂行条例》",
+            "《城镇土地使用税暂行条例》"
+          ],
+          "risk_indicators": [
+            {
+              "indicator": "房产原值与房产税匹配",
+              "threshold": "房产原值>0且房产税=0",
+              "calculation": "定性判断"
+            }
+          ],
+          "scan_logic": "比对资产账面与纳税申报",
+          "applicable_industries": ["all"],
+          "applicable_taxpayer_types": ["一般纳税人", "小规模纳税人"],
+          "response_strategy": "RD013-03-RESP"
+        }
+      ]
+    }
+  ],
+  "industry_risk_profiles": {
+    "制造业": {
+      "key_risks": [
+        "RD001-01",
+        "RD003-01",
+        "RD005-01",
+        "RD006-01"
+      ],
+      "special_attention": "存货管理、成本结转、研发费用加计扣除是稽查重点",
+      "typical_tax_burden": "1.5%-3.0%"
+    },
+    "信息技术": {
+      "key_risks": [
+        "RD003-01",
+        "RD004-01",
+        "RD006-01",
+        "RD009-02"
+      ],
+      "special_attention": "高企资质维护、研发费用归集、关联交易定价是重点",
+      "typical_tax_burden": "1.0%-2.5%"
+    },
+    "房地产": {
+      "key_risks": [
+        "RD001-02",
+        "RD002-01",
+        "RD005-01",
+        "RD010-01"
+      ],
+      "special_attention": "收入确认时点、成本分摊、预计负债纳税调整",
+      "typical_tax_burden": "3.0%-5.0%"
+    },
+    "建筑安装": {
+      "key_risks": [
+        "RD001-02",
+        "RD002-01",
+        "RD005-01"
+      ],
+      "special_attention": "跨区域经营、完工进度确认、劳务成本合规",
+      "typical_tax_burden": "1.0%-2.0%"
+    },
+    "批发零售": {
+      "key_risks": [
+        "RD001-01",
+        "RD002-01",
+        "RD009-02"
+      ],
+      "special_attention": "视同销售、促销费用处理、库存管理",
+      "typical_tax_burden": "1.0%-2.0%"
+    },
+    "金融保险": {
+      "key_risks": [
+        "RD006-02",
+        "RD007-02",
+        "RD009-02"
+      ],
+      "special_attention": "准备金调整、关联交易、优惠政策适用",
+      "typical_tax_burden": "5.0%-8.0%"
+    },
+    "医药医疗": {
+      "key_risks": [
+        "RD002-01",
+        "RD003-01",
+        "RD004-01"
+      ],
+      "special_attention": "学术推广费/会议费真实性、研发费用归集、高企资质",
+      "typical_tax_burden": "2.0%-4.0%"
+    }
+  },
+  "region_risk_profiles": {
+    "北京": {
+      "focus_areas": [
+        "高企优惠",
+        "研发加计",
+        "转让定价"
+      ],
+      "inspection_intensity": "high",
+      "notes": "总部经济集中，关联交易和优惠政策是稽查重点"
+    },
+    "上海": {
+      "focus_areas": [
+        "外资企业",
+        "转让定价",
+        "税收协定"
+      ],
+      "inspection_intensity": "high",
+      "notes": "外资企业多，跨境交易和转让定价监管严格"
+    },
+    "广东": {
+      "focus_areas": [
+        "出口退税",
+        "高企优惠",
+        "跨境交易"
+      ],
+      "inspection_intensity": "high",
+      "notes": "外贸大省，出口和跨境业务是关注重点"
+    },
+    "江苏": {
+      "focus_areas": [
+        "制造业成本",
+        "研发费用",
+        "高企优惠"
+      ],
+      "inspection_intensity": "high",
+      "notes": "制造业大省，成本核算和研发优惠是重点"
+    },
+    "浙江": {
+      "focus_areas": [
+        "小微企业优惠",
+        "电商业务",
+        "跨境交易"
+      ],
+      "inspection_intensity": "medium",
+      "notes": "民营经济活跃，小微优惠和电商税收是关注点"
+    },
+    "四川": {
+      "focus_areas": [
+        "西部大开发优惠",
+        "基建行业",
+        "关联交易"
+      ],
+      "inspection_intensity": "medium",
+      "notes": "西部优惠政策和基建项目是重点"
+    }
+  },
+  "golden_tax_iv_indicators": [
+    {
+      "id": "GT4-01",
+      "name": "税负率异常偏低",
+      "description": "企业实际税负率显著低于同行业平均水平",
+      "threshold": "低于行业均值1个标准差以上",
+      "risk_level": "high"
+    },
+    {
+      "id": "GT4-02",
+      "name": "发票数据异常",
+      "description": "进销项发票品名不匹配、存在大量红字发票",
+      "threshold": "红字发票占比>10%或品名不匹配率>5%",
+      "risk_level": "high"
+    },
+    {
+      "id": "GT4-03",
+      "name": "资金流异常",
+      "description": "资金往来与企业经营规模不匹配，存在大量个人账户交易",
+      "threshold": "个人账户交易占比>20%",
+      "risk_level": "high"
+    },
+    {
+      "id": "GT4-04",
+      "name": "成本费用率异常",
+      "description": "成本费用率显著高于同行业",
+      "threshold": "超过行业均值20%以上",
+      "risk_level": "medium"
+    },
+    {
+      "id": "GT4-05",
+      "name": "存货周转异常",
+      "description": "存货周转率显著低于同行业，可能存在虚增成本",
+      "threshold": "低于行业均值50%以上",
+      "risk_level": "medium"
+    }
+  ],
+  "response_strategies": {
+    "RD001-01-RESP": {
+      "immediate": [
+        "排查视同销售事项清单",
+        "计算应补缴税额"
+      ],
+      "rectification": [
+        "建立视同销售台账",
+        "完善内部审批流程"
+      ],
+      "communication": [
+        "主动申报补缴",
+        "提供视同销售计算依据"
+      ],
+      "elimination": [
+        "补税完成确认",
+        "建立长效防控机制"
+      ]
+    },
+    "RD001-02-RESP": {
+      "immediate": [
+        "核实收入确认时点",
+        "梳理跨期收入清单"
+      ],
+      "rectification": [
+        "统一会计与税法收入确认时点",
+        "建立收入确认台账"
+      ],
+      "communication": [
+        "说明收入确认合理性",
+        "提供合同/交付凭证"
+      ],
+      "elimination": [
+        "调整完成确认",
+        "完善收入确认制度"
+      ]
+    },
+    "RD001-03-RESP": {
+      "immediate": [
+        "排查价外费用清单",
+        "确认未入账收入"
+      ],
+      "rectification": [
+        "完善价外费用管理制度",
+        "建立价外费用台账"
+      ],
+      "communication": [
+        "补充申报",
+        "提供价外费用计算依据"
+      ],
+      "elimination": [
+        "补缴完成",
+        "建立长效防控"
+      ]
+    },
+    "RD002-01-RESP": {
+      "immediate": [
+        "计算双限额",
+        "确认调增金额"
+      ],
+      "rectification": [
+        "建立招待费事前审批制度",
+        "完善费用台账"
+      ],
+      "communication": [
+        "主动调增补缴",
+        "提供计算过程"
+      ],
+      "elimination": [
+        "调增补缴完成",
+        "完善报销制度"
+      ]
+    },
+    "RD002-02-RESP": {
+      "immediate": [
+        "计算14%限额",
+        "确认超标金额"
+      ],
+      "rectification": [
+        "规范福利费列支范围",
+        "建立福利费预算制度"
+      ],
+      "communication": [
+        "主动调增",
+        "提供工资总额和福利费明细"
+      ],
+      "elimination": [
+        "调增完成",
+        "完善福利费管理制度"
+      ]
+    },
+    "RD002-03-RESP": {
+      "immediate": [
+        "确认行业扣除比例",
+        "计算超标金额"
+      ],
+      "rectification": [
+        "区分广告费和业务宣传费",
+        "建立费用分类台账"
+      ],
+      "communication": [
+        "主动调增",
+        "提供广告合同和发票"
+      ],
+      "elimination": [
+        "调增完成",
+        "完善费用分类管理"
+      ]
+    },
+    "RD002-04-RESP": {
+      "immediate": [
+        "逐项检查营业外支出",
+        "确认不得扣除项目"
+      ],
+      "rectification": [
+        "建立支出审批制度",
+        "加强支出分类管理"
+      ],
+      "communication": [
+        "逐项调增",
+        "提供支出明细和依据"
+      ],
+      "elimination": [
+        "调增完成",
+        "完善支出管理制度"
+      ]
+    },
+    "RD003-01-RESP": {
+      "immediate": [
+        "审查研发项目清单",
+        "核实费用归集范围"
+      ],
+      "rectification": [
+        "规范研发辅助账设置",
+        "建立研发人员工时记录"
+      ],
+      "communication": [
+        "提供研发项目资料",
+        "说明费用归集逻辑"
+      ],
+      "elimination": [
+        "调整归集范围",
+        "完善辅助账体系"
+      ]
+    },
+    "RD003-02-RESP": {
+      "immediate": [
+        "排查7类必备资料清单",
+        "补充缺失资料"
+      ],
+      "rectification": [
+        "建立备查资料管理制度",
+        "定期检查资料完整性"
+      ],
+      "communication": [
+        "提供备查资料",
+        "说明项目研发过程"
+      ],
+      "elimination": [
+        "资料补全",
+        "建立长效管理"
+      ]
+    },
+    "RD004-01-RESP": {
+      "immediate": [
+        "核查三大指标",
+        "计算不达标风险"
+      ],
+      "rectification": [
+        "调整业务结构维持指标",
+        "建立指标监测预警"
+      ],
+      "communication": [
+        "提供指标计算过程",
+        "说明波动原因"
+      ],
+      "elimination": [
+        "指标恢复达标",
+        "建立持续监测机制"
+      ]
+    },
+    "RD004-02-RESP": {
+      "immediate": [
+        "排查享受的各类优惠",
+        "确认叠加合规性"
+      ],
+      "rectification": [
+        "调整优惠享受策略",
+        "避免违规叠加"
+      ],
+      "communication": [
+        "说明优惠叠加逻辑",
+        "提供政策依据"
+      ],
+      "elimination": [
+        "调整完成",
+        "建立优惠管理台账"
+      ]
+    },
+    "RD005-01-RESP": {
+      "immediate": [
+        "计算税会差异",
+        "确认调增金额"
+      ],
+      "rectification": [
+        "统一折旧政策",
+        "建立税会差异台账"
+      ],
+      "communication": [
+        "提供折旧计算过程",
+        "说明差异原因"
+      ],
+      "elimination": [
+        "调增完成",
+        "建立差异管理机制"
+      ]
+    },
+    "RD005-02-RESP": {
+      "immediate": [
+        "核实减值准备计提",
+        "确认调增金额"
+      ],
+      "rectification": [
+        "完善减值准备计提制度",
+        "建立税会差异台账"
+      ],
+      "communication": [
+        "提供减值计算依据",
+        "说明调增逻辑"
+      ],
+      "elimination": [
+        "调增完成",
+        "建立长效管理"
+      ]
+    },
+    "RD006-01-RESP": {
+      "immediate": [
+        "准备转让定价文档",
+        "分析关联交易利润率"
+      ],
+      "rectification": [
+        "调整关联交易定价",
+        "完善转让定价文档"
+      ],
+      "communication": [
+        "提供同期资料",
+        "说明定价合理性"
+      ],
+      "elimination": [
+        "定价调整完成",
+        "建立转让定价管理机制"
+      ]
+    },
+    "RD006-02-RESP": {
+      "immediate": [
+        "计算关联债资比",
+        "确认超标利息"
+      ],
+      "rectification": [
+        "调整融资结构",
+        "降低关联债务比例"
+      ],
+      "communication": [
+        "提供债资比计算",
+        "说明利息分配逻辑"
+      ],
+      "elimination": [
+        "结构调整完成",
+        "建立债务管理机制"
+      ]
+    },
+    "RD007-01-RESP": {
+      "immediate": [
+        "核查三条件",
+        "确认是否符合小微标准"
+      ],
+      "rectification": [
+        "准确计算三条件指标",
+        "建立临界预警"
+      ],
+      "communication": [
+        "提供指标计算过程",
+        "说明条件判断依据"
+      ],
+      "elimination": [
+        "条件核查完成",
+        "建立持续监测"
+      ]
+    },
+    "RD007-02-RESP": {
+      "immediate": [
+        "排查备查资料清单",
+        "补充缺失资料"
+      ],
+      "rectification": [
+        "建立优惠备查管理制度",
+        "定期更新资料"
+      ],
+      "communication": [
+        "提供备查资料",
+        "说明优惠享受依据"
+      ],
+      "elimination": [
+        "资料补全",
+        "建立长效管理"
+      ]
+    },
+    "RD008-01-RESP": {
+      "immediate": [
+        "核对亏损年度",
+        "计算弥补年限"
+      ],
+      "rectification": [
+        "建立亏损弥补台账",
+        "设置年限到期提醒"
+      ],
+      "communication": [
+        "提供亏损弥补明细",
+        "说明年限计算依据"
+      ],
+      "elimination": [
+        "调整完成",
+        "建立弥补管理机制"
+      ]
+    },
+    "RD009-01-RESP": {
+      "immediate": [
+        "逐项校验勾稽关系",
+        "修正错误数据"
+      ],
+      "rectification": [
+        "建立申报前勾稽校验流程",
+        "使用校验工具"
+      ],
+      "communication": [
+        "说明修正原因",
+        "提供正确数据"
+      ],
+      "elimination": [
+        "修正完成",
+        "建立校验机制"
+      ]
+    },
+    "RD009-02-RESP": {
+      "immediate": [
+        "分析波动原因",
+        "准备说明材料"
+      ],
+      "rectification": [
+        "建立指标波动预警",
+        "定期分析趋势"
+      ],
+      "communication": [
+        "提供波动原因说明",
+        "附佐证材料"
+      ],
+      "elimination": [
+        "解释充分",
+        "建立监测机制"
+      ]
+    },
+    "RD010-01-RESP": {
+      "immediate": [
+        "计算预缴比例",
+        "评估补税金额"
+      ],
+      "rectification": [
+        "调整预缴策略",
+        "合理规划季度预缴"
+      ],
+      "communication": [
+        "说明预缴偏低原因",
+        "提供利润预测依据"
+      ],
+      "elimination": [
+        "调整预缴比例",
+        "建立预缴管理机制"
+      ]
+    },
+    "RD011-01-RESP": {
+      "immediate": [
+        "计算实际税负率",
+        "与行业均值对比分析"
+      ],
+      "rectification": [
+        "核查进项发票来源和真实性",
+        "核实收入完整性",
+        "调整定价策略"
+      ],
+      "communication": [
+        "向税务机关说明税负异常原因",
+        "提供进销项明细和业务说明"
+      ],
+      "elimination": [
+        "税负率恢复至行业合理区间",
+        "建立税负监控机制"
+      ]
+    },
+    "RD011-02-RESP": {
+      "immediate": [
+        "统计农产品抵扣占比",
+        "核查收购业务真实性"
+      ],
+      "rectification": [
+        "建立农产品收购台账",
+        "保留完整收购凭证和农户信息",
+        "规范收购发票开具流程"
+      ],
+      "communication": [
+        "向税务机关说明农产品收购业务",
+        "提供收购合同和付款凭证"
+      ],
+      "elimination": [
+        "收购业务合规化",
+        "建立农产品收购管理制度"
+      ]
+    },
+    "RD011-03-RESP": {
+      "immediate": [
+        "识别免税和简易计税收入",
+        "计算应转出进项税额"
+      ],
+      "rectification": [
+        "建立进项转出计算机制",
+        "完善会计核算流程",
+        "调整申报表"
+      ],
+      "communication": [
+        "主动申报进项转出",
+        "提供计算依据和政策说明"
+      ],
+      "elimination": [
+        "完成进项转出申报",
+        "建立进项转出审核机制"
+      ]
+    },
+    "RD012-01-RESP": {
+      "immediate": [
+        "停止相关发票的抵扣和使用",
+        "梳理进销项品名差异"
+      ],
+      "rectification": [
+        "联系开票方核实业务真实性",
+        "准备业务真实性证明材料",
+        "完善供应商和客户审核制度"
+      ],
+      "communication": [
+        "主动向税务机关说明情况",
+        "提供合同、物流、资金流证明"
+      ],
+      "elimination": [
+        "业务真实性得到认可",
+        "建立发票合规审核机制"
+      ]
+    },
+    "RD012-02-RESP": {
+      "immediate": [
+        "统计红冲作废发票明细",
+        "分析异常原因"
+      ],
+      "rectification": [
+        "规范发票开具流程",
+        "建立发票审核制度",
+        "加强开票人员培训"
+      ],
+      "communication": [
+        "向税务机关说明红冲作废原因",
+        "提供相关业务凭证"
+      ],
+      "elimination": [
+        "红冲作废率降至正常水平",
+        "完善发票管理制度"
+      ]
+    },
+    "RD012-03-RESP": {
+      "immediate": [
+        "确认失控发票清单",
+        "停止抵扣失控发票进项"
+      ],
+      "rectification": [
+        "联系供应商核实情况",
+        "准备进项转出申报",
+        "更换合规供应商"
+      ],
+      "communication": [
+        "主动向税务机关报告",
+        "申请进项转出",
+        "说明非主观故意"
+      ],
+      "elimination": [
+        "完成进项转出",
+        "建立供应商信用评估机制"
+      ]
+    },
+    "RD013-01-RESP": {
+      "immediate": [
+        "计算应缴印花税金额",
+        "核实少缴税额"
+      ],
+      "rectification": [
+        "建立印花税计算台账",
+        "完善应税凭证管理",
+        "补提少缴印花税"
+      ],
+      "communication": [
+        "主动向税务机关申报补缴",
+        "提供计算明细和凭证"
+      ],
+      "elimination": [
+        "完成补缴和滞纳金",
+        "建立印花税申报机制"
+      ]
+    },
+    "RD013-02-RESP": {
+      "immediate": [
+        "倒算应缴城建税及附加",
+        "核实少缴税额"
+      ],
+      "rectification": [
+        "检查附加税费计算准确性",
+        "补提少缴税费"
+      ],
+      "communication": [
+        "主动向税务机关申报补缴",
+        "提供计算明细"
+      ],
+      "elimination": [
+        "完成补缴",
+        "完善附加税费计算流程"
+      ]
+    },
+    "RD013-03-RESP": {
+      "immediate": [
+        "核实房产土地资产",
+        "计算应缴税款"
+      ],
+      "rectification": [
+        "建立房产土地台账",
+        "完善资产与税务申报比对",
+        "补提少缴税款"
+      ],
+      "communication": [
+        "主动向税务机关申报",
+        "提供资产证明和计算依据"
+      ],
+      "elimination": [
+        "完成房产税土地使用税申报",
+        "建立定期申报机制"
+      ]
+    }
+  },
+  "update_history": [
+    {
+      "version": "1.0.1",
+      "timestamp": "2026-04-24 15:40:54",
+      "stats": {
+        "policies_added": 39,
+        "indicators_added": 0,
+        "thresholds_updated": 0,
+        "timestamp": "2026-04-24 15:40:54"
+      },
+      "source": "auto_web_search"
+    },
+    {
+      "version": "1.1.0",
+      "timestamp": "2026-04-25 02:05:00",
+      "stats": {
+        "risk_domains_added": 3,
+        "sub_risks_added": 9,
+        "response_strategies_added": 9,
+        "source": "PDF_report_learning"
+      },
+      "description": "基于《黟县杏枫商贸有限公司税务风险检测报告》学习，新增增值税风险域(RD011)、发票管理风险域(RD012)、其他税费风险域(RD013)，共9个子风险项及应对策略",
+      "source": "pdf_case_study"
+    }
+  ],
+  "_wm": "2858f43f9dafc1fd",
+  "_wm_ver": "0.0.0"
+}

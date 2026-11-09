@@ -12,7 +12,10 @@ interface UseChatSessionActionsParams {
   isMobile: boolean;
   setActiveAgent: (id: string) => void;
   setSidebarOpen: (open: boolean) => void;
-  setSelectedModel: (model: string | null) => void;
+  setSelectedModel: (
+    model: string | null,
+    options?: { persist?: boolean },
+  ) => void;
   setHasBrowserTool: (value: boolean) => void;
   deleteSession: (id: string, compact: boolean) => Promise<boolean>;
   clearMessages: () => void;
@@ -37,7 +40,7 @@ export function useChatSessionActions({
   const navigate = useNavigate();
 
   const handleNewChat = useCallback(() => {
-    setSelectedModel(null);
+    setSelectedModel(null, { persist: false });
     setHasBrowserTool(false);
     const agent = resolvedAgentId;
     if (!agent) return;
@@ -51,7 +54,7 @@ export function useChatSessionActions({
   const handleNewChatWithAgent = useCallback(
     (agentId: string) => {
       if (!agentId) return;
-      setSelectedModel(null);
+      setSelectedModel(null, { persist: false });
       setHasBrowserTool(false);
       if (agentId !== resolvedAgentId) {
         resetNavForAgentSwitch();
@@ -80,7 +83,7 @@ export function useChatSessionActions({
       const agent = resolvedAgentId;
       if (!agent) return;
       if (id === activeThreadId) return;
-      setSelectedModel(null);
+      setSelectedModel(null, { persist: false });
       void octopThreadsApi.rebind(agent, id).catch(() => {});
       navigate(`/chat/${agent}/${id}`);
       if (isMobile) setSidebarOpen(false);

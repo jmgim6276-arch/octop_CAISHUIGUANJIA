@@ -1,0 +1,8 @@
+{
+  "company_auth_mode": "client",
+  "company_auth_url": "https://csgj.uf-tree.com",
+  "bind_host": "127.0.0.1",
+  "port": 8088,
+  "default_timezone": "Asia/Shanghai",
+  "database": { "driver": "sqlite", "sqlite_path": "kxcz.db" }
+}

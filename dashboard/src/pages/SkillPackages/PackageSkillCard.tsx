@@ -62,9 +62,6 @@ export function PackageSkillCard({
           </div>
           <div className={skillStyles.cardMeta}>
             <div className={skillStyles.cardTitle}>{displayName}</div>
-            <div className={skillStyles.cardBadges}>
-              <span className={skillStyles.builtinBadge}>{skill.slug}</span>
-            </div>
           </div>
         </div>
 

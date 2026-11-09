@@ -15,11 +15,16 @@ function CopyCommand({ text }: { text: string }) {
 }
 
 interface Props {
+  companyAccount?: boolean;
   open: boolean;
   onClose: () => void;
 }
 
-export default function ForgotPasswordModal({ open, onClose }: Props) {
+export default function ForgotPasswordModal({
+  open,
+  onClose,
+  companyAccount = false,
+}: Props) {
   const { t } = useTranslation();
   const [platform, setPlatform] = useState<Platform>("linux");
 
@@ -38,36 +43,42 @@ export default function ForgotPasswordModal({ open, onClose }: Props) {
       destroyOnHidden
     >
       <div className={styles.body} data-testid="login-forgot-password">
-        <p className={styles.help}>
-          {t(
-            "login.forgotPasswordHelp",
-            "Ask an administrator to reset it under Users. If you manage this host, run the command below on the machine where Octop is installed, using the same OS account that runs the service.",
-          )}
-        </p>
-        <CopyCommand
-          text={t(
-            "login.forgotPasswordCommand",
-            "kxcz user passwd <username> --password <new-password>",
-          )}
-        />
-        <p className={styles.hint}>
-          {t(
-            "login.forgotPasswordHint",
-            "You can omit --password to enter it interactively. New password: at least 8 characters with letters and digits.",
-          )}
-        </p>
-        <Segmented<Platform>
-          block
-          value={platform}
-          onChange={setPlatform}
-          options={[
-            { label: "Linux", value: "linux" },
-            { label: "macOS", value: "mac" },
-            { label: "Windows", value: "windows" },
-            { label: "Docker", value: "docker" },
-          ]}
-        />
-        <PlatformHelp platform={platform} />
+        {companyAccount ? (
+          <p className={styles.help}>{t("companyAccounts.forgotHint")}</p>
+        ) : (
+          <>
+            <p className={styles.help}>
+              {t(
+                "login.forgotPasswordHelp",
+                "Ask an administrator to reset it under Users. If you manage this host, run the command below on the machine where Octop is installed, using the same OS account that runs the service.",
+              )}
+            </p>
+            <CopyCommand
+              text={t(
+                "login.forgotPasswordCommand",
+                "kxcz user passwd <username> --password <new-password>",
+              )}
+            />
+            <p className={styles.hint}>
+              {t(
+                "login.forgotPasswordHint",
+                "You can omit --password to enter it interactively. New password: at least 8 characters with letters and digits.",
+              )}
+            </p>
+            <Segmented<Platform>
+              block
+              value={platform}
+              onChange={setPlatform}
+              options={[
+                { label: "Linux", value: "linux" },
+                { label: "macOS", value: "mac" },
+                { label: "Windows", value: "windows" },
+                { label: "Docker", value: "docker" },
+              ]}
+            />
+            <PlatformHelp platform={platform} />
+          </>
+        )}
       </div>
     </Modal>
   );

@@ -28,6 +28,7 @@ ARTIFACT_TOOL_BASES = frozenset(
         "send_file_to_user",
         "desktop_screenshot",
         "mobile_screenshot",
+        "run_tax_calculation",
     }
 )
 
@@ -117,6 +118,18 @@ def extract_artifact_paths(
     if not is_artifact_tool_name(tool_name):
         return []
     ws = workspace_dir.expanduser() if workspace_dir is not None else None
+    if tool_name_base(tool_name or "").lower() == "run_tax_calculation":
+        raw_result = result
+        if isinstance(raw_result, str):
+            try:
+                raw_result = json.loads(raw_result)
+            except ValueError:
+                return []
+        if isinstance(raw_result, dict) and raw_result.get("status") == "completed":
+            paths = raw_result.get("artifacts")
+            if isinstance(paths, list):
+                return _dedupe_paths([p for p in paths if isinstance(p, str)], ws)
+        return []
     from_args = _dedupe_paths(_paths_from_args(args), ws)
     if from_args:
         return from_args

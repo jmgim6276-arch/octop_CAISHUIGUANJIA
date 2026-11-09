@@ -1,0 +1,29 @@
+{
+  "project": {
+    "name": "XX产业园2#厂房工程（示例）",
+    "date": "2026-07-05",
+    "editor": ""
+  },
+  "materials": [
+    {"name": "加气混凝土精确砌块", "spec": "A3.5 B06 600×200×200", "brand": "XX新型建材",
+     "location": "一层填充墙(变更QZ-2026-005)", "qty": "850m³",
+     "q1": 285, "q2": 296, "q3": 308, "info_price": 298, "declared": 335,
+     "final_price": 296.33, "basis": "信息价缺项, 取三家有效报价平均值",
+     "tax_rate": "13%", "valid_until": "2026-12-31", "ref_no": "QZ-2026-005", "note": ""},
+    {"name": "防水卷材", "spec": "SBS改性沥青 4mm厚 Ⅰ型", "brand": "XX防水科技",
+     "location": "地下室底板", "qty": "3200m²",
+     "q1": 38.5, "q2": 41.2, "q3": 39.8, "info_price": 40.5, "declared": 45,
+     "final_price": 40.5, "basis": "当期信息价有价, 按合同约定优先采用信息价",
+     "tax_rate": "13%", "valid_until": "2026-12-31", "ref_no": "", "note": ""},
+    {"name": "热轧带肋钢筋HRB400E", "spec": "Φ25 9m定尺", "brand": "XX钢铁",
+     "location": "主体结构", "qty": "120t",
+     "q1": 3780, "q2": 3820, "q3": 4620, "info_price": 3860, "declared": 3950,
+     "final_price": 3860, "basis": "信息价优先; 供应商3报价明显高于行情且无法说明, 剔除",
+     "tax_rate": "13%", "valid_until": "2026-09-30", "ref_no": "", "note": "供应商3为异常高价"},
+    {"name": "防火门", "spec": "钢质甲级 FM1023", "brand": "XX门业",
+     "location": "楼梯间及设备间", "qty": "45樘",
+     "q1": 1450, "q2": 1380, "q3": 1520, "info_price": "", "declared": 1750,
+     "final_price": 1450, "basis": "信息价缺项, 取次低价(最低价供应商经核验含运费且规格一致, 采用最低有效价)",
+     "tax_rate": "13%", "valid_until": "2026-12-31", "ref_no": "", "note": "申报价高于最高报价, 已核减"}
+  ]
+}

@@ -1,0 +1,212 @@
+{
+  "version": "1.0.0",
+  "description": "民间非营利组织审计风险识别数据 - 供生成脚本调用",
+  "risk_categories": {
+    "fraud_risks": {
+      "description": "舞弊特别风险",
+      "risks": [
+        {
+          "id": "FR-01",
+          "name": "资金挪用风险",
+          "description": "组织管理人员可能挪用捐赠资金或政府补助资金用于非指定用途",
+          "affected_accounts": ["ZA", "QA", "SD", "SA"],
+          "risk_indicators": ["大额现金收支频繁", "专户资金与自有资金混用", "限定性资金用于非限定用途", "缺乏有效的资金审批制度"],
+          "response_procedures": ["ZA-P05 大额收支检查", "ZA-P06 受托代理资金专户检查", "QA-P05 用途合规性检查", "SD-P03 专款专用检查"]
+        },
+        {
+          "id": "FR-02",
+          "name": "虚假捐赠风险",
+          "description": "组织可能虚构捐赠收入以粉饰财务报表，或关联方以不公允价格进行虚假捐赠",
+          "affected_accounts": ["SA", "ZC", "QA"],
+          "risk_indicators": ["捐赠收入异常增长", "捐赠方为关联方", "捐赠协议缺失或不完整", "捐赠票据与实际收款不一致"],
+          "response_procedures": ["SA-P02 捐赠协议审查", "SA-P05 捐赠承诺确认", "SA-P07 大额捐赠专项检查", "DC 关联方交易审查"]
+        },
+        {
+          "id": "FR-03",
+          "name": "费用虚列风险",
+          "description": "组织可能虚列业务活动成本或管理费用以减少净资产变动额，或违规分配盈余",
+          "affected_accounts": ["TA", "TB", "QB"],
+          "risk_indicators": ["费用增长与业务规模不匹配", "大额费用缺乏审批", "费用分类频繁调整", "管理费用占比异常"],
+          "response_procedures": ["TA-P04 大额支出检查", "TB-P04 薪酬合理性检查", "TB-P03 管理费用占比检查", "DH 非营利性合规审查"]
+        },
+        {
+          "id": "FR-04",
+          "name": "关联方舞弊风险",
+          "description": "理事、发起人或管理人员利用关联交易转移组织资产",
+          "affected_accounts": ["ZC", "ZD", "FC", "ZH"],
+          "risk_indicators": ["关联方应收/应付款项余额大", "关联交易定价不公允", "关联方投资缺乏决策文件", "关联捐赠金额异常"],
+          "response_procedures": ["ZC-P05 关联方应收检查", "ZD-P03 关联方检查", "FC-P03 关联方检查", "DC 关联方交易审查"]
+        }
+      ]
+    },
+    "regulatory_risks": {
+      "description": "违反法规特别风险",
+      "risks": [
+        {
+          "id": "RR-01",
+          "name": "非营利性限制违反风险",
+          "description": "组织可能存在向出资人分配盈余、从事营利性经营活动、注销时剩余财产未用于公益目的等违反非营利性限制的行为",
+          "affected_accounts": ["ALL"],
+          "risk_indicators": ["存在利润分配行为", "从事与登记宗旨无关的经营活动", "工资福利水平超出规定", "关联交易缺乏公允性"],
+          "response_procedures": ["DH 非营利性合规专项审查（核心程序）", "TB-P04 薪酬合理性检查", "SE-P04 非营利性限制检查", "SF-P04 投资合规性检查"]
+        },
+        {
+          "id": "RR-02",
+          "name": "免税资格条件违反风险",
+          "description": "组织可能不再符合免税资格条件，包括工作人员工资比例超标、从事应税收入超比例等",
+          "affected_accounts": ["FD", "TB", "SA"],
+          "risk_indicators": ["免税资格到期未续期", "工资福利支出占比超标", "应税收入占比超标", "未按规定进行纳税申报"],
+          "response_procedures": ["FD-P04 免税资格条件检查", "TB-P04 薪酬合理性检查", "FD-P03 企业所得税计算检查"]
+        },
+        {
+          "id": "RR-03",
+          "name": "民政登记违规风险",
+          "description": "组织可能存在登记事项变更未及时办理、年检不合格、超出章程范围活动等违规行为",
+          "affected_accounts": ["ALL"],
+          "risk_indicators": ["登记证过期", "法定代表人变更未登记", "业务范围超出章程", "年检未通过"],
+          "response_procedures": ["B-003 了解适用法规环境", "EF 管理层声明书审查"]
+        },
+        {
+          "id": "RR-04",
+          "name": "章程违规风险",
+          "description": "组织可能存在会费标准未经会员大会通过、换届不按章程执行等违反章程的行为",
+          "affected_accounts": ["SB", "QB"],
+          "risk_indicators": ["会费标准无审批文件", "换届未按期执行", "重大事项未经理事会决议"],
+          "response_procedures": ["SB-P02 会费标准合规性检查", "B-002 了解组织架构和治理结构"]
+        }
+      ]
+    },
+    "going_concern_risks": {
+      "description": "持续经营特别风险",
+      "risks": [
+        {
+          "id": "GC-01",
+          "name": "经费来源不稳定风险",
+          "description": "组织主要经费来源可能不稳定，导致无法持续运营",
+          "affected_accounts": ["ZA", "QB"],
+          "risk_indicators": ["捐赠收入大幅下降", "政府补助减少或取消", "会费收入减少", "现金不足维持6个月运营"],
+          "response_procedures": ["DF 持续经营评估", "SA 捐赠收入分析", "SD 政府补助分析", "SB 会费收入分析"]
+        },
+        {
+          "id": "GC-02",
+          "name": "资助可持续性风险",
+          "description": "组织的资助项目可能无法持续，影响组织运营能力",
+          "affected_accounts": ["SD", "TA"],
+          "risk_indicators": ["项目资助到期", "资助方表示不再续约", "项目成本持续超支"],
+          "response_procedures": ["DF 持续经营评估", "SD-P02 补助协议审查", "TA-P03 配比分析"]
+        }
+      ]
+    }
+  },
+  "risk_assessment_matrix": {
+    "high_risk_areas": [
+      {
+        "area": "捐赠收入",
+        "reason": "虚假捐赠、收入分类错误风险高",
+        "required_procedures": "SA全部程序+扩展检查",
+        "risk_level": "high"
+      },
+      {
+        "area": "净资产分类",
+        "reason": "限定/非限定分类错误，影响报表准确性",
+        "required_procedures": "QA/QB全部程序",
+        "risk_level": "high"
+      },
+      {
+        "area": "受托代理业务",
+        "reason": "与自有资金混同风险",
+        "required_procedures": "ZL/FG全部程序+专户检查",
+        "risk_level": "high"
+      },
+      {
+        "area": "工资福利",
+        "reason": "超规定比例影响免税资格",
+        "required_procedures": "TB-P04+合规性检查",
+        "risk_level": "high"
+      },
+      {
+        "area": "关联交易",
+        "reason": "非公允交易转移资产风险",
+        "required_procedures": "DC关联方交易全部程序",
+        "risk_level": "high"
+      },
+      {
+        "area": "政府补助",
+        "reason": "专款挪用风险",
+        "required_procedures": "SD全部程序+专款检查",
+        "risk_level": "high"
+      }
+    ],
+    "medium_risk_areas": [
+      {
+        "area": "会费收入",
+        "reason": "标准合规性风险",
+        "required_procedures": "SB核心程序",
+        "risk_level": "medium"
+      },
+      {
+        "area": "管理费用",
+        "reason": "占比合规性风险",
+        "required_procedures": "TB核心程序",
+        "risk_level": "medium"
+      },
+      {
+        "area": "采购付款",
+        "reason": "采购合规性风险",
+        "required_procedures": "C-007控制测试",
+        "risk_level": "medium"
+      }
+    ],
+    "low_risk_areas": [
+      {
+        "area": "短期投资",
+        "reason": "投资规模通常较小",
+        "required_procedures": "ZB基本程序+分析",
+        "risk_level": "low"
+      },
+      {
+        "area": "筹资费用",
+        "reason": "费用金额通常较小",
+        "required_procedures": "TC基本程序+分析",
+        "risk_level": "low"
+      }
+    ]
+  },
+  "organization_specific_risks": {
+    "foundation": {
+      "description": "基金会特有风险",
+      "risks": [
+        "工作人员工资福利支出超过当年总支出10%",
+        "公益支出未达到规定比例（公募70%/非公募8%）",
+        "行政办公支出超过当年总支出10%",
+        "信息公开不符合要求"
+      ]
+    },
+    "social_organization": {
+      "description": "社会团体特有风险",
+      "risks": [
+        "会费标准未经会员大会无记名投票通过",
+        "换届未按章程规定执行",
+        "以行政手段强制收取经营服务性收入",
+        "社会团体账户出借"
+      ]
+    },
+    "private_non_enterprise": {
+      "description": "民办非企业单位特有风险",
+      "risks": [
+        "从事营利性经营活动",
+        "举办者抽逃出资",
+        "合理回报不符合规定（如适用）",
+        "办学/医疗机构资质不符合要求"
+      ]
+    },
+    "religious_venue": {
+      "description": "宗教活动场所特有风险",
+      "risks": [
+        "宗教财产管理不规范",
+        "捐赠收入未按宗教事务条例管理",
+        "宗教活动收入与经营收入混同"
+      ]
+    }
+  }
+}

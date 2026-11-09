@@ -1,0 +1,146 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.search {
+  width: min(320px, 100%);
+}
+.tags {
+  min-width: 160px;
+  max-width: 100%;
+}
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.customerRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+.customerName {
+  font-size: 16px;
+  font-weight: 600;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+.customerMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--fn-text-secondary);
+}
+.muted {
+  color: var(--fn-text-secondary);
+  line-height: 1.6;
+}
+.sourceList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.source {
+  padding: 20px 0;
+  border-bottom: 1px solid var(--fn-border-secondary);
+  min-width: 0;
+}
+.sourceHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.sourceHeading strong {
+  max-width: 100%;
+}
+.excerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.8;
+  max-width: 75ch;
+  margin: 12px 0 16px;
+}
+.overview {
+  max-width: 75ch;
+  line-height: 1.8;
+}
+.section {
+  margin: 28px 0;
+}
+.section h3 {
+  margin-bottom: 12px;
+}
+.followup {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+.followupTitle {
+  display: block;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.customerSelector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+}
+.customerSelector :global(.ant-select) {
+  width: 220px;
+  max-width: 100%;
+}
+.note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assignmentSource {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+@media (max-width: 600px) {
+  .customerRow,
+  .followup {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .toolbar > * {
+    max-width: 100%;
+  }
+  .toolbar :global(.ant-segmented) {
+    width: 100%;
+    overflow: auto;
+  }
+  .source {
+    padding: 16px 0;
+  }
+  .customerSelector :global(.ant-select) {
+    flex: 1;
+    min-width: 0;
+  }
+}

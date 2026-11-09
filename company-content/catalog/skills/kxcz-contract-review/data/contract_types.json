@@ -1,0 +1,407 @@
+{
+  "version": "1.0",
+  "description": "合同类型注册表——类型名/slug/识别关键词/主体称谓/行业基准的单一数据源，脚本运行时读取。",
+  "types": [
+    {
+      "name": "劳动用工合同",
+      "slug": "labor",
+      "keywords": [
+        "劳动合同",
+        "劳动用工",
+        "聘用",
+        "雇佣",
+        "试用期",
+        "工资",
+        "社保",
+        "甲方（用人单位"
+      ],
+      "party_a_roles": [],
+      "party_b_roles": [],
+      "benchmark": {
+        "avg": 78,
+        "sign_threshold": 70
+      }
+    },
+    {
+      "name": "买卖合同",
+      "slug": "sales",
+      "keywords": [
+        "买卖合同",
+        "购销",
+        "采购",
+        "供货",
+        "交货",
+        "验收",
+        "标的物"
+      ],
+      "party_a_roles": [
+        "买方"
+      ],
+      "party_b_roles": [
+        "卖方"
+      ],
+      "benchmark": {
+        "avg": 72,
+        "sign_threshold": 65
+      }
+    },
+    {
+      "name": "租赁合同",
+      "slug": "lease",
+      "keywords": [
+        "租赁",
+        "出租",
+        "承租",
+        "租金",
+        "押金",
+        "租赁物",
+        "转租"
+      ],
+      "party_a_roles": [
+        "出租方"
+      ],
+      "party_b_roles": [
+        "承租方"
+      ],
+      "benchmark": {
+        "avg": 70,
+        "sign_threshold": 60
+      }
+    },
+    {
+      "name": "服务合同",
+      "slug": "service",
+      "keywords": [
+        "服务合同",
+        "技术服务",
+        "咨询服务",
+        "委托服务",
+        "服务内容",
+        "服务费"
+      ],
+      "party_a_roles": [
+        "委托方"
+      ],
+      "party_b_roles": [
+        "受托方"
+      ],
+      "benchmark": {
+        "avg": 68,
+        "sign_threshold": 60
+      }
+    },
+    {
+      "name": "保密协议",
+      "slug": "nda",
+      "keywords": [
+        "保密协议",
+        "保密",
+        "秘密",
+        "竞业",
+        "NDA",
+        "商业秘密",
+        "保密信息"
+      ],
+      "party_a_roles": [],
+      "party_b_roles": [],
+      "benchmark": {
+        "avg": 75,
+        "sign_threshold": 65
+      }
+    },
+    {
+      "name": "投资协议",
+      "slug": "investment",
+      "keywords": [
+        "投资协议",
+        "增资",
+        "赎回",
+        "优先清算",
+        "反稀释",
+        "领售",
+        "对赌",
+        "估值调整",
+        "董事会席位",
+        "一票否决"
+      ],
+      "party_a_roles": [],
+      "party_b_roles": [],
+      "benchmark": {
+        "avg": 65,
+        "sign_threshold": 70
+      }
+    },
+    {
+      "name": "建设工程合同",
+      "slug": "construction",
+      "keywords": [
+        "建设工程",
+        "施工",
+        "竣工",
+        "工程质量",
+        "工期",
+        "农民工",
+        "误期损害赔偿"
+      ],
+      "party_a_roles": [
+        "发包方"
+      ],
+      "party_b_roles": [
+        "承包方"
+      ],
+      "benchmark": {
+        "avg": 70,
+        "sign_threshold": 65
+      }
+    },
+    {
+      "name": "技术开发合同",
+      "slug": "tech_dev",
+      "keywords": [
+        "技术开发",
+        "研发",
+        "源代码",
+        "知识产权归属",
+        "里程碑",
+        "背景知识产权"
+      ],
+      "party_a_roles": [],
+      "party_b_roles": [],
+      "benchmark": {
+        "avg": 67,
+        "sign_threshold": 60
+      }
+    },
+    {
+      "name": "借款合同",
+      "slug": "loan",
+      "keywords": [
+        "借款合同",
+        "借款人",
+        "贷款人",
+        "借款本金",
+        "利率",
+        "还款",
+        "利息",
+        "放款"
+      ],
+      "party_a_roles": [
+        "贷款人",
+        "债权人"
+      ],
+      "party_b_roles": [
+        "借款人",
+        "债务人"
+      ],
+      "benchmark": {
+        "avg": 70,
+        "sign_threshold": 65,
+        "note": "自设参考线"
+      }
+    },
+    {
+      "name": "保证合同",
+      "slug": "guarantee",
+      "keywords": [
+        "保证合同",
+        "保证人",
+        "保证方式",
+        "一般保证",
+        "连带责任保证",
+        "保证期间",
+        "保证范围"
+      ],
+      "party_a_roles": [
+        "债权人"
+      ],
+      "party_b_roles": [
+        "保证人",
+        "债务人"
+      ],
+      "benchmark": {
+        "avg": 72,
+        "sign_threshold": 65,
+        "note": "自设参考线"
+      }
+    },
+    {
+      "name": "股权转让合同",
+      "slug": "equity_transfer",
+      "keywords": [
+        "股权转让合同",
+        "股权转让协议",
+        "转让股权",
+        "股权比例",
+        "优先购买权",
+        "受让方",
+        "股东名册"
+      ],
+      "party_a_roles": [
+        "转让方"
+      ],
+      "party_b_roles": [
+        "受让方"
+      ],
+      "benchmark": {
+        "avg": 68,
+        "sign_threshold": 65,
+        "note": "自设参考线"
+      }
+    },
+    {
+      "name": "承揽合同",
+      "slug": "work_contract",
+      "keywords": [
+        "承揽合同",
+        "定作人",
+        "承揽人",
+        "加工",
+        "定作",
+        "修理",
+        "检验"
+      ],
+      "party_a_roles": [
+        "定作人"
+      ],
+      "party_b_roles": [
+        "承揽人"
+      ],
+      "benchmark": {
+        "avg": 71,
+        "sign_threshold": 65,
+        "note": "自设参考线"
+      }
+    },
+    {
+      "name": "运输合同",
+      "slug": "transport",
+      "keywords": [
+        "运输合同",
+        "承运人",
+        "托运人",
+        "收货人",
+        "起运",
+        "运费",
+        "货物运输"
+      ],
+      "party_a_roles": [
+        "托运人"
+      ],
+      "party_b_roles": [
+        "承运人"
+      ],
+      "benchmark": {
+        "avg": 70,
+        "sign_threshold": 65,
+        "note": "自设参考线"
+      }
+    },
+    {
+      "name": "合伙合同",
+      "slug": "partnership",
+      "keywords": [
+        "合伙合同",
+        "合伙协议",
+        "合伙人",
+        "合伙事务",
+        "合伙财产",
+        "利润分配",
+        "亏损分担",
+        "运营协议",
+        "合作协议",
+        "共同经营",
+        "持股比例",
+        "退出机制"
+      ],
+      "party_a_roles": [
+        "合伙人"
+      ],
+      "party_b_roles": [],
+      "benchmark": {
+        "avg": 66,
+        "sign_threshold": 60,
+        "note": "自设参考线；多合伙人天然只提第一个，主 agent 从原文补全"
+      }
+    },
+    {
+      "name": "中介合同",
+      "slug": "intermediary",
+      "keywords": [
+        "中介合同",
+        "居间",
+        "中介服务",
+        "中介费",
+        "促成",
+        "委托中介",
+        "居间服务"
+      ],
+      "party_a_roles": [
+        "委托人",
+        "委托方"
+      ],
+      "party_b_roles": [],
+      "benchmark": {
+        "avg": 71,
+        "sign_threshold": 65,
+        "note": "自设参考线"
+      }
+    },
+    {
+      "name": "特许经营合同",
+      "slug": "franchise",
+      "keywords": [
+        "特许经营",
+        "特许人",
+        "被特许人",
+        "加盟",
+        "加盟费",
+        "特许权",
+        "直营店"
+      ],
+      "party_a_roles": [
+        "特许人"
+      ],
+      "party_b_roles": [
+        "被特许人"
+      ],
+      "benchmark": {
+        "avg": 64,
+        "sign_threshold": 70,
+        "note": "自设参考线"
+      }
+    }
+  ],
+  "global_party_a": [
+    "甲方",
+    "出租方",
+    "买方",
+    "发包方",
+    "委托方",
+    "委托人",
+    "雇主",
+    "贷款人",
+    "债权人",
+    "转让方",
+    "定作人",
+    "托运人",
+    "特许人",
+    "合伙人",
+    "Party A"
+  ],
+  "global_party_b": [
+    "乙方",
+    "承租方",
+    "卖方",
+    "承包方",
+    "受托方",
+    "雇员",
+    "借款人",
+    "保证人",
+    "债务人",
+    "受让方",
+    "承揽人",
+    "承运人",
+    "被特许人",
+    "Party B"
+  ]
+}

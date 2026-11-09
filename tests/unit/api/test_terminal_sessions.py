@@ -14,7 +14,7 @@ import contextlib
 import json
 import os
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -204,7 +204,8 @@ def _make_server(*, has_agent: bool = True) -> tuple[object, Mock]:
     server = SimpleNamespace(
         app_runtime=SimpleNamespace(agent_registry=SimpleNamespace(get_row=get_row)),
         services=SimpleNamespace(
-            paths=SimpleNamespace(ensure_agent_workspace=lambda _aid: "/tmp/ws")
+            config=SimpleNamespace(company_auth_mode="local"),
+            paths=SimpleNamespace(ensure_agent_workspace=lambda _aid: "/tmp/ws"),
         ),
     )
     return server, get_row
@@ -254,6 +255,24 @@ async def test_ws_bad_token_closes_4001(monkeypatch) -> None:
     ws = _FakeWS(server)
     await terminal.terminal_ws(ws, agent_id="a1", token="bad", cols=80, rows=24)
     assert ws.close_code == 4001
+
+
+@pytest.mark.parametrize(
+    "code", [ErrorCode.COMPANY_LICENSE_INACTIVE, ErrorCode.COMPANY_AUTH_UNAVAILABLE]
+)
+async def test_ws_company_access_failure_rejects_before_agent_lookup(monkeypatch, code) -> None:
+    server, get_row = _make_server()
+    _patch_user(monkeypatch)
+    verify = AsyncMock(side_effect=OctopError(code, "company access denied"))
+    monkeypatch.setattr(terminal, "ensure_company_access", verify)
+    ws = _FakeWS(server)
+
+    await terminal.terminal_ws(ws, agent_id="a1", token="ok", cols=80, rows=24)
+
+    verify.assert_awaited_once()
+    assert ws.close_code == 4001
+    assert not ws.accepted
+    get_row.assert_not_called()
 
 
 async def test_ws_agent_not_found_closes_4404(monkeypatch) -> None:

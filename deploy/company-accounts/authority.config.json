@@ -1,0 +1,9 @@
+{
+  "company_auth_mode": "authority",
+  "company_auth_url": "",
+  "bind_host": "127.0.0.1",
+  "port": 8094,
+  "default_timezone": "Asia/Shanghai",
+  "enable_api_docs": false,
+  "database": { "driver": "sqlite", "sqlite_path": "kxcz.db" }
+}

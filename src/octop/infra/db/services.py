@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from octop.infra.company_accounts.client import CompanyClient
 
 from octop.config import OctopConfig
 from octop.infra.db.pool import DatabasePool
@@ -12,8 +17,10 @@ from octop.infra.db.repos.backends import BackendRepo
 from octop.infra.db.repos.bridge_connections import BridgeConnectionRepo
 from octop.infra.db.repos.care_push import CarePushRepo
 from octop.infra.db.repos.channels import ChannelRepo
+from octop.infra.db.repos.company_accounts import CompanyAccountRepo
 from octop.infra.db.repos.connectors import ConnectorRepo
 from octop.infra.db.repos.cron import CronJobRepo
+from octop.infra.db.repos.customers import CustomerRepo
 from octop.infra.db.repos.invites import InviteRepo
 from octop.infra.db.repos.knowledge import KnowledgeRepo
 from octop.infra.db.repos.proactive_care_config import ProactiveCareConfigRepo
@@ -63,6 +70,8 @@ class RepoBundle:
     care_push_repo: CarePushRepo
     proactive_care_config_repo: ProactiveCareConfigRepo
     sso_repo: SsoRepo
+    customer_repo: CustomerRepo
+    company_account_repo: CompanyAccountRepo
 
     @classmethod
     def from_pool(cls, db: DatabasePool) -> RepoBundle:
@@ -93,6 +102,8 @@ class RepoBundle:
             care_push_repo=CarePushRepo(db),
             proactive_care_config_repo=ProactiveCareConfigRepo(db),
             sso_repo=SsoRepo(db),
+            customer_repo=CustomerRepo(db),
+            company_account_repo=CompanyAccountRepo(db),
         )
 
 
@@ -101,6 +112,22 @@ class SharedServices:
     paths: PathLayout
     config: OctopConfig
     repos: RepoBundle
+
+    @cached_property
+    def company_client(self) -> CompanyClient | None:
+        if self.config.company_auth_mode != "client":
+            return None
+        from octop.infra.company_accounts.client import CompanyClient
+
+        return CompanyClient(self)
+
+    @property
+    def customer_repo(self) -> CustomerRepo:
+        return self.repos.customer_repo
+
+    @property
+    def company_account_repo(self) -> CompanyAccountRepo:
+        return self.repos.company_account_repo
 
     @property
     def db(self) -> DatabasePool:

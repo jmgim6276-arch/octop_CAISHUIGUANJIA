@@ -75,6 +75,10 @@ class TrajectoryMetricsOut(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     cache_read_tokens: int | None = None
+    turn_duration_ms: float | None = None
+    first_text_avg_ms: float | None = None
+    model_calls: int | None = None
+    tool_calls: int | None = None
 
 
 def _clamp_limit(limit: int) -> int:

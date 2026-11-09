@@ -507,9 +507,6 @@ export default function SkillPackagesTab({
                 <span className={styles.skillTransferSkillName}>
                   {skill.name || skill.slug}
                 </span>
-                <span className={styles.skillTransferSkillSlug}>
-                  {skill.slug}
-                </span>
               </Checkbox>
             ))}
           </Checkbox.Group>

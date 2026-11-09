@@ -1,0 +1,654 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-09T08:07:07.880184Z",
+  "title": "Design System: 财税管家",
+  "extensions": {
+    "colorMeta": {
+      "brand-rose-light": {
+        "role": "primary",
+        "displayName": "brand rose light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1726 12.65)",
+          "oklch(26.43% 0.1726 12.65)",
+          "oklch(37.86% 0.1726 12.65)",
+          "oklch(49.29% 0.1726 12.65)",
+          "oklch(60.71% 0.1726 12.65)",
+          "oklch(72.14% 0.1726 12.65)",
+          "oklch(83.57% 0.1726 12.65)",
+          "oklch(95.00% 0.1726 12.65)"
+        ]
+      },
+      "brand-rose-hover-light": {
+        "role": "primary",
+        "displayName": "brand rose hover light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1701 13.31)",
+          "oklch(26.43% 0.1701 13.31)",
+          "oklch(37.86% 0.1701 13.31)",
+          "oklch(49.29% 0.1701 13.31)",
+          "oklch(60.71% 0.1701 13.31)",
+          "oklch(72.14% 0.1701 13.31)",
+          "oklch(83.57% 0.1701 13.31)",
+          "oklch(95.00% 0.1701 13.31)"
+        ]
+      },
+      "brand-rose-dark": {
+        "role": "primary",
+        "displayName": "brand rose dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.1235 10.96)",
+          "oklch(26.43% 0.1235 10.96)",
+          "oklch(37.86% 0.1235 10.96)",
+          "oklch(49.29% 0.1235 10.96)",
+          "oklch(60.71% 0.1235 10.96)",
+          "oklch(72.14% 0.1235 10.96)",
+          "oklch(83.57% 0.1235 10.96)",
+          "oklch(95.00% 0.1235 10.96)"
+        ]
+      },
+      "brand-rose-hover-dark": {
+        "role": "primary",
+        "displayName": "brand rose hover dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0919 9.07)",
+          "oklch(26.43% 0.0919 9.07)",
+          "oklch(37.86% 0.0919 9.07)",
+          "oklch(49.29% 0.0919 9.07)",
+          "oklch(60.71% 0.0919 9.07)",
+          "oklch(72.14% 0.0919 9.07)",
+          "oklch(83.57% 0.0919 9.07)",
+          "oklch(95.00% 0.0919 9.07)"
+        ]
+      },
+      "customers-rose-light": {
+        "role": "primary",
+        "displayName": "customers rose light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1615 14.33)",
+          "oklch(26.43% 0.1615 14.33)",
+          "oklch(37.86% 0.1615 14.33)",
+          "oklch(49.29% 0.1615 14.33)",
+          "oklch(60.71% 0.1615 14.33)",
+          "oklch(72.14% 0.1615 14.33)",
+          "oklch(83.57% 0.1615 14.33)",
+          "oklch(95.00% 0.1615 14.33)"
+        ]
+      },
+      "customers-rose-hover-light": {
+        "role": "primary",
+        "displayName": "customers rose hover light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1493 13.81)",
+          "oklch(26.43% 0.1493 13.81)",
+          "oklch(37.86% 0.1493 13.81)",
+          "oklch(49.29% 0.1493 13.81)",
+          "oklch(60.71% 0.1493 13.81)",
+          "oklch(72.14% 0.1493 13.81)",
+          "oklch(83.57% 0.1493 13.81)",
+          "oklch(95.00% 0.1493 13.81)"
+        ]
+      },
+      "customers-rose-active-light": {
+        "role": "primary",
+        "displayName": "customers rose active light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1356 12.89)",
+          "oklch(26.43% 0.1356 12.89)",
+          "oklch(37.86% 0.1356 12.89)",
+          "oklch(49.29% 0.1356 12.89)",
+          "oklch(60.71% 0.1356 12.89)",
+          "oklch(72.14% 0.1356 12.89)",
+          "oklch(83.57% 0.1356 12.89)",
+          "oklch(95.00% 0.1356 12.89)"
+        ]
+      },
+      "customers-placeholder-light": {
+        "role": "neutral",
+        "displayName": "customers placeholder light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0223 262.92)",
+          "oklch(26.43% 0.0223 262.92)",
+          "oklch(37.86% 0.0223 262.92)",
+          "oklch(49.29% 0.0223 262.92)",
+          "oklch(60.71% 0.0223 262.92)",
+          "oklch(72.14% 0.0223 262.92)",
+          "oklch(83.57% 0.0223 262.92)",
+          "oklch(95.00% 0.0223 262.92)"
+        ]
+      },
+      "customers-placeholder-dark": {
+        "role": "neutral",
+        "displayName": "customers placeholder dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0180 267.75)",
+          "oklch(26.43% 0.0180 267.75)",
+          "oklch(37.86% 0.0180 267.75)",
+          "oklch(49.29% 0.0180 267.75)",
+          "oklch(60.71% 0.0180 267.75)",
+          "oklch(72.14% 0.0180 267.75)",
+          "oklch(83.57% 0.0180 267.75)",
+          "oklch(95.00% 0.0180 267.75)"
+        ]
+      },
+      "customers-danger-light": {
+        "role": "error",
+        "displayName": "customers danger light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1791 20.27)",
+          "oklch(26.43% 0.1791 20.27)",
+          "oklch(37.86% 0.1791 20.27)",
+          "oklch(49.29% 0.1791 20.27)",
+          "oklch(60.71% 0.1791 20.27)",
+          "oklch(72.14% 0.1791 20.27)",
+          "oklch(83.57% 0.1791 20.27)",
+          "oklch(95.00% 0.1791 20.27)"
+        ]
+      },
+      "customers-danger-hover-light": {
+        "role": "error",
+        "displayName": "customers danger hover light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1497 15.05)",
+          "oklch(26.43% 0.1497 15.05)",
+          "oklch(37.86% 0.1497 15.05)",
+          "oklch(49.29% 0.1497 15.05)",
+          "oklch(60.71% 0.1497 15.05)",
+          "oklch(72.14% 0.1497 15.05)",
+          "oklch(83.57% 0.1497 15.05)",
+          "oklch(95.00% 0.1497 15.05)"
+        ]
+      },
+      "customers-danger-active-light": {
+        "role": "error",
+        "displayName": "customers danger active light",
+        "tonalRamp": [
+          "oklch(15.00% 0.1287 14.55)",
+          "oklch(26.43% 0.1287 14.55)",
+          "oklch(37.86% 0.1287 14.55)",
+          "oklch(49.29% 0.1287 14.55)",
+          "oklch(60.71% 0.1287 14.55)",
+          "oklch(72.14% 0.1287 14.55)",
+          "oklch(83.57% 0.1287 14.55)",
+          "oklch(95.00% 0.1287 14.55)"
+        ]
+      },
+      "customers-danger-dark": {
+        "role": "error",
+        "displayName": "customers danger dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.1060 21.76)",
+          "oklch(26.43% 0.1060 21.76)",
+          "oklch(37.86% 0.1060 21.76)",
+          "oklch(49.29% 0.1060 21.76)",
+          "oklch(60.71% 0.1060 21.76)",
+          "oklch(72.14% 0.1060 21.76)",
+          "oklch(83.57% 0.1060 21.76)",
+          "oklch(95.00% 0.1060 21.76)"
+        ]
+      },
+      "customers-danger-hover-dark": {
+        "role": "error",
+        "displayName": "customers danger hover dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0558 22.34)",
+          "oklch(26.43% 0.0558 22.34)",
+          "oklch(37.86% 0.0558 22.34)",
+          "oklch(49.29% 0.0558 22.34)",
+          "oklch(60.71% 0.0558 22.34)",
+          "oklch(72.14% 0.0558 22.34)",
+          "oklch(83.57% 0.0558 22.34)",
+          "oklch(95.00% 0.0558 22.34)"
+        ]
+      },
+      "fn-bg-container-light": {
+        "role": "neutral",
+        "displayName": "fn bg container light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-bg-layout-light": {
+        "role": "neutral",
+        "displayName": "fn bg layout light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0029 264.54)",
+          "oklch(26.43% 0.0029 264.54)",
+          "oklch(37.86% 0.0029 264.54)",
+          "oklch(49.29% 0.0029 264.54)",
+          "oklch(60.71% 0.0029 264.54)",
+          "oklch(72.14% 0.0029 264.54)",
+          "oklch(83.57% 0.0029 264.54)",
+          "oklch(95.00% 0.0029 264.54)"
+        ]
+      },
+      "fn-bg-secondary-light": {
+        "role": "neutral",
+        "displayName": "fn bg secondary light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0029 264.54)",
+          "oklch(26.43% 0.0029 264.54)",
+          "oklch(37.86% 0.0029 264.54)",
+          "oklch(49.29% 0.0029 264.54)",
+          "oklch(60.71% 0.0029 264.54)",
+          "oklch(72.14% 0.0029 264.54)",
+          "oklch(83.57% 0.0029 264.54)",
+          "oklch(95.00% 0.0029 264.54)"
+        ]
+      },
+      "fn-text-primary-light": {
+        "role": "neutral",
+        "displayName": "fn text primary light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0318 264.66)",
+          "oklch(26.43% 0.0318 264.66)",
+          "oklch(37.86% 0.0318 264.66)",
+          "oklch(49.29% 0.0318 264.66)",
+          "oklch(60.71% 0.0318 264.66)",
+          "oklch(72.14% 0.0318 264.66)",
+          "oklch(83.57% 0.0318 264.66)",
+          "oklch(95.00% 0.0318 264.66)"
+        ]
+      },
+      "fn-text-secondary-light": {
+        "role": "neutral",
+        "displayName": "fn text secondary light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0263 256.80)",
+          "oklch(26.43% 0.0263 256.80)",
+          "oklch(37.86% 0.0263 256.80)",
+          "oklch(49.29% 0.0263 256.80)",
+          "oklch(60.71% 0.0263 256.80)",
+          "oklch(72.14% 0.0263 256.80)",
+          "oklch(83.57% 0.0263 256.80)",
+          "oklch(95.00% 0.0263 256.80)"
+        ]
+      },
+      "fn-border-primary-light": {
+        "role": "neutral",
+        "displayName": "fn border primary light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0058 264.53)",
+          "oklch(26.43% 0.0058 264.53)",
+          "oklch(37.86% 0.0058 264.53)",
+          "oklch(49.29% 0.0058 264.53)",
+          "oklch(60.71% 0.0058 264.53)",
+          "oklch(72.14% 0.0058 264.53)",
+          "oklch(83.57% 0.0058 264.53)",
+          "oklch(95.00% 0.0058 264.53)"
+        ]
+      },
+      "fn-border-secondary-light": {
+        "role": "neutral",
+        "displayName": "fn border secondary light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0029 264.54)",
+          "oklch(26.43% 0.0029 264.54)",
+          "oklch(37.86% 0.0029 264.54)",
+          "oklch(49.29% 0.0029 264.54)",
+          "oklch(60.71% 0.0029 264.54)",
+          "oklch(72.14% 0.0029 264.54)",
+          "oklch(83.57% 0.0029 264.54)",
+          "oklch(95.00% 0.0029 264.54)"
+        ]
+      },
+      "antd-input-border-light": {
+        "role": "neutral",
+        "displayName": "antd input border light",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-bg-container-dark": {
+        "role": "neutral",
+        "displayName": "fn bg container dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-bg-elevated-dark": {
+        "role": "neutral",
+        "displayName": "fn bg elevated dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-bg-layout-dark": {
+        "role": "neutral",
+        "displayName": "fn bg layout dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-text-primary-dark": {
+        "role": "neutral",
+        "displayName": "fn text primary dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-text-secondary-dark": {
+        "role": "neutral",
+        "displayName": "fn text secondary dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "fn-border-secondary-dark": {
+        "role": "neutral",
+        "displayName": "fn border secondary dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "antd-container-dark": {
+        "role": "neutral",
+        "displayName": "antd container dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0128 270.60)",
+          "oklch(26.43% 0.0128 270.60)",
+          "oklch(37.86% 0.0128 270.60)",
+          "oklch(49.29% 0.0128 270.60)",
+          "oklch(60.71% 0.0128 270.60)",
+          "oklch(72.14% 0.0128 270.60)",
+          "oklch(83.57% 0.0128 270.60)",
+          "oklch(95.00% 0.0128 270.60)"
+        ]
+      },
+      "antd-elevated-dark": {
+        "role": "neutral",
+        "displayName": "antd elevated dark",
+        "tonalRamp": [
+          "oklch(15.00% 0.0234 277.05)",
+          "oklch(26.43% 0.0234 277.05)",
+          "oklch(37.86% 0.0234 277.05)",
+          "oklch(49.29% 0.0234 277.05)",
+          "oklch(60.71% 0.0234 277.05)",
+          "oklch(72.14% 0.0234 277.05)",
+          "oklch(83.57% 0.0234 277.05)",
+          "oklch(95.00% 0.0234 277.05)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "页面标题",
+        "purpose": "固定 PageShell 标题；没有独立展示大字角色。"
+      },
+      "customer-name": {
+        "displayName": "客户名称",
+        "purpose": "允许换行的列表名称链接。"
+      },
+      "body": {
+        "displayName": "系统正文",
+        "purpose": "共享 layout.css 的字体栈。"
+      },
+      "control": {
+        "displayName": "桌面控件",
+        "purpose": "已安装 Ant Design 的默认系统栈与桌面文字。"
+      },
+      "control-mobile": {
+        "displayName": "移动控件",
+        "purpose": "App.tsx 的移动字号覆盖。"
+      },
+      "label": {
+        "displayName": "次级说明",
+        "purpose": "PageShell 副标题。"
+      },
+      "evidence": {
+        "displayName": "资料阅读",
+        "purpose": "原文摘录与概况的宽松行距；最大行宽 75ch。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "fn-shadow-xs",
+        "value": "0 1px 2px rgba(0, 0, 0, 0.04)",
+        "purpose": "浅色共享微弱表面分离；来源 theme-vars.css。"
+      },
+      {
+        "name": "fn-shadow-xs-dark",
+        "value": "0 1px 2px rgba(0, 0, 0, 0.25)",
+        "purpose": "同名 CSS 变量的深色值。"
+      },
+      {
+        "name": "fn-card-shadow-normal",
+        "value": "0 1px 3px rgba(0, 0, 0, 0.04)",
+        "purpose": "既有浅色卡片；客户重复条目不使用。"
+      },
+      {
+        "name": "fn-card-shadow-normal-dark",
+        "value": "0 1px 3px rgba(0, 0, 0, 0.35)",
+        "purpose": "既有卡片的深色主题值。"
+      },
+      {
+        "name": "antd-dark-base",
+        "value": "0px 4px 6px 0px rgba(0, 0, 0, 0.3)",
+        "purpose": "App.tsx 的深色 Ant Design 基础阴影。"
+      },
+      {
+        "name": "antd-dark-secondary",
+        "value": "0px 12px 24px -16px rgba(0, 0, 0, 0.2), 0px 8px 40px 0px rgba(0, 0, 0, 0.3)",
+        "purpose": "App.tsx 的深色 Ant Design 次级弹层阴影。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "fn-transition-fast",
+        "value": "0.12s cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "共享导航与快速交互状态。"
+      },
+      {
+        "name": "fn-transition",
+        "value": "0.18s cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "共享底色与文字状态。"
+      },
+      {
+        "name": "antd-mid",
+        "value": "0.2s cubic-bezier(0.645, 0.045, 0.355, 1)",
+        "purpose": "已安装 Ant Design 控件的默认中速过渡。"
+      },
+      {
+        "name": "sidebar-slide",
+        "value": "0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Sidebar.tsx 的移动展开与桌面宽度切换。"
+      },
+      {
+        "name": "company-content-row",
+        "value": "160ms ease-out",
+        "purpose": "内容选择行的背景过渡；prefers-reduced-motion 时停用。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "customers-stacked-rows-max",
+        "value": "600px"
+      },
+      {
+        "name": "mobile-max",
+        "value": "767px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "客户管理主按钮 · 浅色 rose",
+      "kind": "button",
+      "refersTo": "button-primary-customers",
+      "description": "嵌套客户主题下的常规主操作；深玫瑰色覆盖仅限浅色 rose。",
+      "html": "<button class=\"ds-btn-primary\">新建客户</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid transparent;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:14px;line-height:1.5714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#B83A50;color:#fff;box-shadow:0 2px 0 rgba(166,11,11,.09)}.ds-btn-primary:hover{background:#9F2D43}.ds-btn-primary:active{background:#8B263B}.ds-btn-primary:focus-visible{outline:3px solid #deb1b4;outline-offset:1px;}"
+    },
+    {
+      "name": "客户管理主按钮 · 深色 rose",
+      "kind": "button",
+      "refersTo": "button-primary-customers-dark",
+      "description": "全局明亮玫瑰色背景与客户主题的深色文字；在深色底面展示。",
+      "html": "<div class=\"ds-dark-sample\"><button class=\"ds-btn-primary-dark\">保存</button></div>",
+      "css": ".ds-dark-sample{padding:16px;background:#1a1c28}.ds-btn-primary-dark{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid transparent;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:14px;line-height:1.5714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#F08B9A;color:#1A1C28}.ds-btn-primary-dark:hover{background:#F5A8B4}.ds-btn-primary-dark:active{background:#E85D75}.ds-btn-primary-dark:focus-visible{outline:3px solid rgba(232,93,117,.25);outline-offset:1px}"
+    },
+    {
+      "name": "默认操作按钮 · 浅色客户主题",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "客户页面的轻量描边操作，交互色跟随该页面主题。",
+      "html": "<button class=\"ds-btn-default\">查看档案</button>",
+      "css": ".ds-btn-default{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid transparent;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:14px;line-height:1.5714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:var(--fn-bg-container,#fff);color:rgba(0,0,0,.88);border-color:#d9d9d9;box-shadow:0 2px 0 rgba(0,0,0,.02)}.ds-btn-default:hover{color:#9F2D43;border-color:#9F2D43}.ds-btn-default:active{color:#8B263B;border-color:#8B263B}.ds-btn-default:focus-visible{outline:3px solid #deb1b4;outline-offset:1px;}"
+    },
+    {
+      "name": "客户字段",
+      "kind": "input",
+      "refersTo": "input-customers",
+      "description": "Ant Design 浅色常规文本字段及客户作用域占位文字。",
+      "html": "<input class=\"ds-input\" aria-label=\"客户名称\" placeholder=\"客户名称\" />",
+      "css": ".ds-input{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:14px;line-height:1.5714285714;height:32px;padding:4px 11px;width:100%;max-width:320px;border:1px solid #d9d9d9;border-radius:10px;background:var(--fn-bg-container,#fff);color:rgba(0,0,0,.88);transition:all .2s}.ds-input::placeholder{color:#626976}.ds-input:hover{border-color:#9F2D43}.ds-input:focus-visible{outline:0;border-color:#B83A50;box-shadow:0 0 0 2px rgba(166,11,11,.09)}"
+    },
+    {
+      "name": "共享侧边导航条目",
+      "kind": "nav",
+      "refersTo": "navigation-item",
+      "description": "已选导航行沿用共享 fn 主题变量；此处不使用客户页面的局部深玫瑰色。",
+      "html": "<nav aria-label=\"主导航\"><button class=\"ds-nav-item ds-nav-active\" aria-current=\"page\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/></svg>客户管理</button></nav>",
+      "css": ".ds-nav-item{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 12px;border:0;border-radius:var(--fn-radius-md,8px);background:transparent;color:var(--fn-text-secondary,#4b5563);font-family:inherit;font-size:14px;text-align:left;cursor:pointer;transition:color var(--fn-transition-fast,.12s),background var(--fn-transition-fast,.12s)}.ds-nav-active{font-weight:500;background:var(--fn-sidebar-item-active-bg,#fde8ec);color:var(--fn-sidebar-item-active-text,#e85d75)}.ds-nav-item:not(.ds-nav-active):hover{background:var(--fn-sidebar-item-hover,#f5f5f5)}.ds-nav-item:focus-visible{outline:auto}"
+    },
+    {
+      "name": "普通状态标签 · 浅色",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "Ant Design Tag 的轻底色、小圆角和细边框；状态仍有文字。",
+      "html": "<span class=\"ds-tag\">已归档</span>",
+      "css": ".ds-tag{display:inline-block;padding:0 7px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:12px;line-height:20px;white-space:nowrap;color:rgba(0,0,0,.88);background:#fafafa;border:1px solid #d9d9d9;border-radius:6px}"
+    },
+    {
+      "name": "PageShell 内容面",
+      "kind": "card",
+      "refersTo": "page-content",
+      "description": "单一中性内容面，以底色与圆角组织页面；客户条目置于其内。",
+      "html": "<div class=\"ds-workspace\"><section class=\"ds-page-content\">客户资料与跟进</section></div>",
+      "css": ".ds-workspace{padding:24px 32px;background:var(--fn-bg-layout,#f5f6f8);color:var(--fn-text-primary,#111827)}.ds-page-content{padding:24px;border-radius:8px;background:var(--fn-bg-container,#fff)}@media(max-width:767px){.ds-workspace,.ds-page-content{padding:12px}}"
+    },
+    {
+      "name": "客户台账条目",
+      "kind": "custom",
+      "refersTo": "customer-row",
+      "description": "名称、元数据与查看操作组成平面行；600px 及以下纵向排列。",
+      "html": "<article class=\"ds-customer-row\"><div><button class=\"ds-customer-link\">示例客户（虚构）</button><div class=\"ds-customer-meta\">企业 · 商贸</div><div class=\"ds-customer-meta\">2 份资料 · 1 项待跟进</div></div><div><button class=\"ds-btn-default\">查看档案</button></div></article>",
+      "css": ".ds-customer-row{display:flex;justify-content:space-between;gap:16px;padding:20px 0;color:var(--fn-text-primary,#111827);border-bottom:1px solid var(--fn-border-secondary,#f3f4f6)}.ds-customer-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;color:var(--fn-text-secondary,#4b5563)}.ds-customer-link{font-family:inherit;font-size:16px;font-weight:600;line-height:inherit;text-align:left;white-space:normal;padding:0;border:0;background:transparent;color:#B83A50;cursor:pointer}.ds-customer-link:hover{color:#9F2D43}.ds-customer-link:active{color:#8B263B}.ds-customer-link:focus-visible{outline:3px solid #deb1b4;outline-offset:1px;}.ds-btn-default{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid transparent;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:14px;line-height:1.5714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:var(--fn-bg-container,#fff);color:rgba(0,0,0,.88);border-color:#d9d9d9;box-shadow:0 2px 0 rgba(0,0,0,.02)}.ds-btn-default:hover{color:#9F2D43;border-color:#9F2D43}.ds-btn-default:active{color:#8B263B;border-color:#8B263B}.ds-btn-default:focus-visible{outline:3px solid #deb1b4;outline-offset:1px;}@media(max-width:600px){.ds-customer-row{flex-direction:column;gap:12px}}"
+    },
+    {
+      "name": "来源摘录条目",
+      "kind": "custom",
+      "description": "资料名、状态、保留换行的原文摘录与操作；使用资料页面现有行结构。",
+      "html": "<article class=\"ds-source\"><div class=\"ds-source-heading\"><strong>示例资料（虚构）.txt</strong><span class=\"ds-tag\">已归档</span></div><pre class=\"ds-excerpt\">待补采购合同。\n请核对该资料关联的客户。</pre><button class=\"ds-source-btn\">预览原件</button></article>",
+      "css": ".ds-source{padding:20px 0;min-width:0;border-bottom:1px solid var(--fn-border-secondary,#f3f4f6)}.ds-source-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;overflow-wrap:anywhere}.ds-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.8;max-width:75ch;margin:12px 0 16px}.ds-source-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:24px;padding:0 7px;border:1px solid transparent;border-radius:6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:14px;line-height:1.5714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:var(--fn-bg-container,#fff);color:rgba(0,0,0,.88);border-color:#d9d9d9;box-shadow:0 2px 0 rgba(0,0,0,.02)}.ds-source-btn:hover{color:#9F2D43;border-color:#9F2D43}.ds-source-btn:active{color:#8B263B;border-color:#8B263B}.ds-source-btn:focus-visible{outline:3px solid #deb1b4;outline-offset:1px;}.ds-tag{display:inline-block;padding:0 7px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;font-size:12px;line-height:20px;color:rgba(0,0,0,.88);background:#fafafa;border:1px solid #d9d9d9;border-radius:6px}@media(max-width:600px){.ds-source{padding:16px 0}}"
+    },
+    {
+      "name": "内容选择条目",
+      "kind": "custom",
+      "description": "公司内容工作区的已选行：名称、两行说明、淡色选中底面及明确键盘焦点；沿用控制台 CSS 变量。",
+      "html": "<button type=\"button\" class=\"ds-content-item ds-content-selected\" aria-pressed=\"true\"><strong>示例技能（虚构）</strong><span>核对业务资料并整理说明；选择后在当前工作区编辑。</span></button>",
+      "css": ".ds-content-item{display:flex;flex-direction:column;gap:6px;width:100%;padding:14px 10px;border:0;border-bottom:1px solid var(--fn-border-primary,#e5e7eb);background:transparent;text-align:left;color:var(--fn-text-primary,#111827);cursor:pointer;font:inherit;transition:background 160ms ease-out}.ds-content-item span{color:var(--fn-text-secondary,#4b5563);font-size:13px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ds-content-selected{background:var(--fn-primary-bg,#fde8ec);border-radius:8px}.ds-content-item:hover{background:var(--fn-bg-secondary,#f7f8fa)}.ds-content-item:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}.ds-content-item:disabled{cursor:default}@media(prefers-reduced-motion:reduce){.ds-content-item{transition:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "可读的业务台账",
+    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。",
+    "keyCharacteristics": [
+      "中性底色与玫瑰色交互强调。",
+      "系统字体与清晰、紧凑的业务层级。",
+      "固定壳层、内部滚动和轻分隔内容。",
+      "沿用 Ant Design 表单、标签、页签与抽屉。",
+      "客户管理的对比度修正保持在页面作用域。",
+      "公司内容管理复用控制台主题，桌面并列选择与编辑，移动端按当前层级单栏显示。"
+    ],
+    "rules": [
+      {
+        "name": "The Scoped Accent Rule",
+        "body": "客户管理的深玫瑰色与占位文字修正由嵌套 ConfigProvider 承担；共享壳层与其他页面继续使用既有主题解析。",
+        "section": "colors"
+      },
+      {
+        "name": "The Reading Hierarchy Rule",
+        "body": "用页面标题、客户名称、正文和元数据表达层级；长资料通过行距与行宽保持可读，不增加装饰性展示标题。",
+        "section": "typography"
+      },
+      {
+        "name": "The Quiet Ledger Rule",
+        "body": "客户与来源的重复条目用间距和分隔线分组；把弹层深度留给实际覆盖内容的控件。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** 延用共享壳层、主题解析和 Ant Design 控件。",
+      "**Do** 保留凯旋创智、财税管家及用户确认的蓝色地球品牌资产。",
+      "**Do** 在客户页面维持局部主题修正，并验证浅色和深色下的文字状态。",
+      "**Do** 让长名称、来源摘录与动作组在窄屏换行。",
+      "**Do** 用标签文字、表单反馈和确认动作表达业务状态。",
+      "**Do** 在内容编辑中保留多行阅读、移动返回、保存状态及明确的必填说明。",
+      "**Do** 让内容错误提示匹配失败动作，并提供当前页面已有的恢复入口。"
+    ],
+    "donts": [
+      "**Don't** 把客户页面的局部颜色覆盖写入全局调色板。",
+      "**Don't** 为这次客户管理扩展替换字体、品牌标识或主要壳层布局。",
+      "**Don't** 把重复客户或来源条目改成每条都有阴影的独立卡片。",
+      "**Don't** 把全局低对比占位色当作新表单的可读性标准。",
+      "**Don't** 把内容列表、发布记录或设备回执变成逐条带阴影的装饰卡片。",
+      "**Don't** 把技术错误原文或未说明原因的禁用动作作为内容管理的新交互规范。"
+    ]
+  }
+}

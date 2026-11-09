@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from octop.api.deps import resolve_user_from_token
+from octop.api.deps import ensure_company_access, resolve_user_from_token
 from octop.infra.mobile.adb import (
     KEYCODE_APP_SWITCH,
     KEYCODE_BACK,
@@ -531,6 +531,7 @@ async def mobile_stream_ws(
             return
         try:
             user: User = resolve_user_from_token(server, auth_token)
+            await ensure_company_access(server, user, auth_token)
         except Exception as exc:
             await _send_json(
                 websocket, {"type": "error", "code": "AUTH_FAILED", "message": str(exc)}

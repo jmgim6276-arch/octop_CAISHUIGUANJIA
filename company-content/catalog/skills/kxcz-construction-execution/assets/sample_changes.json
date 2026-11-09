@@ -1,0 +1,30 @@
+{
+  "project": {
+    "name": "XX产业园2#厂房工程（示例）",
+    "contract_no": "HT-2026-018",
+    "date": "2026-07-05",
+    "editor": ""
+  },
+  "records": [
+    {"no": "QZ-2026-005", "type": "变更", "occurred": "2026-05-12", "signed": "2026-05-20",
+     "desc": "设计变更：一层填充墙由B06加气砼砌块改为A3.5加气砼精确砌块(部位:1~8/A~D轴)",
+     "status": "双方已签", "reported": 186000, "audited": 172400,
+     "payment_note": "第7期已全额计入", "settlement": "进入结算"},
+    {"no": "QZ-2026-006", "type": "签证", "occurred": "2026-05-28", "signed": "2026-06-02",
+     "desc": "地下室开挖遇孤石，机械破碎外运(签证量:320m³)",
+     "status": "双方已签", "reported": 42600, "audited": 38800,
+     "payment_note": "第8期计入", "settlement": "进入结算"},
+    {"no": "QZ-2026-007", "type": "签证", "occurred": "2026-06-10", "signed": "2026-06-18",
+     "desc": "市政管网接驳口破除及恢复(发包人指令增加)",
+     "status": "双方已签", "reported": 68000, "audited": 58800,
+     "payment_note": "第8期计入", "settlement": "进入结算"},
+    {"no": "QZ-2026-008", "type": "签证", "occurred": "2026-06-15", "signed": "",
+     "desc": "雨季基坑集中排水(申报:抽水台班+人工)",
+     "status": "待补签", "reported": 35000, "audited": 0,
+     "payment_note": "未计入(待发包人补签)", "settlement": "争议中"},
+    {"no": "QZ-2026-009", "type": "不予计价", "occurred": "2026-06-20", "signed": "",
+     "desc": "承包人申报二次搬运费(塔吊覆盖范围内材料倒运)",
+     "status": "已书面回复", "reported": 22000, "audited": 0,
+     "payment_note": "不计入", "settlement": "核减"}
+  ]
+}

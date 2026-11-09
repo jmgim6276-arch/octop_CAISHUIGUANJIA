@@ -96,6 +96,7 @@ BUILTIN_TOOL_CATALOG: tuple[BuiltinToolEntry, ...] = (
     BuiltinToolEntry("mobile_handoff_to_user", "mobile"),
     BuiltinToolEntry("agent_list", "teams"),
     BuiltinToolEntry("ask_agent", "teams"),
+    BuiltinToolEntry("run_tax_calculation", "misc"),
 )
 
 
@@ -190,6 +191,10 @@ def builtin_tool_available(
     mobile_enabled: bool = False,
 ) -> bool:
     """Whether a catalog builtin is expected to be mounted for this agent."""
+    if name == "run_tax_calculation":
+        from octop.infra.agents.tax_calculation import tax_workflow_enabled
+
+        return tax_workflow_enabled(dict(agent_cfg))
     if name in _MOBILE_TOOLS:
         return mobile_enabled
     if name in _MEMORY_TOOLS:

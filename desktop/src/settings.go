@@ -42,7 +42,7 @@ func octopHome() string {
 	if err != nil {
 		return ".kxcz"
 	}
-	return filepath.Join(home, ".kxcz")
+	return companyAccountHome(home)
 }
 
 func portableDir() string {

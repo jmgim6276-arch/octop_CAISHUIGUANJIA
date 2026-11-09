@@ -1,0 +1,331 @@
+{
+  "schema_version": "v0.1",
+  "verified_at": "2026-09-14",
+  "_note": "数值参数唯一居所。每规则五字段：value/doc_no/article/valid_from/valid_until（无期限填 permanent）。政策变更只改本文件并过 test_golden。",
+  "cit": {
+    "standard_rate": { "value": 0.25, "doc_no": "中华人民共和国企业所得税法", "article": "第四条", "valid_from": "2008-01-01", "valid_until": "permanent" },
+    "small_micro": {
+      "inclusion_factor": 0.25,
+      "rate": 0.20,
+      "taxable_cap": 3000000,
+      "doc_no": "财政部 税务总局公告2023年第12号",
+      "article": "第三条（延续执行）+第五条（定义与三条件）",
+      "valid_from": "2023-01-01",
+      "valid_until": "2027-12-31",
+      "note": "应纳税所得额≤300万部分×25%计入×20%税率（实际税负5%）；年度口径下应纳税所得额>300万即不满足小微条件，直接走25%标准税率"
+    },
+    "small_micro_definition": {
+      "taxable_max": 3000000,
+      "employees_max": 300,
+      "assets_max": 50000000,
+      "industry": "从事国家非限制和禁止行业",
+      "avg_formula": "季度平均值=(季初值+季末值)÷2；全年季度平均值=各季度平均值之和÷4",
+      "doc_no": "财政部 税务总局公告2023年第12号",
+      "article": "第五条",
+      "valid_from": "2023-01-01",
+      "valid_until": "2027-12-31"
+    },
+    "prepay_note": "分月或分季预缴，月/季终了起15日内；年度终了5个月内汇算清缴（企业所得税法第五十四条）。预缴按当期实际利润额口径（申报表规则，参考性）；小微判定以年度汇算清缴结果为准（12号第五条）",
+    "annual_formula_doc": { "doc_no": "中华人民共和国企业所得税法", "article": "第五条（应纳税所得额=收入总额−不征税收入−免税收入−各项扣除−允许弥补的以前年度亏损）", "valid_from": "2008-01-01", "valid_until": "permanent" },
+    "loss_carryforward": { "max_years": 5, "doc_no": "中华人民共和国企业所得税法", "article": "第十八条（亏损向以后年度结转，最长不得超过五年）", "valid_from": "2008-01-01", "valid_until": "permanent" },
+    "high_tech_rate": { "value": 0.15, "doc_no": "中华人民共和国企业所得税法", "article": "第二十八条第二款（国家需要重点扶持的高新技术企业，减按15%的税率征收企业所得税）", "valid_from": "2008-01-01", "valid_until": "permanent" }
+  },
+  "iit": {
+    "monthly_deduction": { "value": 5000, "doc_no": "国家税务总局公告2018年第61号", "article": "第六条（累计减除费用=5000元/月×任职受雇月份数）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+    "cumulative_brackets": [
+      { "upper": 36000,     "rate": 0.03, "quick_deduction": 0 },
+      { "upper": 144000,    "rate": 0.10, "quick_deduction": 2520 },
+      { "upper": 300000,    "rate": 0.20, "quick_deduction": 16920 },
+      { "upper": 420000,    "rate": 0.25, "quick_deduction": 31920 },
+      { "upper": 660000,    "rate": 0.30, "quick_deduction": 52920 },
+      { "upper": 960000,    "rate": 0.35, "quick_deduction": 85920 },
+      { "upper": null,      "rate": 0.45, "quick_deduction": 181920 }
+    ],
+    "brackets_doc": { "doc_no": "国家税务总局公告2018年第61号", "article": "附件·个人所得税预扣率表一（居民个人工资、薪金所得预扣预缴适用）——表体级距原文已核验", "valid_from": "2019-01-01", "valid_until": "permanent" },
+    "formula_note": "本期应预扣预缴税额=(累计预扣预缴应纳税所得额×预扣率-速算扣除数)-累计减免税额-累计已预扣预缴税额；余额负值暂不退税，年度终了汇算清缴多退少补（61号第六条）",
+    "classified_prepay": {
+      "method_doc": { "doc_no": "国家税务总局公告2018年第61号", "article": "第八条（居民个人劳务报酬、稿酬、特许权使用费按次或按月预扣预缴；年度汇算清缴并入综合所得多退少补）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "expense_small_income_max": { "value": 4000, "doc_no": "国家税务总局公告2018年第61号", "article": "第八条（每次收入不超过四千元的，减除费用按八百元计算）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "expense_deduction_small":  { "value": 800,  "doc_no": "国家税务总局公告2018年第61号", "article": "第八条（每次收入不超过四千元的，减除费用按八百元计算）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "expense_deduction_ratio":  { "value": 0.2,  "doc_no": "国家税务总局公告2018年第61号", "article": "第八条（每次收入四千元以上的，减除费用按收入的百分之二十计算）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "royalty_factor":           { "value": 0.7,  "doc_no": "国家税务总局公告2018年第61号", "article": "第八条（稿酬所得的收入额减按百分之七十计算）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "flat_rate":                { "value": 0.2,  "doc_no": "国家税务总局公告2018年第61号", "article": "第八条（稿酬所得、特许权使用费所得适用百分之二十的比例预扣率）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "brackets": [
+        { "upper": 20000,     "rate": 0.20, "quick_deduction": 0 },
+        { "upper": 50000,     "rate": 0.30, "quick_deduction": 2000 },
+        { "upper": null,      "rate": 0.40, "quick_deduction": 7000 }
+      ],
+      "brackets_doc": { "doc_no": "国家税务总局公告2018年第61号", "article": "附件·个人所得税预扣率表二（居民个人劳务报酬所得预扣预缴适用）——表体级距原文已核验", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "income_split_doc": { "doc_no": "国家税务总局公告2018年第61号", "article": "第十一条（一次性收入以取得该项收入为一次；同一项目连续性收入以一个月内取得的收入为一次）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "formula_note": "减除费用：每次收入≤4000 减 800，>4000 减 20%（61号第八条）；劳务报酬应纳税所得额=收入−费用，适用预扣率表二三级累进；稿酬应纳税所得额=(收入−费用)×70%，特许权=收入−费用，均适用 20% 比例预扣率",
+      "scope_note": "实习生/保险营销员证券经纪人佣金/互联网平台从业人员劳务报酬适用累计预扣法，不适用本按次口径；非居民走税率表三（61号第九条），均不在本段域内",
+      "law_flat_rate_doc": { "doc_no": "中华人民共和国个人所得税法(2018修正)", "article": "第三条第三项（利息股息红利/财产租赁/财产转让/偶然所得，比例税率20%）+第六条第四至六项（各类应纳税所得额计算）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "rental_expense_doc": { "doc_no": "征收个人所得税若干问题的规定(2016修正)", "article": "第六条（出租过程中缴纳税金凭完税凭证扣除；修缮费凭有效准确凭证，每次800元为限，扣不完下次继续扣除）", "valid_from": "2019-01-01", "valid_until": "permanent", "note": "原始文件国税发〔1994〕89号，2016 由总局令第40号修正整合；扣除次序：税费→修缮→法定费用" },
+      "housing_rental_rate": { "value": 0.10, "doc_no": "财政部 国家税务总局关于调整住房租赁市场税收政策的通知", "article": "第三条（对个人出租房屋取得的所得暂减按10%的税率征收个人所得税；2001-01-01起执行）", "valid_from": "2001-01-01", "valid_until": "permanent" },
+      "split_rule_doc": { "doc_no": "中华人民共和国个人所得税法实施条例(2018修订)", "article": "第十四条（财产租赁以一个月内取得的收入为一次；利息股息红利以支付时为一次；偶然所得以每次为一次）", "valid_from": "2019-01-01", "valid_until": "permanent" }
+    },
+    "scope_note": "覆盖居民个人工资薪金累计预扣+居民劳务报酬/稿酬/特许权按次/按月预扣+财产租赁/财产转让/利息股息红利/偶然所得（20%比例）+综合所得年度汇算；经营所得/非居民/实习生/保险营销员证券经纪人佣金/互联网平台从业人员累计预扣特殊口径不在域内",
+    "annual_recon": {
+      "basic_deduction": { "value": 60000, "doc_no": "中华人民共和国个人所得税法", "article": "第六条第一项（每一纳税年度的收入额减除费用六万元）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "method_doc": { "doc_no": "中华人民共和国个人所得税法", "article": "第三条第一项+所附税率表一（综合所得适用，全级距原文已核验；速算扣除数镜像61号预扣率表一表体级距已核验）", "valid_from": "2019-01-01", "valid_until": "permanent" },
+      "income_convention_doc": { "doc_no": "中华人民共和国个人所得税法", "article": "第六条末段（劳务/特许权收入额=收入×80%；稿酬收入额=收入×80%×70%）", "valid_from": "2019-01-01", "valid_until": "permanent" }
+    }
+  },
+  "stamp_duty": {
+    "items_doc": { "doc_no": "中华人民共和国印花税法", "article": "所附税目税率表（主席令第89号，2022-07-01施行）", "valid_from": "2022-07-01", "valid_until": "permanent" },
+    "items": {
+      "loan_contract":          { "value": 0.0005,  "base": "借款金额", "note": "银行业金融机构及批准设立的其他金融机构与借款人（不含同业拆借）" },
+      "finance_lease":          { "value": 0.0005,  "base": "租金" },
+      "sales_contract":         { "value": 0.0003,  "base": "价款", "note": "动产买卖合同（不含个人书立的动产买卖合同）" },
+      "contract_work":          { "value": 0.0003,  "base": "报酬" },
+      "construction_contract":  { "value": 0.0003,  "base": "价款" },
+      "transport_contract":     { "value": 0.0003,  "base": "运输费用", "note": "货运合同和多式联运合同（不含管道运输）" },
+      "tech_contract":          { "value": 0.0003,  "base": "价款、报酬或使用费", "note": "不含专利权、专有技术使用权转让书据" },
+      "lease_contract":         { "value": 0.001,   "base": "租金" },
+      "custody_contract":       { "value": 0.001,   "base": "保管费" },
+      "warehouse_contract":     { "value": 0.001,   "base": "仓储费" },
+      "property_insurance":     { "value": 0.001,   "base": "保险费", "note": "不含再保险合同" },
+      "transfer_land_grant":    { "value": 0.0005,  "base": "价款", "note": "土地使用权出让书据" },
+      "transfer_property":      { "value": 0.0005,  "base": "价款", "note": "土地房屋权属转让书据+股权转让书据（不含证券交易印花税）" },
+      "transfer_ip":            { "value": 0.0003,  "base": "价款", "note": "商标专用权、著作权、专利权、专有技术使用权转让书据" },
+      "business_books":         { "value": 0.00025, "base": "实收资本(股本)、资本公积合计金额" },
+      "securities_transaction": { "value": 0.001,   "base": "成交金额", "note": "六税两费减半不含证券交易印花税（12号公告第二条）" }
+    }
+  },
+  "minor": {
+    "disability_fund": {
+      "ratio_default": 0.015,
+      "ratio_note": "安排残疾人就业比例由省级政府规定（各地通行1.5%），引擎默认1.5%、可传参覆盖",
+      "tier_half_floor": 0.01,
+      "tier_half_factor": 0.5,
+      "tier_90_factor": 0.9,
+      "exempt_headcount": 30,
+      "formula_doc": { "doc_no": "财税〔2015〕72号", "article": "第八条", "valid_from": "2015-10-01", "valid_until": "permanent" },
+      "benefit_doc": { "doc_no": "财政部公告2023年第8号", "article": "第一条（分档50%/90%）+第二条（30人含以下免征）+第三条（执行期限2023-01-01至2027-12-31）", "valid_from": "2023-01-01", "valid_until": "2027-12-31", "note": "期限条款已核验原文" }
+    },
+    "property_tax": {
+      "ad_valorem_rate": { "value": 0.012, "doc_no": "中华人民共和国房产税暂行条例", "article": "第四条", "valid_from": "permanent", "valid_until": "permanent" },
+      "rental_rate": { "value": 0.12, "doc_no": "中华人民共和国房产税暂行条例", "article": "第四条", "valid_from": "permanent", "valid_until": "permanent" },
+      "deduction_range": "房产原值一次减除10%至30%后的余值计征，具体幅度省级政府规定（第三条）——引擎要求输入余值扣除比例，禁默认",
+      "six_tax_two_fee": "小规模纳税人/小型微利企业/个体工商户减半（12号公告第二条，见 surtax.six_tax_two_fee_reduction）"
+    },
+    "land_use_tax": {
+      "tier_doc": { "doc_no": "中华人民共和国城镇土地使用税暂行条例(2019修订)", "article": "第四条（每平方米年税额：大城市1.5-30元/中等1.2-24元/小城市0.9-18元/县城建制镇工矿区0.6-12元）", "valid_from": "2007-01-01", "valid_until": "permanent", "note": "2019修订国务院令第709号现行；税额自2006修订起未调整" },
+      "base_doc": { "doc_no": "中华人民共和国城镇土地使用税暂行条例(2019修订)", "article": "第三条（以纳税人实际占用的土地面积为计税依据）", "valid_from": "2007-01-01", "valid_until": "permanent" },
+      "provincial_doc": { "doc_no": "中华人民共和国城镇土地使用税暂行条例(2019修订)", "article": "第五条（省在第四条例税额幅度内确定所辖地区适用税额；市县分等定标准；落后地区降低≤最低税额30%、发达地区提高报财政部批准）", "valid_from": "2007-01-01", "valid_until": "permanent" },
+      "city_tier_keys": ["big_city", "medium_city", "small_city", "county_town"],
+      "city_tier_ranges": { "big_city": [1.5, 30], "medium_city": [1.2, 24], "small_city": [0.9, 18], "county_town": [0.6, 12] },
+      "six_tax_two_fee": "小规模/小微/个体户减半（12号公告第二条枚举含城镇土地使用税）"
+    },
+    "deed_tax": {
+      "rate_range": "3%-5%，具体适用税率省定（可对住房差别税率）",
+      "doc": { "doc_no": "中华人民共和国契税法", "article": "第三条", "valid_from": "2021-09-01", "valid_until": "permanent" },
+      "engine_note": "契税税率省定——引擎要求输入具体税率，禁按幅度中值默认"
+    }
+  },
+  "long_tail": {
+    "_note": "低频长尾税种确定性参数段（2026-09-14 核验）。消费税/关税/资源税全为幅度或税则驱动，无固定数值参数——框架见 references/long-tail-taxes.md",
+    "land_vat": {
+      "four_tier_brackets": [
+        { "upper_ratio": 0.5, "rate": 0.30, "quick_deduction_factor": 0 },
+        { "upper_ratio": 1.0, "rate": 0.40, "quick_deduction_factor": 0.05 },
+        { "upper_ratio": 2.0, "rate": 0.50, "quick_deduction_factor": 0.15 },
+        { "upper_ratio": null, "rate": 0.60, "quick_deduction_factor": 0.35 }
+      ],
+      "brackets_doc": {
+        "doc_no": "中华人民共和国土地增值税暂行条例(2011修订)+财政部关于印发《中华人民共和国土地增值税暂行条例实施细则》的通知",
+        "article": "第七条（四级超率累进税率）；实施细则第十条（速算扣除公式 0/5%/15%/35%；每级「未超过」均包括本比例数）",
+        "valid_from": "1994-01-01",
+        "valid_until": "permanent"
+      },
+      "ordinary_residence_exemption": {
+        "value": 0.2,
+        "doc_no": "中华人民共和国土地增值税暂行条例(2011修订)",
+        "article": "第八条第一项",
+        "valid_from": "1994-01-01",
+        "valid_until": "permanent",
+        "note": "建造普通标准住宅出售，增值额未超过扣除项目金额20%的免征——引擎需传 ordinary_residence 标志；普通标准住宅认定按属地口径"
+      },
+      "developer_adding_deduction": {
+        "value": 0.2,
+        "doc_no": "中华人民共和国土地增值税暂行条例实施细则（财法字〔1995〕6号）",
+        "article": "第七条第六项",
+        "valid_from": "1995-01-27",
+        "valid_until": "permanent",
+        "note": "从事房地产开发的纳税人：按（取得土地使用权所支付的金额+房地产开发成本）之和加计20%扣除——引擎不自动计算，扣除项目金额由调用方给定"
+      },
+      "income_ex_vat_note": "土地增值税应税收入为不含增值税收入（财税〔2016〕43号·第三条）；扣除项目涉及的增值税进项税额：允许抵扣的不计入扣除项目，不允许抵扣的可计入（同条）",
+      "dev_expense_note": "房地产开发费用（实施细则第七条第三项）：利息能分摊且有金融机构证明→利息据实+（地价款+开发成本）之和5%以内；否则按之和10%以内——具体比例省级规定，禁默认"
+    },
+    "vehicle_purchase_tax": {
+      "rate": {
+        "value": 0.1,
+        "doc_no": "中华人民共和国车辆购置税法",
+        "article": "第四条（税率10%）+第五条（应纳税额=计税价格×税率）+第六条（计税价格：购买自用=实付全部价款不含增值税；进口自用=关税完税价格+关税+消费税）",
+        "valid_from": "2019-07-01",
+        "valid_until": "permanent"
+      },
+      "one_time_note": "一次性征收，购置已征税车辆不再征收（车辆购置税法第三条）",
+      "nev_relief": { "mode": "half", "reduction_cap_per_vehicle": 15000, "doc_no": "财政部 税务总局 工业和信息化部公告2023年第10号", "article": "第一条（2026-01-01至2027-12-31购置的新能源汽车减半征收；每辆新能源乘用车减税额不超过1.5万元；购置日期按发票开具日期确定）", "valid_from": "2026-01-01", "valid_until": "2027-12-31" },
+      "nev_exempt_2024_2025_note": "2024-01-01至2025-12-31免征，每辆新能源乘用车免税额不超过3万元（同一公告·第一条序款）—— 2026-01-01起改减半模式"
+    },
+    "environmental_tax": {
+      "formula_doc": {
+        "doc_no": "中华人民共和国环境保护税法(2025修正)",
+        "article": "第七条（计税依据四类）+第八条（污染当量数=排放量÷当量值）+第九条（大气每排放口前三项；水污染物第一类前五项、其他类前三项）+第十一条（应纳税额）+第二十九条（施行日及附表一）",
+        "valid_from": "2018-01-01",
+        "valid_until": "permanent"
+      },
+      "atmosphere_water_note": "大气污染物 1.2元至12元/污染当量、水污染物 1.4元至14元/污染当量——幅度内由省级确定具体适用税额（环保税法第六条+附表一），禁默认，不入引擎",
+      "solid_waste_gangue_per_ton": { "value": 5, "doc_no": "中华人民共和国环境保护税法(2025修正)", "article": "附表一（煤矸石）", "valid_from": "2018-01-01", "valid_until": "permanent" },
+      "solid_waste_tailings_per_ton": { "value": 15, "doc_no": "中华人民共和国环境保护税法(2025修正)", "article": "附表一（尾矿）", "valid_from": "2018-01-01", "valid_until": "permanent" },
+      "solid_waste_hazardous_per_ton": { "value": 1000, "doc_no": "中华人民共和国环境保护税法(2025修正)", "article": "附表一（危险废物）", "valid_from": "2018-01-01", "valid_until": "permanent" },
+      "solid_waste_other_per_ton": { "value": 25, "doc_no": "中华人民共和国环境保护税法(2025修正)", "article": "附表一（冶炼渣、粉煤灰、炉渣、其他固废含半固态液态）", "valid_from": "2018-01-01", "valid_until": "permanent" },
+      "noise_tiers": [
+        { "over_db_min": 1, "over_db_max": 3, "monthly_amount": 350 },
+        { "over_db_min": 4, "over_db_max": 6, "monthly_amount": 700 },
+        { "over_db_min": 7, "over_db_max": 9, "monthly_amount": 1400 },
+        { "over_db_min": 10, "over_db_max": 12, "monthly_amount": 2800 },
+        { "over_db_min": 13, "over_db_max": 15, "monthly_amount": 5600 },
+        { "over_db_min": 16, "over_db_max": null, "monthly_amount": 11200 }
+      ],
+      "noise_doc": {
+        "doc_no": "中华人民共和国环境保护税法(2025修正)",
+        "article": "附表一（工业噪声超标分贝数档次月税额）",
+        "valid_from": "2018-01-01",
+        "valid_until": "permanent"
+      },
+      "noise_note": "仅限工业噪声；声源一个月内超标不足15天的减半计算（附表一备注）；排放量按自动监测数据→监测机构数据→排污系数/物料衡算→抽样测算顺序确定（环保税法第十条）"
+    },
+    "vehicle_vessel_tax": {
+      "range_doc": { "doc_no": "中华人民共和国车船税法(2019修正)", "article": "所附车船税税目税额表（全文已核验，主席令第29号2019-04-23）", "valid_from": "2012-01-01", "valid_until": "permanent" },
+      "passenger_tiers": [
+        { "disp_max_l": 1.0,  "range": [60, 360] },
+        { "disp_max_l": 1.6,  "range": [300, 540] },
+        { "disp_max_l": 2.0,  "range": [360, 660] },
+        { "disp_max_l": 2.5,  "range": [660, 1200] },
+        { "disp_max_l": 3.0,  "range": [1200, 2400] },
+        { "disp_max_l": 4.0,  "range": [2400, 3600] },
+        { "disp_max_l": null,  "range": [3600, 5400] }
+      ],
+      "bus_per_vehicle": [480, 1440],
+      "truck_per_ton": [16, 120],
+      "motorcycle_per_vehicle": [36, 180],
+      "motor_vessel_per_ton": [3, 6],
+      "yacht_per_meter": [600, 2000],
+      "trailer_factor": {
+        "value": 0.5,
+        "doc_no": "中华人民共和国车船税法(2019修正)",
+        "article": "所附税目税额表备注（挂车按照货车税额的50%计算）",
+        "valid_from": "2012-01-01",
+        "valid_until": "permanent"
+      },
+      "tug_barge_factor": {
+        "value": 0.5,
+        "doc_no": "中华人民共和国车船税法(2019修正)",
+        "article": "所附税目税额表备注（拖船、非机动驳船分别按照机动船舶税额的50%计算）",
+        "valid_from": "2012-01-01",
+        "valid_until": "permanent"
+      },
+      "tug_conversion_note": "拖船按发动机功率每1千瓦折合净吨位0.67吨计算征收车船税（车船税法实施条例第四条）"
+    },
+    "tobacco_tax": {
+      "rate": { "value": 0.20, "doc_no": "中华人民共和国烟叶税法", "article": "第四条（税率20%）", "valid_from": "2018-07-01", "valid_until": "permanent" },
+      "base_doc": { "doc_no": "中华人民共和国烟叶税法", "article": "第三条（计税依据=纳税人收购烟叶实际支付的价款总额）", "valid_from": "2018-07-01", "valid_until": "permanent" },
+      "surcharge_doc": { "doc_no": "财政部 国家税务总局关于明确烟叶税计税依据的通知", "article": "全文（价款总额包括收购价款与价外补贴；价外补贴统一按收购价款的10%计算）", "valid_from": "2018-06-29", "valid_until": "permanent" },
+      "engine_note": "框架层——烟叶收购企业极窄，不入引擎；计算=收购价款×1.1×20%"
+    },
+    "farmland_occupation_tax": {
+      "tiers_doc": { "doc_no": "中华人民共和国耕地占用税法", "article": "第四条（人均耕地≤1亩 10-50元/m²；1-2亩 8-40；2-3亩 6-30；>3亩 5-25；省定具体税额报同级人大常委会决定并报全国人大常委会和国务院备案）", "valid_from": "2019-09-01", "valid_until": "permanent" },
+      "engine_note": "税额省定且按县人均耕地分档——不入引擎，涉及占地建房查属地文件"
+    }
+  },
+  "vat": {
+    "general_rates": {
+      "goods":     { "value": 0.13, "doc_no": "中华人民共和国增值税法", "article": "第十条第一项", "valid_from": "2026-01-01", "valid_until": "permanent" },
+      "reduced":   { "value": 0.09, "doc_no": "中华人民共和国增值税法", "article": "第十条第二项", "valid_from": "2026-01-01", "valid_until": "permanent" },
+      "services":  { "value": 0.06, "doc_no": "中华人民共和国增值税法", "article": "第十条第三项", "valid_from": "2026-01-01", "valid_until": "permanent" },
+      "zero":      { "value": 0.0,  "doc_no": "中华人民共和国增值税法", "article": "第十条第四项第五项", "valid_from": "2026-01-01", "valid_until": "permanent" }
+    },
+    "levy_rate":   { "value": 0.03, "doc_no": "中华人民共和国增值税法", "article": "第十一条", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "levy_rate_5pct_doc": { "doc_no": "财政部 国家税务总局关于进一步明确全面推开营改增试点有关再保险、不动产租赁和非学历教育等政策的通知", "article": "第二条（房地产开发企业一般纳税人出租自行开发房地产老项目/小规模纳税人出租自行开发项目按5%征收率）+不动产销售差额征税按5%", "valid_from": "2016-05-01", "valid_until": "permanent", "note": "5%征收率适用场景：①销售/出租自行开发房地产②销售/出租非自建不动产（差额扣除后）③劳务派遣差额 ④个人出租住房 ⑤其他过渡政策——现行有效，需配合具体场景判断" },
+    "zero_rate_cross_border_doc": { "doc_no": "中华人民共和国增值税法实施条例", "article": "第九条（境内单位或个人跨境销售13类服务/技术/运输适用零税率）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "zero_rate_cross_border_categories": ["rd_service","energy_management","design","broadcast_film_software","circuit_design_test","information_system","business_process","offshore_service","technology_transfer","international_transport","space_transport","external_repair"],
+    "allowance_sales_doc": { "doc_no": "财政部 税务总局关于明确增值税应税交易销售额计算口径的公告", "article": "第一条（一转让金融商品按买卖差；二客运场站按运费差；三航空运输代理按代收转付差；四签证代理按代付差；五考试服务按代付差；六旅游服务按代付差；七建筑服务按分包差等）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "allowance_categories": ["financial_instruments_transfer","passenger_station","air_transport","air_ticket_agent_domestic","air_ticket_agent_overseas","visa_agent","exam_service","tourism_service","construction_subcontract","old_real_estate_transfer"],
+    "exempt_doc": { "doc_no": "中华人民共和国增值税法", "article": "第二十四条（九类免征增值税项目；前款具体标准由国务院规定）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "exempt_categories": [
+      "agricultural_self_produced", "agricultural_services", "livestock_breeding_disease_prevention",
+      "medical_service", "antique_used_book", "individual_secondhand",
+      "scientific_instrument_import", "foreign_government_aid_import", "disabled_organization_special_goods",
+      "disabled_individual_service", "childcare_elderly_disabled_care", "marriage_introduction", "funeral_service",
+      "school_education_service", "student_workstudy", "cultural_activity_ticket", "religious_activity_ticket"
+    ],
+    "exempt_categories_label": {
+      "agricultural_self_produced": "农业生产者销售的自产农产品",
+      "agricultural_services": "农业机耕/排灌/病虫害防治/植物保护/农牧保险及相关技术培训",
+      "livestock_breeding_disease_prevention": "家禽/牲畜/水生动物的配种和疾病防治",
+      "medical_service": "医疗机构提供的医疗服务",
+      "antique_used_book": "古旧图书",
+      "individual_secondhand": "自然人销售的自己使用过的物品",
+      "scientific_instrument_import": "直接用于科学研究/科学试验和教学的进口仪器/设备",
+      "foreign_government_aid_import": "外国政府/国际组织无偿援助的进口物资和设备",
+      "disabled_organization_special_goods": "由残疾人的组织直接进口供残疾人专用的物品",
+      "disabled_individual_service": "残疾人个人提供的服务",
+      "childcare_elderly_disabled_care": "托儿所/幼儿园/养老机构/残疾人服务机构提供的育养服务",
+      "marriage_introduction": "婚姻介绍服务",
+      "funeral_service": "殡葬服务",
+      "school_education_service": "学校提供的学历教育服务",
+      "student_workstudy": "学生勤工俭学提供的服务",
+      "cultural_activity_ticket": "纪念馆/博物馆/文化馆/文物保护单位/美术馆/展览馆/书画院/图书馆举办文化活动的门票收入",
+      "religious_activity_ticket": "宗教场所举办文化/宗教活动的门票收入"
+    },
+    "small_scale_threshold_annual": { "value": 5000000, "doc_no": "中华人民共和国增值税法", "article": "第九条", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "threshold_small_scale": {
+      "monthly":            { "value": 100000, "doc_no": "财政部 税务总局公告2026年第10号", "article": "第一条第一项", "valid_from": "2026-01-01", "valid_until": "2027-12-31" },
+      "quarterly":          { "value": 300000, "doc_no": "财政部 税务总局公告2026年第10号", "article": "第一条第一项", "valid_from": "2026-01-01", "valid_until": "2027-12-31" },
+      "per_transaction_daily": { "value": 1000, "doc_no": "财政部 税务总局公告2026年第10号", "article": "第一条第二项", "valid_from": "2026-01-01", "valid_until": "2027-12-31" }
+    },
+    "small_scale_relief": {
+      "value": 0.01,
+      "base_levy_rate": 0.03,
+      "doc_no": "财政部 税务总局公告2023年第19号",
+      "article": "第二条（期限：第三条）",
+      "valid_from": "2023-08-01",
+      "valid_until": "2027-12-31"
+    },
+    "non_creditable_doc": { "doc_no": "中华人民共和国增值税法", "article": "第二十二条（不得从销项抵扣六项：简易/免征/非正常损失/集体福利个人消费/餐饮居民日常娱乐服务/国务院其他）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "input_transfer_out_doc": { "doc_no": "中华人民共和国增值税法实施条例", "article": "第二十四条（已抵扣进项发生增值税法22条3-5项情形→当期扣减；无法确定按当期实际成本）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+    "retention_refund": {
+      "method_doc": { "doc_no": "中华人民共和国增值税法", "article": "第二十一条（当期进项大于销项，纳税人可按国务院规定选择结转下期或申请退还）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+      "formula_doc": { "doc_no": "财政部 税务总局公告2025年第7号", "article": "第七条（一档=期末留抵×进项构成比例×100%；二档=增量×进项构成比例×60%）+第十条（核准后调减留抵）", "valid_from": "2025-08-22", "valid_until": "permanent", "note": "资格条件（信用等级/行业/36个月合规）见公告第一条——资格判定不在引擎域内，由调用方对照后传 policy_tier" }
+    },
+    "export_rebate": {
+      "method_doc": { "doc_no": "中华人民共和国增值税法", "article": "第三十三条（出口零税率申报退（免）税；具体办法由国务院制定）", "valid_from": "2026-01-01", "valid_until": "permanent" },
+      "formula_doc": { "doc_no": "财政部 税务总局关于出口业务增值税和消费税政策的公告", "article": "第五条（免抵退税公式：不得免征和抵扣税额/免抵退税额/应退税额与免抵税额两段比较）", "valid_from": "2026-01-01", "valid_until": "permanent", "doc_no_full": "财政部 税务总局公告2026年第11号" },
+      "rebate_rate_note": "出口退税率查现行税则/退税率文库（动态调整），禁默认——必须由调用方提供 rebate_rate 与 levy_rate"
+    }
+  },
+  "surtax": {
+    "urban_construction": {
+      "rates": {
+        "city":        { "value": 0.07, "doc_no": "中华人民共和国城市维护建设税法", "article": "第四条第一项", "valid_from": "2021-09-01", "valid_until": "permanent" },
+        "county_town": { "value": 0.05, "doc_no": "中华人民共和国城市维护建设税法", "article": "第四条第二项", "valid_from": "2021-09-01", "valid_until": "permanent" },
+        "other":       { "value": 0.01, "doc_no": "中华人民共和国城市维护建设税法", "article": "第四条第三项", "valid_from": "2021-09-01", "valid_until": "permanent" }
+      },
+      "base_note": "计税依据=依法实际缴纳的增值税、消费税税额，扣除期末留抵退税退还的增值税税额（城市维护建设税法第二条）；本引擎以输入实缴增值税为基，消费税暂不接入",
+      "article_base": "第二条"
+    },
+    "education_surcharge":       { "value": 0.03, "doc_no": "征收教育费附加的暂行规定(2011修订)", "article": "第三条", "valid_from": "permanent", "valid_until": "permanent", "note": "2011文本含营业税，营业税废止后计征依据=增值税+消费税" },
+    "local_education_surcharge": { "value": 0.02, "doc_no": "财综〔2010〕98号", "article": "第二条", "valid_from": "2010-12-01", "valid_until": "permanent", "note": "同上" },
+    "six_tax_two_fee_reduction": {
+      "factor": 0.5,
+      "subjects": ["small_scale_taxpayer", "small_micro_profit_enterprise", "individual_industrial_commercial_household"],
+      "applies_to": ["urban_construction", "education_surcharge", "local_education_surcharge"],
+      "doc_no": "财政部 税务总局公告2023年第12号",
+      "article": "第二条",
+      "valid_from": "2023-01-01",
+      "valid_until": "2027-12-31"
+    }
+  }
+}

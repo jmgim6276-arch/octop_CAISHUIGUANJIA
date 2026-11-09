@@ -1,0 +1,46 @@
+{
+  "project": {
+    "name": "XX产业园2#厂房工程（示例）",
+    "contract_no": "HT-2026-018",
+    "pricing_type": "单价合同",
+    "contract_price": 85000000,
+    "provisional_sum": 2000000,
+    "period": "第8期",
+    "period_range": "2026-06-01 至 2026-06-30",
+    "pay_ratio": 0.8,
+    "retention_ratio": 0.03,
+    "editor": "",
+    "date": "2026-07-05"
+  },
+  "items": [
+    {"code": "010501001001", "name": "C30混凝土垫层", "unit": "m³", "unit_price": 452.30,
+     "prior_qty": 320, "reported_qty": 180, "audited_qty": 180, "basis": "监理计量确认单JL-045"},
+    {"code": "010502001001", "name": "C35混凝土矩形柱", "unit": "m³", "unit_price": 512.80,
+     "prior_qty": 1560, "reported_qty": 420, "audited_qty": 395, "basis": "核减25m³:拆模后蜂窝麻面返工部位不予计量"},
+    {"code": "010401001001", "name": "砖基础(标准砖,M10水泥砂浆)", "unit": "m³", "unit_price": 486.50,
+     "prior_qty": 210, "reported_qty": 90, "audited_qty": 90, "basis": "隐蔽验收记录YS-032"},
+    {"code": "011701001001", "name": "综合脚手架(单价措施)", "unit": "m²", "unit_price": 28.60,
+     "prior_qty": 6800, "reported_qty": 1500, "audited_qty": 1500, "basis": "按支付分解表本期应计"}
+  ],
+  "other_fees": {
+    "measure_fee": 68000,
+    "measure_basis": "总价措施费按支付分解表本期计取",
+    "change_fee": 156000,
+    "change_basis": "已双方签认签证变更3份(QZ-2026-005~007), 按合同100%计入",
+    "daywork_fee": 8600
+  },
+  "deductions": {
+    "advance_deduct": 520000,
+    "advance_basis": "累计产值已达起扣点, 按本期产值25%扣回",
+    "owner_material": 236000,
+    "material_basis": "本期领用钢筋46t×4800元/t+水泥等, 见领料单LL-118",
+    "other_deduct": 15000,
+    "other_basis": "合同约定水电费代缴"
+  },
+  "prior_paid": 28560000,
+  "audit_notes": [
+    "核减C35混凝土柱25m³：拆模后蜂窝麻面属承包人施工质量问题，返工工程量不予计量。",
+    "签证QZ-2026-008（基坑排水）因缺乏发包人签认，本期暂不计入，待补签后下期处理。",
+    "累计支付比例经测算未超合同上限，无超付风险。"
+  ]
+}

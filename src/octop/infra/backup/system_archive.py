@@ -42,6 +42,7 @@ from octop.infra.backup.snapshot import (
 from octop.infra.db.migrate import _current_version, _max_discovered_version, run_migrations
 from octop.infra.db.pool import DatabasePool, SqlitePool
 from octop.infra.db.repos.agents import AgentRepo
+from octop.infra.db.repos.company_accounts import CompanyAccountRepo
 from octop.infra.db.repos.secrets import SecretRepo
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.utils.env_file import env_file_path
@@ -180,6 +181,8 @@ def _build_manifest(
         includes_skill_packages=include_skill_packages,
         includes_plugins=include_plugins,
         includes_knowledge=include_knowledge,
+        includes_customers=paths.customers_dir.is_dir(),
+        includes_company_accounts=CompanyAccountRepo(pool).has_members(),
         includes_chats=include_chats,
     )
 
@@ -333,6 +336,8 @@ def create_system_backup(
                         _PLUGINS_DIR,
                         skip_chats=False,
                     )
+                if paths.customers_dir.is_dir():
+                    _add_dir(tf, paths.customers_dir, "customers", skip_chats=False)
                 if include_knowledge and paths.knowledge_dir.is_dir():
                     _add_dir(
                         tf,
@@ -463,6 +468,11 @@ def restore_system_backup(
 
         # Resolve effective preserve_users flag before touching the DB.
         effective_preserve_users = is_migration if preserve_users is None else preserve_users
+        if manifest.includes_company_accounts and (effective_preserve_users or is_migration):
+            raise OctopError(
+                ErrorCode.SLASH_BAD_ARGS,
+                "Company account backups require a full-user restore; no database was changed",
+            )
 
         archive_driver = manifest.database_driver or "sqlite"
         if archive_driver != pool.dialect:
@@ -555,6 +565,9 @@ def restore_system_backup(
                 env_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(env_blob_path, env_path)
 
+        # Restoring an older authority snapshot must not revive a revoked device login.
+        CompanyAccountRepo(pool).revoke_all_sessions()
+
         # Migration ownership remap must run after the target owner exists and
         # before pruning backup placeholder users (avoids ON DELETE CASCADE).
         if saved_users and pool is not None:
@@ -621,6 +634,12 @@ def restore_system_backup(
                 paths.plugins_dir,
                 _PLUGINS_DIR,
             )
+
+        if manifest.includes_customers:
+            _replace_tree_from_archive(extracted, paths.customers_dir, "customers")
+            from octop.infra.customers.restore import reconcile_archive_owners
+
+            reconcile_archive_owners(paths, pool)
 
         restored_knowledge_files = 0
         if manifest.includes_knowledge:

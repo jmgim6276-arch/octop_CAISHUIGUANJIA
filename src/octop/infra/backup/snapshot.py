@@ -14,6 +14,11 @@ _JWT_SECRET_KEY = "jwt"
 
 # Tables that carry a ``user_id`` ownership column (001_initial schema).
 _OWNERSHIP_TABLES = (
+    "customers",
+    "customer_archive_items",
+    "customer_archive_links",
+    "customer_followups",
+    "customer_archive_jobs",
     "agents",
     "channels",
     "cron_jobs",
@@ -243,6 +248,14 @@ def remap_ownership_to_user(pool: DatabasePool, owner_user_id: int) -> dict[str,
     remapped_tables = 0
     rewritten_keys = 0
     with pool.transaction() as conn:
+        if (
+            _table_exists(conn, "company_members", dialect=dialect)
+            and conn.execute("SELECT 1 FROM company_members LIMIT 1").fetchone()
+        ):
+            raise ValueError(
+                "Company account backups require full-user restore; "
+                "member identities cannot be merged into one user"
+            )
         old_ids: set[int] = set()
         for table in _OWNERSHIP_TABLES:
             if not _table_exists(conn, table, dialect=dialect):

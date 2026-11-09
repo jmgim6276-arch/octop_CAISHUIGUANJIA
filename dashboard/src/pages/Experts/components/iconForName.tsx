@@ -64,6 +64,7 @@ const iconMap: Record<string, (size: number) => ReactNode> = {
   sparkles: (size) => <Sparkles size={size} />,
   globe: (size) => <Globe size={size} />,
   "globe-white": (size) => <Globe size={size} />,
+  "globe-sand": (size) => <Globe size={size} />,
   "book-open": (size) => <BookOpen size={size} />,
   user: (size) => <User size={size} />,
   users: (size) => <Users size={size} />,
@@ -220,8 +221,13 @@ function ExpertIconImage({
         objectFit: cover ? "cover" : "contain",
         display: "block",
         borderRadius: "inherit",
-        // White-backed company portraits keep their surface in every avatar size.
-        backgroundColor: iconName === "globe-white" ? "#fff" : undefined,
+        // Company portrait groups keep their surface in every avatar size.
+        backgroundColor:
+          iconName === "globe-white"
+            ? "#fff"
+            : iconName === "globe-sand"
+            ? "#ffedc2"
+            : undefined,
       }}
     />
   );

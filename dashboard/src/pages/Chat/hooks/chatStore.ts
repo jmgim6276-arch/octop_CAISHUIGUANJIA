@@ -8,6 +8,7 @@
  */
 
 import { getApiUrl } from "../../../api/config";
+import { selectedCustomer } from "../../Customers/selection";
 import { getAuthToken } from "../../../api/request";
 import type { TokenUsage } from "../../../api/types";
 import { buildDashboardChatWsUrl } from "../../../api/modules/wsChat";
@@ -2835,6 +2836,7 @@ async function sendTurnWebSocket(
         type: "user_turn",
         text: typeof messageContent === "string" ? messageContent : text,
         session_key: sessionKey,
+        customer_id: selectedCustomer(agentId, sessionId),
         messages: [
           {
             role: "user",
@@ -3758,6 +3760,7 @@ export function sendSteerWhileBusy(
         text: trimmed,
         thread_id: live.threadId,
         delivery: "auto",
+        customer_id: selectedCustomer(live.agentId, sessionId),
         ...(turnId ? { expected_turn_id: turnId } : {}),
         client_pending_id: cpid,
         messages: [{ role: "user", content: messageContent }],

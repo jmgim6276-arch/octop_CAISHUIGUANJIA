@@ -64,6 +64,34 @@ function session(id: string): Session {
 }
 
 describe("useChatNavigation stale thread", () => {
+  it("keeps a customer archive link on a blank conversation", async () => {
+    renderHook(
+      () =>
+        useChatNavigation({
+          routeAgentId: "agent-new",
+          threadId: undefined,
+          resolvedAgentId: "agent-new",
+          activeThreadId: null,
+          sessions: [session("old-thread")],
+          sessionsLoading: false,
+          prefillInputRef: { current: "" },
+          loadHistory: vi.fn(),
+          clearMessages: vi.fn(),
+          ensureThreadInList: vi.fn(),
+          fetchSessions: vi.fn().mockResolvedValue([]),
+          refreshAgents: vi.fn().mockResolvedValue(undefined),
+        }),
+      {
+        wrapper: ({ children }) => (
+          <MemoryRouter initialEntries={["/chat/agent-new?customer=c1"]}>
+            {children}
+          </MemoryRouter>
+        ),
+      },
+    );
+    await waitFor(() => expect(navigateMock).not.toHaveBeenCalled());
+    expect(rebindMock).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     navigateMock.mockReset();
     rebindMock.mockReset().mockResolvedValue({});

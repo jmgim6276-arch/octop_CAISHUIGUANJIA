@@ -23,6 +23,7 @@ SIDEBAR_NAV_KEYS = frozenset(
     {
         "chat",
         "experts",
+        "customers",
         "tasks",
         "token-usage",
         "personalization",

@@ -66,13 +66,13 @@ func startOctop(root string, port int) (*exec.Cmd, error) {
 	// OCTOP_PORT selects the free port for this process and is not saved.
 	cmd := exec.Command(py, launch, "run")
 	cmd.Dir = root
-	mustEnv(cmd, map[string]string{
+	mustEnv(cmd, companyAccountEnv(map[string]string{
 		"OCTOP_HOME":           octopHome(),
 		"OCTOP_GREEN_PACKAGES": filepath.Join(root, "packages"),
 		"OCTOP_PORT":           strconv.Itoa(port),
 		"PYTHONNOUSERSITE":     "1",
 		"PYTHONPATH":           "",
-	})
+	}))
 	configureProcGroup(cmd)
 	if runtime.GOOS == "linux" {
 		// The Linux desktop release has no server terminal; the shell owns status
@@ -242,8 +242,17 @@ func octopAlreadyRunning(base string) bool {
 		OK            bool            `json:"ok"`
 		UsersLoaded   json.RawMessage `json:"users_loaded"`
 		AgentsRunning json.RawMessage `json:"agents_running"`
+		CompanyMode   string          `json:"company_auth_mode"`
+		CompanyURL    string          `json:"company_auth_url"`
 	}
 	if json.Unmarshal(body, &payload) != nil {
+		return false
+	}
+	if companyAccountURL != "" {
+		if payload.CompanyMode != "client" || strings.TrimRight(payload.CompanyURL, "/") != strings.TrimRight(companyAccountURL, "/") {
+			return false
+		}
+	} else if payload.CompanyMode == "client" || payload.CompanyMode == "authority" {
 		return false
 	}
 	return payload.OK && len(payload.UsersLoaded) > 0 && len(payload.AgentsRunning) > 0

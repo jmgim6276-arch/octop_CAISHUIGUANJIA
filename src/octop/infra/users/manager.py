@@ -883,5 +883,15 @@ class UserManager:
     def _remove_user_files(self, user_id: int, username: str) -> None:
         from octop.infra.users.profile_avatar import delete_profile_avatar
 
-        self._remove_paths([self._services.paths.user_dir(username)])
+        self._remove_paths(
+            [
+                self._services.paths.user_dir(username),
+                self._services.paths.customers_dir / str(user_id),
+            ]
+        )
         delete_profile_avatar(self._services.paths.user_avatars_dir, str(user_id))
+        self._services.settings_repo.delete(f"customer_archive:{user_id}")
+        with self._services.db.transaction() as conn:
+            conn.execute(
+                "DELETE FROM settings WHERE key LIKE ?", (f"customer_archive_cursor:{user_id}:%",)
+            )

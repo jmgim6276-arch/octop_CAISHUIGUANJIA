@@ -1,0 +1,153 @@
+"""Distribution uses real company entitlement checks and the production JWT middleware."""
+
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from octop.api.routers.company_content import router
+from octop.config import OctopConfig
+from octop.infra.auth.tokens import sign_token
+from octop.infra.company_accounts.service import CompanyAccounts
+from octop.infra.content.authority import ContentAuthority
+from octop.infra.content.release import build_release
+from octop.infra.db.migrate import run_migrations
+from octop.infra.db.pool import SqlitePool
+from octop.infra.db.services import RepoBundle, SharedServices
+from octop.infra.users.manager import UserManager
+from octop.infra.utils.paths import PathLayout
+from tests.unit.test_company_accounts import app_for
+from tests.unit.test_company_content_release import source_fixture  # noqa: F401
+
+
+@pytest.fixture
+async def system(tmp_path):
+    paths = PathLayout(tmp_path / "authority")
+    db = SqlitePool(paths.db)
+    run_migrations(db)
+    services = SharedServices(
+        paths, OctopConfig(company_auth_mode="authority"), RepoBundle.from_pool(db)
+    )
+    secret = services.secret_repo.get_or_create("jwt", lambda: b"x" * 32)
+    users = UserManager(services)
+    operator = await users.create(username="operator", password="FictionalSecure617!", role="admin")
+    server = SimpleNamespace(
+        services=services, user_manager=users, _started=True, database_bound=True
+    )
+    app = app_for(server)
+    app.include_router(router, prefix="/api")
+    auth = CompanyAccounts(services, users)
+    account = await auth.provision(
+        operator,
+        name="Fictional Customer",
+        contact="QA",
+        expires_at=int(time.time()) + 86400,
+        username="customer",
+        password="FictionalSecure617!",
+    )
+    login = await auth.login(
+        "customer", "FictionalSecure617!", "fictional-device-0001", "QA device"
+    )
+    operator_token = sign_token(
+        secret, sub=operator.id, uname=operator.username, role="admin", ttl_seconds=3600
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield (
+            client,
+            ContentAuthority(services, users),
+            auth,
+            operator,
+            account,
+            login["session_token"],
+            operator_token,
+            app,
+        )
+    db.close()
+
+
+async def test_company_content_full_operator_and_customer_flow(system, source):
+    client, content, accounts, actor, account, customer_token, operator_token, _ = system
+    operator_headers = {"Authorization": "Bearer " + operator_token}
+    customer_headers = {"Authorization": "Bearer " + customer_token}
+    payload, _ = build_release(source, content.publisher.signing_key)
+    response = await client.post(
+        "/api/content-admin/drafts", content=payload, headers=operator_headers
+    )
+    assert response.status_code == 201, response.text
+    draft = response.json()
+    response = await client.post(
+        f"/api/content-admin/drafts/{draft['id']}/publish",
+        json={"revision": draft["revision"], "notes": "QA release"},
+        headers=operator_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert (await client.get("/api/company-content/latest", headers=customer_headers)).json()[
+        "release"
+    ] is None
+    assert (
+        await client.post("/api/content-admin/releases/1.0.0/promote", headers=operator_headers)
+    ).status_code == 204
+    response = await client.get("/api/company-content/latest", headers=customer_headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["release"]["signature"]["release"]["version"] == "1.0.0"
+    response = await client.get(
+        "/api/company-content/download?version=1.0.0", headers=customer_headers
+    )
+    assert response.status_code == 200 and response.content == payload
+    response = await client.post(
+        "/api/company-content/receipt",
+        json={"version": "1.0.0", "status": "installed"},
+        headers=customer_headers,
+    )
+    assert response.status_code == 204, response.text
+    assert (await client.get("/api/content-admin", headers=operator_headers)).json()["receipts"][0][
+        "account_id"
+    ] == account["account_id"]
+    accounts.update(actor, account["account_id"], name="QA", contact="", expires_at=1, enabled=True)
+    assert (
+        await client.get("/api/company-content/download?version=1.0.0", headers=customer_headers)
+    ).status_code == 403
+
+
+async def test_missing_revoked_or_wrong_token_cannot_download_or_publish(system, source):
+    client, content, accounts, _, _, customer_token, operator_token, _ = system
+    payload, _ = build_release(source, content.publisher.signing_key)
+    draft = content.publisher.import_draft(payload)
+    content.publisher.publish_test(draft["id"], draft["revision"], notes="QA")
+    content.publisher.transition("1.0.0", "promote")
+    for token in ("", "invalid", operator_token):
+        response = await client.get(
+            "/api/company-content/download?version=1.0.0",
+            headers={"Authorization": "Bearer " + token},
+        )
+        assert response.status_code in {401, 403}
+    assert (
+        await client.get(
+            "/api/content-admin", headers={"Authorization": "Bearer " + customer_token}
+        )
+    ).status_code == 401
+    accounts.logout(customer_token)
+    assert (
+        await client.get(
+            "/api/company-content/download?version=1.0.0",
+            headers={"Authorization": "Bearer " + customer_token},
+        )
+    ).status_code == 401
+
+
+async def test_unknown_telemetry_is_rejected_and_openapi_has_typed_upload(system):
+    client, _, _, _, _, customer_token, _, app = system
+    response = await client.post(
+        "/api/company-content/receipt",
+        headers={"Authorization": "Bearer " + customer_token},
+        json={"version": "1.0.0", "status": "installed", "business_file": "not allowed"},
+    )
+    assert response.status_code == 422
+    schema = app.openapi()
+    upload = schema["paths"]["/api/content-admin/drafts"]["post"]
+    assert upload["requestBody"]["content"]["application/zip"]["schema"]["format"] == "binary"
+    assert "application/json" in upload["responses"]["201"]["content"]

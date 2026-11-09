@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from octop.infra.auth.ldap.service import LdapAuthService
     from octop.infra.auth.ldap.throttle import LdapBindThrottle
     from octop.infra.auth.sso.service import SsoService
+    from octop.infra.content.service import ContentUpdates
     from octop.infra.db.services import SharedServices
     from octop.infra.history.trajectory.service import TrajectoryService
 
@@ -292,6 +293,7 @@ class AppRuntime:
     trajectory_service: TrajectoryService | None = None
     history_archive: Any | None = None
     bridge_manager: Any | None = None
+    content_updates: ContentUpdates | None = None
 
     def replace_services(self, services: SharedServices, config: OctopConfig) -> None:
         """Retarget all runtime singletons onto a new SharedServices / config.
@@ -490,10 +492,11 @@ class OctopServer:
         from octop.infra.errors import OctopError  # noqa: PLC0415
         from octop.infra.setup.company_models import provision_company_provider  # noqa: PLC0415
 
-        try:
-            provision_company_provider(self.services)
-        except OctopError as exc:
-            logger.warning("company model provisioning unavailable (%s)", exc.code)
+        if config.company_auth_mode == "local":
+            try:
+                provision_company_provider(self.services)
+            except OctopError as exc:
+                logger.warning("company model provisioning unavailable (%s)", exc.code)
 
         from octop.infra.utils.browser_media import (  # noqa: PLC0415
             configure_browser_idle_timeout,
@@ -544,6 +547,7 @@ class OctopServer:
 
         gateway = Gateway(
             agent_manager=registry,
+            customer_services=self.services,
             repos=self.services.repos,
             trajectory_service=trajectory_service,
             history_archive=history_archive,
@@ -605,6 +609,9 @@ class OctopServer:
         )
         registry.set_proactive_scheduler(proactive_scheduler)
 
+        from octop.infra.content.install import ContentInstaller
+
+        await ContentInstaller(self.services, registry).recover_before_boot()
         await registry.boot()
         registry.schedule_idle_reclaim_sweep()
         await gateway.refresh_media_backends()
@@ -667,6 +674,10 @@ class OctopServer:
             self.services.provider_repo,
         )
         resume_pending_index_jobs(self.services)
+        from octop.infra.customers.worker import CustomerWorker
+
+        self.customer_worker = CustomerWorker(self)
+        self.customer_worker.start()
 
         # Resume Bridge links that opted into auto-reconnect (best-effort).
         async def _resume_bridges() -> None:
@@ -749,6 +760,9 @@ class OctopServer:
         if not self._started:
             return
         try:
+            worker = getattr(self, "customer_worker", None)
+            if worker is not None:
+                await worker.stop()
             from octop.infra.connectors.gateway import agently_auth
 
             await agently_auth.close()

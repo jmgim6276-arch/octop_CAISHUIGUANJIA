@@ -4,6 +4,7 @@ import { OctopEmptyMascot } from "../EmptyState";
 import styles from "./BootOfflinePanel.module.less";
 
 interface BootOfflinePanelProps {
+  subtitleKey?: string;
   /** Defaults to a full page reload. */
   onRetry?: () => void;
 }
@@ -12,7 +13,10 @@ interface BootOfflinePanelProps {
  * Full-viewport panel when startup health / setup / auth probes cannot reach
  * the API (offline or backend down). Prefer this over a blank spinner shell.
  */
-export default function BootOfflinePanel({ onRetry }: BootOfflinePanelProps) {
+export default function BootOfflinePanel({
+  onRetry,
+  subtitleKey,
+}: BootOfflinePanelProps) {
   const { t } = useTranslation();
 
   const handleRetry = () => {
@@ -29,7 +33,7 @@ export default function BootOfflinePanel({ onRetry }: BootOfflinePanelProps) {
         className={styles.result}
         icon={<OctopEmptyMascot />}
         title={t("errors.offlineTitle")}
-        subTitle={t("errors.offlineSubtitle")}
+        subTitle={t(subtitleKey ?? "errors.offlineSubtitle")}
         extra={
           <Button type="primary" onClick={handleRetry}>
             {t("errors.retry")}

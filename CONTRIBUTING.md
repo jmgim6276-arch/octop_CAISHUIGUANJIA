@@ -1,3 +1,5 @@
+> 财税管家 Windows 开发请先阅读 [独立开发指南](README.windows-dev.md)，使用 `setup-dev.cmd` 和 `dev.cmd`，保留 Windows 提交钩子。以下为上游通用贡献流程；本分支 PR 目标为公司仓库 `develop`。
+
 # Contributing to Octop
 
 Thank you for your interest in contributing! Octop is the control-plane application in the [Octop Harness](https://github.com/TencentCloud) ecosystem.

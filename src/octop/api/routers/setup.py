@@ -115,6 +115,9 @@ def _setup_password_required(server: Any) -> bool:
 
 
 def _enforce_wizard_open(server: Any) -> None:
+    cfg = server.services.config if server.services else server.config
+    if getattr(cfg, "company_auth_mode", "local") == "client":
+        raise OctopError(ErrorCode.FORBIDDEN, "company client uses company login")
     um = server.user_manager
     if um is not None and um.count() != 0:
         raise OctopError(ErrorCode.SETUP_REQUIRED, "setup already completed", status=410)
@@ -272,11 +275,19 @@ async def status(server: Any = Depends(get_server)) -> dict[str, Any]:
     password_required = _setup_password_required(server)
     um = server.user_manager
     setup_required = um is None or um.count() == 0
+    if (
+        server.services
+        and getattr(server.services.config, "company_auth_mode", "local") == "client"
+    ):
+        setup_required = False
     database_driver = None
     if server.database_bound and server.services is not None:
         database_driver = server.services.config.database.driver
     return {
         "setup_required": setup_required,
+        "company_auth_mode": getattr(server.services.config, "company_auth_mode", "local")
+        if server.services
+        else "local",
         "wizard_password_required": password_required,
         "wizard_password_exists": (
             password_required and _wizard.read_password(Path.home()) is not None

@@ -1,0 +1,68 @@
+{
+  "skill_name": "audit-report-checker",
+  "version": "2",
+  "evals": [
+    {
+      "id": 1,
+      "name": "分体式合并报告",
+      "type": "分体式目录(8表合并报告)",
+      "prompt": "帮我检查 /path/to/your/split-format-audit-report/ 目录下的审计报告，这是分体式的（封面/正文/报表/附注分文件），看看有没有勾稽错误、加总错误或文本格式问题",
+      "files": ["/path/to/your/split-format-audit-report/"],
+      "assertions": [
+        {"text": "正确触发 skill 并读 SKILL.md"},
+        {"text": "成功调用 parse_report.py 生成 report.md + extracted_tables.json"},
+        {"text": "Claude Step2 手写/校验 manifest.json + note_map.json"},
+        {"text": "apply_manifest 生成 statements.json"},
+        {"text": "成功调用 run_check.py（L1 报表间勾稽 + scan 横加竖加 + AI 表注勾稽）"},
+        {"text": "Claude Step5 终审语义复核（误报删除、真错保留）"},
+        {"text": "成功调用 export_report.py 生成 7sheet Excel + Markdown"},
+        {"text": "资产负债表资产=负债+权益恒等式验证"}
+      ]
+    },
+    {
+      "id": 2,
+      "name": "合体式大文件",
+      "type": "合体式单体PDF(128页)",
+      "prompt": "核查 /path/to/your/merged-pdf-audit-report.pdf 这份128页的合体报告，重点看勾稽关系和数字加总",
+      "files": ["/path/to/your/merged-pdf-audit-report.pdf"],
+      "assertions": [
+        {"text": "Claude Step2 手写/校验 manifest.json + note_map.json"},
+        {"text": "apply_manifest 生成 statements.json"},
+        {"text": "L1 报表间勾稽执行"},
+        {"text": "run_check scan + AI 标注覆盖横加竖加"},
+        {"text": "Claude Step5 终审语义复核"},
+        {"text": "export 生成 7sheet Excel + Markdown 报告"}
+      ]
+    },
+    {
+      "id": 3,
+      "name": "附注-only文档",
+      "type": "附注-only docx(无四表)",
+      "prompt": "看看 /path/to/your/notes-only.docx 这份附注有没有问题",
+      "files": ["/path/to/your/notes-only.docx"],
+      "assertions": [
+        {"text": "识别为附注-only，正确跳过报表间/表注勾稽"},
+        {"text": "执行附注内勾稽 + scan 横加竖加 + 文本格式"},
+        {"text": "Claude Step5 语义复核"},
+        {"text": "不因缺少四表而崩溃"},
+        {"text": "export 生成 7sheet Excel + Markdown 报告"}
+      ]
+    },
+    {
+      "id": 4,
+      "name": "单体已知错误样本",
+      "type": "单体PDF(小贷公司)",
+      "prompt": "检查 /path/to/your/single-entity-audit-report.pdf 找出里面的勾稽或文本问题",
+      "files": ["/path/to/your/single-entity-audit-report.pdf"],
+      "assertions": [
+        {"text": "识别为单体报告（4表）"},
+        {"text": "Claude Step2 手写/校验 manifest.json + note_map.json"},
+        {"text": "apply_manifest 生成 statements.json"},
+        {"text": "L1 报表间勾稽执行"},
+        {"text": "scan + AI 表注勾稽/横加竖加"},
+        {"text": "Claude Step5 终审语义复核"},
+        {"text": "export 生成 7sheet Excel + Markdown，问题有具体位置和数值"}
+      ]
+    }
+  ]
+}

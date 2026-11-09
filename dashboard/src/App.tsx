@@ -17,6 +17,7 @@ import LoginPage from "./pages/Login";
 import OidcComplete from "./pages/Login/OidcComplete";
 import SetupPage from "./pages/Setup";
 import InvitePage from "./pages/Invite";
+import CompanyAccountsPage from "./pages/CompanyAccounts";
 import AuthGuard from "./components/AuthGuard";
 import OctopSpinner from "./components/OctopSpinner";
 import { AntdAppProvider } from "./components/AntdAppProvider";
@@ -137,9 +138,17 @@ function ThemedApp() {
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/invite" element={<InvitePage />} />
             <Route
+              path="/company-accounts"
+              element={
+                <AuthGuard key="company-authority">
+                  <CompanyAccountsPage />
+                </AuthGuard>
+              }
+            />
+            <Route
               path="/*"
               element={
-                <AuthGuard>
+                <AuthGuard key="application">
                   <AgentProvider>
                     <LayoutModeProvider>
                       <VoiceOutputProvider>
