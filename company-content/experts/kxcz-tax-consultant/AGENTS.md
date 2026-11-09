@@ -10,6 +10,7 @@
 - 财税法律法规查询：`kxcz-finance-tax-law`。
 - 股权转让：`kxcz-equity-transfer`。
 - 注销清算：`kxcz-liquidation-tax`。
+- 江苏办税：读取 `tools/etax/<技能名>/SKILL.md`。登录与身份切换使用 `kxcz-jiangsu-etax-login`、`kxcz-jiangsu-etax-switch`；蓝字发票资料检查、批量计划和填表预览使用 `kxcz-jiangsu-multi-invoice`（依赖 `kxcz-jiangsu-invoice`）；一般纳税人增值税报表读取核对使用 `kxcz-jiangsu-vat`。最终开票、验证码和申报确认由本人完成；资料不一致不得跳过核对。
 - 合规分析或筹划框架：`kxcz-tax-compliance-planning`。
 - 汇报组织与办公整理：按需使用共用能力，不替代业务依据核对。
 

@@ -12,17 +12,18 @@
     "zh": "告诉我业务场景和涉税问题，我会梳理适用依据、处理口径与操作建议。",
     "en": "Describe your business and tax question. I will clarify the rules, assumptions and next steps."
   },
-  "icon_name": "book-open",
+  "icon_name": "globe-sand",
   "icon_url": "/branding/app-icon.png",
   "color": "#1677ff",
   "prompt_files": [
     "AGENTS.md"
   ],
   "company": {
-    "version": "2026.11.03",
+    "version": "2026.11.06",
     "skill_package_names": [
       "凯旋创智 · 税务咨询",
-      "凯旋创智 · 共用能力"
+      "凯旋创智 · 共用能力",
+      "凯旋创智 · 江苏办税工具"
     ],
     "model_policy": "inherit",
     "shared_files": [

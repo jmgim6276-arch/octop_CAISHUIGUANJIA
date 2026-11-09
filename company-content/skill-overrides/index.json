@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.04",
+  "version": "2026.11.06",
   "apply": "python scripts/windows/apply_company_repairs.py --apply",
   "dependency_setup": "setup-dev.cmd",
   "scope": "isolated-development-only",
@@ -90,12 +90,44 @@
       "slug": "kxcz-liquidation-tax",
       "files": [
         {
+          "path": "assets/清算所得税工作底稿模板.md",
+          "sha256": "5b928017443de4b0ac8aba71a7fbc6edb2673d45ac2c29bc1d26e174d69c4560"
+        },
+        {
+          "path": "references/01-税法依据汇编.md",
+          "sha256": "3c34d3623bca2f749c6e551c3c9ce1a4c44003f9339c74fa501c9bd59f05e75e"
+        },
+        {
+          "path": "references/02-计算公式与口径.md",
+          "sha256": "153716ab3fbb3c70a885f954ede7f24cfc9a7e858c53ca8d68b3d17496f53680"
+        },
+        {
+          "path": "references/03-税种清算清单.md",
+          "sha256": "31b31069c10ca3d70d7a09054a5abe05a97c781939980fd28cbc351b6d4857ac"
+        },
+        {
+          "path": "references/04-主体类型差异.md",
+          "sha256": "8abada98ca9175d7e6f91fd363e2a2d355529d8164efcc0f92333467c6d2e421"
+        },
+        {
+          "path": "references/05-注销程序与资料.md",
+          "sha256": "7dcc82dc68ca73f8a8c661502e9cbf71ce139b0f7f94623c3878062ea77eaebe"
+        },
+        {
+          "path": "references/06-公司版计算入口.md",
+          "sha256": "9bebc06ea22e77d778057d7e3ac54ddabdc970db7d328c3bc12449798c5b0519"
+        },
+        {
           "path": "scripts/liquidation_arithmetic.py",
           "sha256": "6692d4b9b6f8abf0c5a85e8bd5ec9b52cfe0e66ca52ea9d16dc7be963dab73bd"
         },
         {
+          "path": "scripts/qingsuan_calculator.py",
+          "sha256": "0bf18459617e97fe8f5100ad6a655ab7ef694773617c23c483129591d3bda238"
+        },
+        {
           "path": "SKILL.md",
-          "sha256": "a4997dab17aa3659bf068f4c174d6ffb9acb448b2d26b41058753d3d94e24790"
+          "sha256": "0b38d36481c46c4cb36c5e63d87483b8feb642e37c825766044ff5a7e48f7c86"
         }
       ]
     },

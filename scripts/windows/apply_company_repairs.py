@@ -46,14 +46,26 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--username", default="wang")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--skill", action="append", help="Apply only this skill; repeat to select several"
+    )
+    parser.add_argument(
+        "--state-dir", type=Path, default=STATE, help="Receipt/backup folder under .dev-state"
+    )
     args = parser.parse_args()
     cases = json.loads(
         (ROOT / "company-content/acceptance/all-skills-20261104/cases.json").read_text("utf-8")
     )["cases"]
     packages = {item["slug"]: item["package"] for item in cases}
-    backups = STATE / "backups"
+    selected = set(args.skill or [])
+    if selected - packages.keys():
+        raise ValueError(f"Unknown skills: {sorted(selected - packages.keys())}")
+    state = args.state_dir.resolve()
+    if not state.is_relative_to((ROOT / ".dev-state").resolve()):
+        raise ValueError("Receipt/backup folder must stay under this checkout's .dev-state")
+    backups = state / "backups"
     backups.mkdir(parents=True, exist_ok=True)
-    receipt_file = STATE / ("applied.json" if args.apply else "planned.json")
+    receipt_file = state / ("applied.json" if args.apply else "planned.json")
     receipt: dict = (
         json.loads(receipt_file.read_text("utf-8"))
         if args.apply and receipt_file.exists()
@@ -75,6 +87,13 @@ async def main() -> None:
             )
             for aid in AGENTS
         }
+        if selected:
+            selected_packages = {packages[slug] for slug in selected}
+            bound = {
+                aid: set(json.loads(raw or "[]"))
+                for aid, raw in conn.execute("SELECT agent_id,skill_package_ids FROM agents")
+            }
+            configs = {aid: cfg for aid, cfg in configs.items() if bound[aid] & selected_packages}
     async with httpx.AsyncClient(
         base_url=API, headers={"Authorization": f"Bearer {token}"}, timeout=180, trust_env=False
     ) as client:
@@ -82,6 +101,8 @@ async def main() -> None:
             if not overlay.is_dir():
                 continue
             slug = overlay.name
+            if selected and slug not in selected:
+                continue
             package = packages[slug]
             source = ROOT / ".dev-data/skill-packages" / package / "skills" / slug
             original = files_in(source)
@@ -132,7 +153,7 @@ async def main() -> None:
                 json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8"
             )
         if args.apply:
-            for aid, config in configs.items():
+            for aid, config in ({} if selected else configs).items():
                 location = Path(config["workspace_dir"])
                 workspace = BackendWorkspace(
                     resolve_backend(config["backend"], workspace_dir=location),
@@ -173,7 +194,7 @@ async def main() -> None:
             response = await client.get("/experts/published")
             response.raise_for_status()
             for expert in response.json():
-                if expert.get("source_agent_id") not in AGENTS:
+                if expert.get("source_agent_id") not in configs:
                     continue
                 eid = expert.get("expert_id") or expert["id"]
                 refreshed = await client.post(f"/experts/published/{eid}/refresh", json={})

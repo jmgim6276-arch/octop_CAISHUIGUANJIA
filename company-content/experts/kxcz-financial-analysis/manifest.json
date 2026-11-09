@@ -12,17 +12,18 @@
     "zh": "上传财务报表或经营数据，我会核对口径，分析利润、现金流和成本变化。",
     "en": "Share statements or business data. I will check consistency and analyze profit, cash flow and costs."
   },
-  "icon_name": "chart-no-axes-combined",
+  "icon_name": "globe-sand",
   "icon_url": "/branding/app-icon.png",
   "color": "#1677ff",
   "prompt_files": [
     "AGENTS.md"
   ],
   "company": {
-    "version": "2026.11.03",
+    "version": "2026.11.06",
     "skill_package_names": [
       "凯旋创智 · 财务经营分析",
-      "凯旋创智 · 共用能力"
+      "凯旋创智 · 共用能力",
+      "凯旋创智 · 抖店电商核算"
     ],
     "model_policy": "inherit",
     "shared_files": [

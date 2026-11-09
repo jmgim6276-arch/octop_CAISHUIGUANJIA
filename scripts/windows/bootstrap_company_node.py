@@ -18,9 +18,24 @@ def main() -> None:
     for name in ("package.json", "package-lock.json"):
         shutil.copyfile(ROOT / "company-content/node-runtime" / name, destination / name)
     subprocess.run(
-        [npm, "ci", "--prefix", str(destination), "--no-audit", "--no-fund"],
+        # The pinned better-sqlite3 13 bundle includes platform prebuilds.
+        # Avoid npm's implicit node-gyp rebuild on Windows machines without MSVC.
+        [npm, "ci", "--prefix", str(destination), "--ignore-scripts", "--no-audit", "--no-fund"],
         check=True,
         timeout=300,
+    )
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("Node.js is required to verify company skill dependencies")
+    subprocess.run(
+        [
+            node,
+            "-e",
+            "const D=require('better-sqlite3');const db=new D(':memory:');if(db.prepare('select 1 as n').get().n!==1)process.exit(1);db.close();require('exceljs');require('playwright-core');console.log('Company Node dependencies verified');",
+        ],
+        cwd=destination,
+        check=True,
+        timeout=30,
     )
 
 

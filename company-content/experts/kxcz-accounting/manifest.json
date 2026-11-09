@@ -12,17 +12,18 @@
     "zh": "提供业务单据、账表或会计问题，我会核对口径，协助形成分录、凭证和报表底稿。",
     "en": "Share transactions, ledgers or an accounting question to prepare traceable entries and workpapers."
   },
-  "icon_name": "book-open",
+  "icon_name": "globe-sand",
   "icon_url": "/branding/app-icon.png",
   "color": "#1677ff",
   "prompt_files": [
     "AGENTS.md"
   ],
   "company": {
-    "version": "2026.11.03",
+    "version": "2026.11.06",
     "skill_package_names": [
       "凯旋创智 · 财务会计",
-      "凯旋创智 · 共用能力"
+      "凯旋创智 · 共用能力",
+      "凯旋创智 · 财务日常工作流"
     ],
     "model_policy": "inherit",
     "shared_files": [

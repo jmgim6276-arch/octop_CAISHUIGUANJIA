@@ -4,6 +4,7 @@
   "private": true,
   "dependencies": {
     "better-sqlite3": "13.0.3",
-    "exceljs": "4.4.0"
+    "exceljs": "4.4.0",
+    "playwright-core": "1.64.1"
   }
 }

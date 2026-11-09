@@ -1,0 +1,33 @@
+{
+  "version": "2026.11.06",
+  "package_name": "凯旋创智 · 抖店电商核算",
+  "target_expert": "kxcz-financial-analysis",
+  "skills": [
+    {
+      "slug": "kxcz-doudian-accounting",
+      "title": "抖店电商核算",
+      "source_sha256": "7b9c4c60585cc8d5a9e377d94aec33111ad4161e976a017e58c34dec865ce16c",
+      "status": "offline_verified_online_pending",
+      "files": {
+        "scripts/10_build_pnl.js": "53886407062f53782e988f5409dc4bc80f44a24b3857ec36c81f87d8c5ebd492",
+        "scripts/adapters/doudian/01_login.js": "14228300457d8b1436b2decd2a7a71a3a5ea385e37d73e84755bc0fe62efe53c",
+        "scripts/adapters/doudian/02_harvest_orders.js": "9d39e7d4deb36354863c7ab2319f863180aebcc7b446a4fa141762ee3d8150c3",
+        "scripts/adapters/doudian/03_harvest_bills.js": "bb66096beef8bb074b74876b2de325494c8abd49b8364f3e713123e8c432a8cb",
+        "scripts/adapters/doudian/04_harvest_ads.js": "a463ff60e52c8147ec1a817f6c9e9f662a42dacfd733ca62bf7b13eb0aefee80",
+        "scripts/adapters/doudian/adapter.json": "01dc96b7b0c374e9776870bed33285c0e7fdd06b2abf9ec560467eedf9c4c7e7",
+        "scripts/adapters/file-import/import.js": "361744a3c1faa9b6620bdb18fdd66368c6557cb8a970c517d4f2e48920e3a7a1",
+        "scripts/adapters/file-import/mappings/cn-fees.json": "6da3efa15a13faf56df57e16585952834baa09589e4f6b88fc36a2f0e18db3a4",
+        "scripts/adapters/file-import/mappings/cn-settlements.json": "13bd24b64ea3f03381d98d78bcbb97abf71c8c3e61b8836a189f4acad0b723e9",
+        "scripts/adapters/file-import/mappings/doudian-orders.json": "1b1b814443f6a4a225dc291aaca4369138ae5459f13769d9bf7c919c631dacbd",
+        "scripts/config.example.json": "c40bb4813bf96bb70260657dde7526758475593f58ed7238dd4e5b538cc2f6e5",
+        "scripts/engine/build.js": "3a5762246c4c230d2ce00a39b6ba979d1a03b0afe6142c0e3ba215bd4c758e19",
+        "scripts/engine/calc.js": "56a2bb7b72fd42b4c81e9940256b90b86e095cbecec893005dedf568c4d3aeb8",
+        "scripts/engine/model.js": "cf07f4c58b29bade0ebd960d8aed9334f5fdba4d2603b849e7be8b0b700aab86",
+        "scripts/engine/statement.js": "a5e25daf556ab2d3f2ec6279d0e05b1fbfc1e389898a6ef35b2a2f7a79aa0e48",
+        "scripts/engine/validate-report.js": "f2755af9933cbff6a9216daa20221736170dc6c3d6400dea6718f332d023bc2e",
+        "scripts/lib.js": "2738ef5a592c0ca24e4e75e17cb88ef66e9a556e76fe4797e7d91d7ffcd2fa77",
+        "SKILL.md": "7f0bc9b64774b674c66787aa86a3e26d1ccc5801a1e9642926a61c3ac5cbf937"
+      }
+    }
+  ]
+}

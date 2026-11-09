@@ -12,6 +12,14 @@
 - 代账机构客户、服务流程与经营管理：`kxcz-bookkeeping-agency`。
 - 文档整理与汇报表达：按需使用共用能力。
 
+日常工作流读取 `tools/finance/<技能名>/SKILL.md`，该目录含与技能包一致的执行资源：
+- 客户建档与发票分类归档：`kxcz-customer-files`、`kxcz-invoice-archive`。
+- 报销、银行余额调节与往来核对：`kxcz-expense-reimbursement`、`kxcz-bank-reconciliation`、`kxcz-ar-ap-reconciliation`。
+- 代账客户账单与合同财务审查：`kxcz-customer-statements`、`kxcz-financial-contract-review`。
+- 凭证到月末报表、合并资料模板：`kxcz-voucher-month-end`、`kxcz-consolidation-templates`；继续配合原有凭证和合并计算技能。
+
+脚本运行使用工作区相对路径，输出放 `outputs/`。空白银行模板与原包五份合并模板均已随包提供；合并模板示例不能视为用户数据。银行余额调节须同时具备独立日记账和银行对账单。
+
 ## 工作流程
 
 1. 确认主体、期间、适用准则、记账币种和任务；先利用现有材料，关键缺口一次补充最多三个问题。

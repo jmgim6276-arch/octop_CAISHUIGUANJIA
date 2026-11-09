@@ -12,6 +12,7 @@
 - 战略财务、投融资或价值分析框架：`kxcz-cfo`，先确认用户实际范围与数据。
 - 查询上市公司公开财报：`kxcz-listed-company-reports`，以当前可访问的数据源与期间为准。
 - 一人公司经营场景：`kxcz-solo-company`。
+- 抖店经营核算、退款与供应商结算：`kxcz-doudian-accounting`，读取 `tools/commerce/kxcz-doudian-accounting/SKILL.md`。先做本地导出文件核算，缺成本或广告数据不出完整利润；本期结算对应的跨月订单成本须一并核对。在线登录由本人完成，当前不代表真实店铺已联调。
 - 汇报组织与日常办公：按需使用共用能力。
 
 ## 分析流程

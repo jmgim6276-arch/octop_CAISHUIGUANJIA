@@ -1,0 +1,63 @@
+{
+  "version": "2026.11.06",
+  "package_name": "凯旋创智 · 江苏办税工具",
+  "target_expert": "kxcz-tax-consultant",
+  "skills": [
+    {
+      "slug": "kxcz-jiangsu-etax-login",
+      "title": "江苏电子税务局登录",
+      "source_sha256": "1ff4c9e1f539ccd16451dc12d1744276229a3e7ffe9437deb26d8e106c744685",
+      "status": "offline_verified_online_pending",
+      "files": {
+        "scripts/cdp.mjs": "f9c846cb424533e4a2935c0607ac97721c5a35369416fcaadd0b537472f7aa99",
+        "scripts/etax-login.mjs": "dee103fc1ae76bc27b2ebc720b1ae02511e9068e10b462d6b439c7f28d519260",
+        "SKILL.md": "5adefdadc4481182877e9df7240632290ddfff91bb8eb5d2001aa8597c0c9976"
+      }
+    },
+    {
+      "slug": "kxcz-jiangsu-etax-switch",
+      "title": "江苏办税身份切换",
+      "source_sha256": "82054c4c8ae37b3006756b3be82a652dc9b550036357b349be3c4c14bac7a260",
+      "status": "offline_verified_online_pending",
+      "files": {
+        "scripts/cdp.mjs": "f9c846cb424533e4a2935c0607ac97721c5a35369416fcaadd0b537472f7aa99",
+        "scripts/etax-switch.mjs": "61a42ed8a852b81240711aa5fad7907a84203bcdb6de014fca4c30d2da67c263",
+        "SKILL.md": "c3fbad3d49a108dcd01e7eae44d42b727bcf92d4600e1ff0e29228bc75b57244"
+      }
+    },
+    {
+      "slug": "kxcz-jiangsu-invoice",
+      "title": "江苏蓝字发票填开",
+      "source_sha256": "f76f95e1f2be3c72b1bbe8d992e279cd3a1046da7ab2bd3967777b81b5e80f84",
+      "status": "offline_verified_online_pending",
+      "files": {
+        "scripts/complete_invoice_face_auth.js": "3f31e90a2cec8e3c80a2d2a077a445287401e98d1548dfd2e7f956f6afebb388",
+        "SKILL.md": "482797e74a2de66a6667aa07540e7d21b7cd79602b76577251c9c48194dc29b5"
+      }
+    },
+    {
+      "slug": "kxcz-jiangsu-multi-invoice",
+      "title": "江苏多单位开票核对",
+      "source_sha256": "3f0290cf9817963a624c0c0fd9188d6ae7cf8d2dfc9259dc3e585781200f61ca",
+      "status": "offline_verified_online_pending",
+      "files": {
+        "references/invoice-schema.md": "59511edea675827e2c95a1e12ecc8c6820b26867a12f56a27c9210f07da5066f",
+        "references/units.example.json": "daf70bbdcf9949ee0a522a5f9ae724497a075a4b78e9a3072ca72c1761139728",
+        "scripts/duokaipiao.mjs": "8835d7d4070e37fbbe4df660da3b3a0d8c2287d84a4bc76e2b275e679ae37716",
+        "SKILL.md": "c9b40209ad1042d2546a1d43586630d2e6bb906ad30f0773fd8424acdfc71ae9"
+      }
+    },
+    {
+      "slug": "kxcz-jiangsu-vat",
+      "title": "江苏一般纳税人增值税申报核对",
+      "source_sha256": "8e93f6fe5c8444b9591ba136fdeb42b7e5dc8eda8a0aac8075cfd1fe0ae0d632",
+      "status": "offline_verified_online_pending",
+      "files": {
+        "scripts/cdp.mjs": "bf265fb6df2369c003047295742f94256d0b4a11755dae65c35716b9251d122a",
+        "scripts/vat-declare.mjs": "7388ee757872cc9075b8360a35aee7d840e861a51f05d0a3e67ff0319a8cfb62",
+        "skill.config.json": "e05b20994249f3b2f2382b40b398774efdd64838a9100791ca33a442bae157b7",
+        "SKILL.md": "3c6bf0bd89c76b1af22bf2147348bf10d1a0d3608afab7b2be8412da5b07e9b2"
+      }
+    }
+  ]
+}
