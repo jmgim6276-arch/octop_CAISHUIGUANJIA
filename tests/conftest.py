@@ -81,6 +81,8 @@ def _isolated_user_home(
     Required for xdist so workers never share ``~/.kxcz`` / CLI state.
     """
     home = tmp_path_factory.mktemp("user-home")
+    # A caller's data-home override must not defeat the per-test HOME isolation.
+    monkeypatch.delenv("OCTOP_HOME", raising=False)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("OCTOP_WORKSPACES_DIR", str(home / "Downloads" / ".kxcz"))

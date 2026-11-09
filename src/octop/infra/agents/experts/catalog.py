@@ -86,13 +86,14 @@ _FALLBACK_BUNDLED_AVATAR_IDS = frozenset(
 
 
 def bundled_avatars_dir() -> Path | None:
-    """Locate ``dashboard/public/experts/avatars`` relative to this package."""
+    """Find avatars in a source checkout or the dashboard shipped in a wheel."""
     # catalog.py → experts → agents → infra → octop → src → Octop/
     for parent in Path(__file__).resolve().parents:
         candidate = parent / "dashboard" / "public" / "experts" / "avatars"
         if candidate.is_dir():
             return candidate
-    return None
+    packaged = Path(__file__).resolve().parents[3] / "dashboard" / "experts" / "avatars"
+    return packaged if packaged.is_dir() else None
 
 
 def discover_bundled_avatar_ids(avatars_dir: Path | None = None) -> frozenset[str]:

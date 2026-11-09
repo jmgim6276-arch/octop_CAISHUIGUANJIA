@@ -22,9 +22,9 @@ async def test_enable_without_weights_is_rejected(
 ) -> None:
     """Enabling a model that was never downloaded must not persist enabled=True."""
     client, _server, auth = env
-    from octop.infra.agents.providers import onnx_service
+    from octop.api.routers import onnx_models
 
-    monkeypatch.setattr(onnx_service, "ensure_local_embedding_deps_async", _ready)
+    monkeypatch.setattr(onnx_models, "ensure_local_embedding_deps_async", _ready)
 
     resp = await client.put(
         "/api/onnx-models/config",

@@ -71,16 +71,26 @@ async def test_scoped_workspace_can_load_shared_package_without_host_access(
     assert workspace.skill_paths(extra=roots)
     rows = await list_skill_summaries(workspace, skills_dir=roots)
     assert any(row["slug"] == "demo" for row in rows)
-    assert Path(roots[0]).is_relative_to(workspace_dir)
-    assert (Path(roots[0]) / "demo/reference.txt").read_text("utf-8") == "first"
+    assert not Path(roots[0]).is_absolute()
+    projected = workspace_dir / roots[0]
+    assert projected.resolve().is_relative_to(workspace_dir)
+    assert (projected / "demo/reference.txt").read_text("utf-8") == "first"
+    assert await workspace.aread_text(f"{roots[0]}/demo/reference.txt") == "first"
 
     (source / "reference.txt").write_text("updated", encoding="utf-8")
     (source / "retired.txt").unlink()
     refreshed = manager._resolve_skill_package_dirs("SCOPED01")
-    assert (Path(refreshed[0]) / "demo/reference.txt").read_text("utf-8") == "updated"
-    assert not (Path(refreshed[0]) / "demo/retired.txt").exists()
-    with pytest.raises(PermissionError):
-        workspace.resolve_path(str(source / "reference.txt"))
+    refreshed_root = workspace_dir / refreshed[0]
+    assert (refreshed_root / "demo/reference.txt").read_text("utf-8") == "updated"
+    assert not (refreshed_root / "demo/retired.txt").exists()
+    # POSIX absolute paths are virtual backend keys; Windows drive paths may
+    # instead be rejected. Neither form may fall back to the shared host file.
+    try:
+        outside = await workspace.aread_text(str(source / "reference.txt"))
+    except PermissionError:
+        pass
+    else:
+        assert outside is None
 
 
 @pytest.mark.asyncio
@@ -281,7 +291,7 @@ async def test_persist_skill_package_ids_accepts_workspace_scoped_backend(
     await manager.persist_skill_package_ids(agent_id, [package_id])
 
     assert manager.get_config(agent_id)["skill_package_ids"] == [package_id]
-    expected = str((workspace / ".kxcz" / "skill-packages" / package_id / "skills").resolve())
+    expected = f".kxcz/skill-packages/{package_id}/skills"
     assert fake_agent.config.skills_dir == [expected]
 
 

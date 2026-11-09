@@ -89,6 +89,29 @@ def test_bundled_avatar_ids_discovered_from_public_dir() -> None:
     assert "scene-default" in discover_bundled_avatar_ids(avatars / "missing")
 
 
+@pytest.mark.parametrize("source_checkout", [False, True])
+def test_avatar_discovery_in_installed_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_checkout: bool
+) -> None:
+    from octop.infra.agents.experts import catalog
+
+    project = tmp_path / "project"
+    package = project / "src" / "octop"
+    monkeypatch.setattr(catalog, "__file__", str(package / "infra/agents/experts/catalog.py"))
+    bundled = package / "dashboard/experts/avatars"
+    bundled.mkdir(parents=True)
+    (bundled / "packaged-only.svg").write_text("<svg/>", encoding="utf-8")
+    expected = bundled
+    if source_checkout:
+        expected = project / "dashboard/public/experts/avatars"
+        expected.mkdir(parents=True)
+        (expected / "checkout-only.svg").write_text("<svg/>", encoding="utf-8")
+
+    assert catalog.bundled_avatars_dir() == expected
+    expected_id = "checkout-only" if source_checkout else "packaged-only"
+    assert catalog.discover_bundled_avatar_ids() == frozenset({expected_id})
+
+
 def test_skillhub_market_manifest_gets_scene_icon_url(tmp_path: Path) -> None:
     from octop.infra.agents.experts.catalog import ExpertCatalog
 

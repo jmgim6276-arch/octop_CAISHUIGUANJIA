@@ -474,8 +474,10 @@ class AgentManager:
 
         self._config = config or _OctopConfig()
         from octop.infra.agents.security.pii_detector import install_detector
+        from octop.infra.backend.scoped_paths import install_scoped_materialization
 
         install_detector()
+        install_scoped_materialization()
         self._expert_catalog = expert_catalog
         self._plugin_manager = plugin_manager
         self._cron_manager: CronManager | None = None
@@ -1834,7 +1836,7 @@ class AgentManager:
             event.set()
 
     def begin_content_edit(self) -> bool:
-        """HTTP mutation admission, paired with end_content_edit for the whole request."""
+        """Reserve a writer until its HTTP request or persistent terminal session finishes."""
         if self._content_update_hold is not None:
             return False
         self._content_editors += 1
@@ -2740,7 +2742,7 @@ class AgentManager:
         self.sync_effective_tools_disabled(agent_id)
 
     def _resolve_skill_package_dirs(self, agent_id: str) -> list[str]:
-        """Resolve persisted package ids to existing absolute package skill directories."""
+        """Use workspace-relative projected roots for scoped local backends."""
         from octop.infra.agents.workspace.dir import uses_scoped_workspace_default
         from octop.infra.skills.package_projection import project_skill_package
 
@@ -2761,7 +2763,11 @@ class AgentManager:
                 root = project_skill_package(
                     root, workspace=scoped_workspace, package_id=package_id
                 )
-            roots.append(str(root))
+                # A POSIX host absolute would be interpreted as a virtual key
+                # and rooted a second time by BackendWorkspace.
+                roots.append(root.relative_to(scoped_workspace.resolve()).as_posix())
+            else:
+                roots.append(str(root))
         return roots
 
     @staticmethod
