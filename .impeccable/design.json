@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-09T13:01:29.520374Z",
+  "generatedAt": "2026-11-09T14:08:00.455263Z",
   "title": "Design System: 财税管家",
   "extensions": {
     "colorMeta": {
@@ -621,7 +621,7 @@
   ],
   "narrative": {
     "northStar": "可读的业务台账",
-    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。\n\n客户端内容更新沿用 SkillPackages 的标题动作与 Ant Design 抽屉。其[表面记录](.impeccable/surfaces/dashboard-src-pages-skillpackages-contentupdatedrawer.md)保存组件行为、局部按钮覆盖和两轮模拟数据截图的边界；本次视觉结论仅覆盖安装耗时提示与文字对比度两项修正，应用/API 安装验证另行记录。\n\n客户端启动提醒与登录等待沿用共享主题变量及现有登录布局；[启动反馈表面记录](.impeccable/surfaces/dashboard-src-components-companycontentupdateprompt.md)保存两项新增反馈的代码依据、首轮 `ship` 结论与六张中文浅色组件截图。该结论不覆盖真实 MainLayout 集成、账号、验证码或安装流程，也不扩展既有内容管理与更新抽屉的评审范围。",
+    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。\n\n客户端内容更新沿用 SkillPackages 的标题动作与 Ant Design 抽屉。其[表面记录](.impeccable/surfaces/dashboard-src-pages-skillpackages-contentupdatedrawer.md)保存组件行为、局部按钮覆盖和两轮模拟数据截图的边界；本次视觉结论仅覆盖安装耗时提示与文字对比度两项修正，应用/API 安装验证另行记录。\n\n客户端启动提醒与登录等待沿用共享主题变量及现有登录布局；[启动反馈表面记录](.impeccable/surfaces/dashboard-src-components-companycontentupdateprompt.md)保存两项新增反馈的代码依据、首轮 `ship` 结论与六张中文浅色组件截图。该结论不覆盖真实 MainLayout 集成、账号、验证码或安装流程，也不扩展既有内容管理与更新抽屉的评审范围。\n\n专家技能复制沿用既有 Ant Design Modal 与信息 Alert，按技能包来源说明更新关系；[复制说明表面记录](.impeccable/surfaces/dashboard-src-pages-agent-skills-components-skillpackagestab.md)保存公司更新与个人修改的文案分支、四张有效模拟截图及两轮评审后的 `ship` 结论。该记录不扩展此前表面的评审范围或预算。",
     "keyCharacteristics": [
       "中性底色与玫瑰色交互强调。",
       "系统字体与清晰、紧凑的业务层级。",

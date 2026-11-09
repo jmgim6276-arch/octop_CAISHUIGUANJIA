@@ -486,12 +486,18 @@ export default function SkillPackagesTab({
         }}
         destroyOnHidden
       >
-        <Alert
-          type="info"
-          showIcon
-          className={styles.skillTransferAlert}
-          message={t("skills.copySnapshotWarning")}
-        />
+        {copyPackage && (
+          <Alert
+            type="info"
+            showIcon
+            className={styles.skillTransferAlert}
+            message={t(
+              copyPackage.created_by === "company-content"
+                ? "skills.copyCompanyUpdateHint"
+                : "skills.copySnapshotWarning",
+            )}
+          />
+        )}
         {copyLoading ? (
           <Spin className={styles.skillPackagesLoading} />
         ) : copyPackage?.skills.length ? (

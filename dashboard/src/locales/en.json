@@ -2219,6 +2219,7 @@
     "copySkills": "Copy skills",
     "copyPackageSkillsTitle": "Copy skills from {{name}}",
     "copySnapshotWarning": "This creates independent workspace copies. Later package updates will not be synchronized automatically.",
+    "copyCompanyUpdateHint": "Use the copied skills directly in this workspace. When you install a company content update, unchanged skills update too; skills you have edited keep your personal version.",
     "selectAtLeastOneSkill": "Select at least one skill to copy",
     "copySkillsSuccess": "Copied {{count}} skill(s) to the workspace",
     "copySkillsFailed": "Failed to copy skills",

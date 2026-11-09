@@ -127,6 +127,8 @@ components:
 
 客户端启动提醒与登录等待沿用共享主题变量及现有登录布局；[启动反馈表面记录](.impeccable/surfaces/dashboard-src-components-companycontentupdateprompt.md)保存两项新增反馈的代码依据、首轮 `ship` 结论与六张中文浅色组件截图。该结论不覆盖真实 MainLayout 集成、账号、验证码或安装流程，也不扩展既有内容管理与更新抽屉的评审范围。
 
+专家技能复制沿用既有 Ant Design Modal 与信息 Alert，按技能包来源说明更新关系；[复制说明表面记录](.impeccable/surfaces/dashboard-src-pages-agent-skills-components-skillpackagestab.md)保存公司更新与个人修改的文案分支、四张有效模拟截图及两轮评审后的 `ship` 结论。该记录不扩展此前表面的评审范围或预算。
+
 **Key Characteristics:**
 
 - 中性底色与玫瑰色交互强调。
@@ -262,6 +264,10 @@ components:
 ### Company login pending feedback
 
 公司客户端登录等待沿用原登录卡片、品牌和按钮加载状态，在按钮下增加次级正文色、（14px）字号、（1.6）行高的实时状态段落。文案说明正在验证账号并准备工作区、首次使用可能需要几分钟、应保持窗口打开及完成后自动进入，不显示推算百分比。等待期间禁止重复提交和修改当前凭据；失败后保留输入并恢复重试。这里只固化新增反馈，不将原登录页的其他视觉细节作为本轮新标准。
+
+### Skill copy guidance
+
+专家技能复制弹窗在技能选择列表前保留带图标的信息 Alert。`created_by === "company-content"` 时，中英文说明明确：安装公司内容更新后，未修改的技能副本随之更新，已修改的技能保留个人版本；其他来源继续显示原独立快照说明。文案按来源区分更新条件，沿用既有样式、选择控件和复制动作，没有新增视觉 token 或图像资产。
 
 ## Do's and Don'ts
 

@@ -2219,6 +2219,7 @@
     "copySkills": "复制技能",
     "copyPackageSkillsTitle": "从 {{name}} 复制技能",
     "copySnapshotWarning": "此操作会在工作区创建独立副本，后续技能包更新不会自动同步。沙箱存储模式仅支持这种复制方式。",
+    "copyCompanyUpdateHint": "复制后可在工作区单独使用。安装公司内容更新时，未修改的技能会一同更新；您修改过的技能会保留个人版本。",
     "selectAtLeastOneSkill": "请至少选择一个要复制的技能",
     "copySkillsSuccess": "已复制 {{count}} 个技能到工作区",
     "copySkillsFailed": "复制技能失败",

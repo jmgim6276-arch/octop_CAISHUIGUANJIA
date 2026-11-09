@@ -10,15 +10,15 @@
 
 | 事实面 | 当前证据与边界 |
 | --- | --- |
-| 公司源码 | 公司分支 `codex/windows-dev` 最近一次业务源码提交为 `35672ac36046d7220c0dc79d63df06d2260b41f7`；技能提交为 `ee6c399f`。两次提交已推送至 [PR #1](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/pull/1)，目标 `develop`，OPEN，未合并。后续文档提交不改变该业务快照的验证范围。 |
-| 冻结快照检查 | `35672ac3` 通过原 Windows 提交钩子：Python 5111 passed、226 skipped、9 条依赖警告；Ruff、格式、Mypy（632 个源文件）、Go 测试/编译、TypeScript/Vite/PWA 构建通过。相关前端 8 个文件、37 项通过；不表示全量前端套件通过。 |
-| 共享工作区 | 冻结后仍有账号 Linux 路径修复、公司内容跟随更新等未提交变更。账号部署接续的 5116 项完整检查、内容接续的 101 passed / 10 skipped 分别对应其日志时的工作树，不能继承给 PR 快照或之后所有修改。 |
+| 公司源码 | 公司分支 `codex/windows-dev` 的内容交付提交为 `663e2fef7896ca8ba80d65c6ec1a50ac1b845028`，已推送至 [PR #1](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/pull/1)，目标 `develop`，OPEN，未合并。包含签名发布、内容跟随更新、备份、随包首次安装及客户端反馈；后续复制说明修正另有记录。 |
+| 冻结快照检查 | `663e2fef` 通过原 Windows 提交钩子：Python 5161 passed、226 skipped、9 条依赖警告；Ruff、格式、Mypy（636 个源文件）、Go 测试/编译、TypeScript/Vite/PWA 构建通过。从该提交树独立导出后另跑 119 项内容交付专项通过，避免借用未提交的 Linux 适配。启动反馈与更新抽屉另有 10 项前端测试通过，不表示全量前端套件通过。 |
+| 共享工作区 | 仍有账号 Linux 路径修复及客户模块相关未提交变更，保留给对应任务；公司内容跟随更新与随包安装已进入 `663e2fef`。工作树门禁、独立提交树专项和部署候选分别记录，不能将结果继承给之后所有修改。 |
 | 当前本机 | 本次只读复核：`8088/8089` 健康接口、`5174/experts` 与 API 代理均 HTTP 200；开发后端仍运行 17 位专家，原安装版保持独立。本次未重启服务、迁移数据或重新进行模型业务测试。 |
 | 公司账号后台 | <https://csgj.uf-tree.com/company-accounts> 页面及健康接口 HTTP 200，健康响应为 `authority`，未登录 `/api/auth/me` 返回 401。已部署冻结 wheel 候选 `20261109-eca34ea02e35`，不是 PR HEAD 的直接部署；Linux 29 项定向及安装文件哈希凭证见 [软件账号服务](docs/software-accounts.md)。 |
-| 公司内容与客户发行 | 内容发布、安装、个性化保护等已有本机证据；公司内容更新尚未部署，正式信任公钥、客户安装包、签名、全新 Windows 用户与真实设备试点仍待完成。具体状态见 [公司内容更新](docs/company-content-updates.md)。 |
-| 远端门禁 | 最新 [Actions 检查](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/42598093055/job/129095575604) 因 GitHub 账户付款或 Actions 支出额度限制未启动，不能写成代码测试失败或 CI 通过。旧 Linux 路径失败已由独立候选在目标 Linux 修复并通过定向测试；修复尚未进入本业务快照，完整 Linux CI 仍待重跑。 |
+| 公司内容与客户发行 | 三个独立应用安装及真实便携测试 ZIP 的首次登录、17 位专家和 7624 个工作区文件核对通过。ZIP 仅连接本机 QA，不可分发客户，且早于新增客户端提示；公司内容更新尚未部署，正式信任公钥、重新打包、桌面安装器、签名、全新 Windows 用户与真实设备试点仍待完成。具体状态见 [公司内容更新](docs/company-content-updates.md)。 |
+| 远端门禁 | `663e2fef` 的 [Actions 检查](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/actions/runs/42626990328/job/129193184922) 因 GitHub 账户付款或 Actions 支出额度限制未启动，执行步骤数为 0，不能写成代码测试失败或 CI 通过。旧 Linux 路径失败已由独立候选在目标 Linux 修复并通过定向测试；修复尚未进入本业务快照，完整 Linux CI 仍待重跑。 |
 
-提交与逐文件审计回执位于忽略目录 `.dev-state/publish-20261109/publication.json`；本次知识收尾盘点、事实矩阵及清场预览位于 `.dev-state/neat-20261109/`。业务快照的 2927 个文件与 Git blob 核对无遗漏，凭证扫描未发现候选密钥；这些回执不进入客户安装包。
+早期业务快照的逐文件审计位于忽略目录 `.dev-state/publish-20261109/publication.json`，知识收尾盘点位于 `.dev-state/neat-20261109/`。内容交付的最新提交、独立导出树及云端未启动证据位于 `.dev-state/content-platform-20261109/content-delivery-commit-verified.json`、`staged-candidate-tests.log` 和 `content-delivery-ci.json`。这些回执不进入客户安装包。
 
 ## 历史运行基线（2026-11-05）
 
