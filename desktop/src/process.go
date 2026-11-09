@@ -83,7 +83,7 @@ func startOctop(root string, port int) (*exec.Cmd, error) {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startOwnedProcess(cmd); err != nil {
 		return nil, err
 	}
 	return cmd, nil

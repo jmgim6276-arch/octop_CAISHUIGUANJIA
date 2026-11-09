@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -188,7 +189,7 @@ func TestEnsurePortableKeepsNewerExistingRuntime(t *testing.T) {
 			preserved := map[string]string{
 				filepath.Join(root, "VERSION.txt"): "octop_version=" + test.recorded + "\n",
 				filepath.Join(root, "keep.txt"):    "keep",
-				filepath.Join(home, "kxcz.db"):    "database",
+				filepath.Join(home, "kxcz.db"):     "database",
 			}
 			for path, content := range preserved {
 				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -262,7 +263,7 @@ func TestPortableVersionPrefersNewerMetadataOverVersionTxt(t *testing.T) {
 	preserved := map[string]string{
 		filepath.Join(root, "VERSION.txt"): "octop_version=1.0.2b4\n",
 		filepath.Join(root, "keep.txt"):    "keep",
-		filepath.Join(home, "kxcz.db"):    "database",
+		filepath.Join(home, "kxcz.db"):     "database",
 	}
 	for path, content := range preserved {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
@@ -582,13 +583,13 @@ func TestWaitHealthSucceedsOnOK(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
-	if err := waitHealth(LocaleZH, srv.URL, time.Second); err != nil {
+	if err := waitHealth(context.Background(), LocaleZH, srv.URL, time.Second); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestWaitHealthTimesOutWithFriendlyMessage(t *testing.T) {
-	err := waitHealth(LocaleEN, "http://127.0.0.1:1", 50*time.Millisecond)
+	err := waitHealth(context.Background(), LocaleEN, "http://127.0.0.1:1", 50*time.Millisecond)
 	if err == nil {
 		t.Fatal("closed port should time out")
 	}

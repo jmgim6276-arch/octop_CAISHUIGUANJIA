@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -348,13 +349,19 @@ func unzipGreenFiles(files []*zip.File, dest string) error {
 	return nil
 }
 
-func waitHealth(locale Locale, base string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
+func waitHealth(parent context.Context, locale Locale, base string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	client := &http.Client{Timeout: 2 * time.Second}
 	url := strings.TrimRight(base, "/") + "/api/health"
 	var lastErr error
 	var lastStatus int
-	for time.Now().Before(deadline) {
-		resp, err := http.Get(url)
+	for ctx.Err() == nil {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		var resp *http.Response
+		if err == nil {
+			resp, err = client.Do(request)
+		}
 		if err == nil {
 			lastStatus = resp.StatusCode
 			lastErr = nil
@@ -366,7 +373,10 @@ func waitHealth(locale Locale, base string, timeout time.Duration) error {
 			lastErr = err
 			lastStatus = 0
 		}
-		time.Sleep(400 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+		case <-time.After(400 * time.Millisecond):
+		}
 	}
 	return formatHealthWaitError(locale, base, timeout, lastErr, lastStatus)
 }

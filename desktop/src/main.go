@@ -32,6 +32,9 @@ type App struct {
 	cmd            *exec.Cmd
 	mu             sync.Mutex
 	quitting       bool
+	bootCtx        context.Context
+	cancelBoot     context.CancelFunc
+	shutdownOnce   sync.Once
 
 	trayClickMu    sync.Mutex
 	lastTrayClick  time.Time
@@ -45,18 +48,53 @@ func (a *App) ServiceName() string { return "desktop" }
 func (a *App) ServiceStartup(context.Context, application.ServiceOptions) error { return nil }
 
 func (a *App) ServiceShutdown() error {
-	a.sleep.stop()
-	a.mu.Lock()
-	cmd := a.cmd
-	a.cmd = nil
-	ownsPort := a.ownsListenPort
-	a.ownsListenPort = false
-	a.mu.Unlock()
-	stopOctop(cmd)
-	if ownsPort {
-		clearDesktopPort()
-	}
+	a.shutdownOnce.Do(func() {
+		a.mu.Lock()
+		a.quitting = true
+		if a.cancelBoot != nil {
+			a.cancelBoot()
+		}
+		cmd := a.cmd
+		a.cmd = nil
+		ownsPort := a.ownsListenPort
+		a.ownsListenPort = false
+		a.mu.Unlock()
+		if a.sleep != nil {
+			a.sleep.stop()
+		}
+		stopOctop(cmd)
+		if ownsPort {
+			clearDesktopPort()
+		}
+	})
 	return nil
+}
+
+func (a *App) startupContext() context.Context {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.quitting {
+		return nil
+	}
+	if a.bootCtx == nil {
+		a.bootCtx, a.cancelBoot = context.WithCancel(context.Background())
+	}
+	return a.bootCtx
+}
+
+func (a *App) isQuitting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.quitting
+}
+
+func (a *App) handleFrameworkError(err error) {
+	var fatal *application.FatalError
+	if errors.As(err, &fatal) {
+		// Wails calls os.Exit after this handler, bypassing service defers.
+		_ = a.ServiceShutdown()
+	}
+	log.Printf("desktop: %v", err)
 }
 
 func (a *App) GetSettings() Settings {
@@ -142,7 +180,7 @@ func (a *App) setAutostart(on bool) (bool, error) {
 }
 
 func (a *App) applyDashboardPrefs(s Settings) {
-	if a.window == nil {
+	if a.window == nil || a.isQuitting() {
 		return
 	}
 	js := fmt.Sprintf(
@@ -165,14 +203,20 @@ func (a *App) setStatus(msg string) {
 }
 
 func (a *App) boot() {
+	ctx := a.startupContext()
+	if ctx == nil {
+		return
+	}
 	locale := LocaleEN
 	if a.store != nil {
 		locale = a.store.get().Locale
 	}
 	if url := os.Getenv("OCTOP_DESKTOP_URL"); url != "" {
 		a.setStatus(desktopText(locale, copyStatusConnecting))
-		if err := waitHealth(locale, url, 60*time.Second); err != nil {
-			a.setStatus(err.Error())
+		if err := waitHealth(ctx, locale, url, 60*time.Second); err != nil {
+			if ctx.Err() == nil {
+				a.setStatus(err.Error())
+			}
 			return
 		}
 		a.showDashboard(url)
@@ -185,14 +229,20 @@ func (a *App) boot() {
 	}
 	root := portableDir()
 	a.mu.Lock()
+	if a.quitting {
+		a.mu.Unlock()
+		return
+	}
 	stopOctop(a.cmd)
 	a.cmd = nil
 	a.mu.Unlock()
 	host, preferred := resolveListen()
 	if existing := findRunningDashboard(host, preferred); existing != "" {
 		a.setStatus(desktopText(locale, copyStatusUsingExisting))
-		if err := waitHealth(locale, existing, 30*time.Second); err != nil {
-			a.setStatus(err.Error())
+		if err := waitHealth(ctx, locale, existing, 30*time.Second); err != nil {
+			if ctx.Err() == nil {
+				a.setStatus(err.Error())
+			}
 			return
 		}
 		a.showDashboard(existing)
@@ -213,6 +263,10 @@ func (a *App) boot() {
 		return
 	}
 	a.mu.Lock()
+	if a.quitting {
+		a.mu.Unlock()
+		return
+	}
 	cmd, err := startOctop(root, port)
 	a.cmd = cmd
 	a.mu.Unlock()
@@ -222,22 +276,30 @@ func (a *App) boot() {
 	}
 	base := dashboardURL(host, port)
 	a.setStatus(desktopText(locale, copyStatusStartingService))
-	if err := waitHealth(locale, base, 2*time.Minute); err != nil {
-		a.setStatus(err.Error())
+	if err := waitHealth(ctx, locale, base, 2*time.Minute); err != nil {
+		if ctx.Err() == nil {
+			a.setStatus(err.Error())
+		}
 		return
 	}
-	if err := writeDesktopPort(port); err != nil {
-		log.Printf("desktop port: %v", err)
-	} else {
-		a.mu.Lock()
-		a.ownsListenPort = true
+	a.mu.Lock()
+	if a.quitting {
 		a.mu.Unlock()
+		return
+	}
+	err = writeDesktopPort(port)
+	if err == nil {
+		a.ownsListenPort = true
+	}
+	a.mu.Unlock()
+	if err != nil {
+		log.Printf("desktop port: %v", err)
 	}
 	a.showDashboard(base)
 }
 
 func (a *App) showDashboard(base string) {
-	if a.window == nil {
+	if a.window == nil || a.isQuitting() {
 		return
 	}
 	a.window.SetURL(base)
@@ -302,7 +364,7 @@ func (a *App) onTrayLeftClick() {
 }
 
 func (a *App) installDragOverlay() {
-	if a.window == nil {
+	if a.window == nil || a.isQuitting() {
 		return
 	}
 	a.window.ExecJS(dragOverlayJS())
@@ -313,6 +375,9 @@ func (a *App) scheduleDragOverlay() {
 	go func() {
 		for range 40 {
 			time.Sleep(250 * time.Millisecond)
+			if a.isQuitting() {
+				return
+			}
 			a.installDragOverlay()
 			a.installExternalLinks()
 		}
@@ -322,22 +387,20 @@ func (a *App) scheduleDragOverlay() {
 func (a *App) requestQuit() {
 	a.mu.Lock()
 	a.quitting = true
+	if a.cancelBoot != nil {
+		a.cancelBoot()
+	}
 	a.mu.Unlock()
 	if a.app != nil {
 		a.app.Quit()
 	}
 }
 
-func main() {
-	store := &settingsStore{cur: loadSettings()}
-	api := &App{
-		store: store,
-		sleep: &sleepGuard{},
-	}
-
-	app := application.New(application.Options{
-		Name:        "财税管家",
-		Description: "凯旋创智财税管家",
+func desktopOptions(api *App) application.Options {
+	return application.Options{
+		Name:         "财税管家",
+		Description:  "凯旋创智财税管家",
+		ErrorHandler: api.handleFrameworkError,
 		Services: []application.Service{
 			application.NewService(api),
 		},
@@ -353,7 +416,17 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
-	})
+	}
+}
+
+func main() {
+	store := &settingsStore{cur: loadSettings()}
+	api := &App{
+		store: store,
+		sleep: &sleepGuard{},
+	}
+
+	app := application.New(desktopOptions(api))
 	api.app = app
 	attachOpenURLEventListener(app, api.OpenExternal)
 	attachFileDropEventListener(app, api)
@@ -450,7 +523,10 @@ func main() {
 	api.scheduleDragOverlay()
 	go api.boot()
 
-	if err := app.Run(); err != nil {
+	err := app.Run()
+	// preRun failures can happen before Wails registers service cleanup.
+	_ = api.ServiceShutdown()
+	if err != nil {
 		log.Fatal(err)
 	}
 }
