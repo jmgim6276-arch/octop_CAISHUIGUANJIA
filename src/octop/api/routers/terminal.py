@@ -60,6 +60,7 @@ import socket
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
@@ -76,6 +77,7 @@ from octop.api.deps import (
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils import posix_compat
+from octop.infra.utils.locale import resolve_request_locale
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +237,8 @@ class _PtySession:
         # Reference to the deferred reap task (keeps it from being GC'd).
         self.reap_task: asyncio.Task[None] | None = None
         self.closed = False
+        # A detached shell still writes files; hold admission until the process is reaped.
+        self.release_content: Callable[[], None] | None = None
 
     def append_scrollback(self, data: bytes) -> None:
         """Append output to the bounded scrollback buffer."""
@@ -417,6 +421,10 @@ async def _destroy_session(session: _PtySession, *, cancel_pump: bool) -> None:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, _terminate_process_group, proc)
 
+    if session.release_content is not None and proc.poll() is not None:
+        session.release_content()
+        session.release_content = None
+
     logger.info(
         "terminal session ended: agent=%s sid=%s active=%d",
         session.agent_id,
@@ -589,6 +597,7 @@ async def terminal_ws(
     wrong_owner = False
     spawn_error: str | None = None
     just_spawned = False
+    content_busy = False
 
     try:
         async with _sessions_lock:
@@ -608,20 +617,28 @@ async def terminal_ws(
                 if len(_sessions) >= _MAX_SESSIONS:
                     cap_exceeded = True
                 else:
-                    try:
-                        session = _spawn_pty_session(
-                            sid, agent_id, user.id, workspace_dir, cols, rows, persistent
-                        )
-                        _sessions[key] = session
-                        just_spawned = True
-                    except Exception as spawn_exc:
-                        logger.exception(
-                            "terminal spawn failed: agent=%s sid=%s cwd=%s",
-                            agent_id,
-                            sid,
-                            workspace_dir,
-                        )
-                        spawn_error = str(spawn_exc)
+                    guarded = server.services.config.company_auth_mode == "client"
+                    if guarded and not registry.begin_content_edit():
+                        content_busy = True
+                    else:
+                        try:
+                            session = _spawn_pty_session(
+                                sid, agent_id, user.id, workspace_dir, cols, rows, persistent
+                            )
+                            if guarded:
+                                session.release_content = registry.end_content_edit
+                            _sessions[key] = session
+                            just_spawned = True
+                        except Exception as spawn_exc:
+                            if guarded:
+                                registry.end_content_edit()
+                            logger.exception(
+                                "terminal spawn failed: agent=%s sid=%s cwd=%s",
+                                agent_id,
+                                sid,
+                                workspace_dir,
+                            )
+                            spawn_error = str(spawn_exc)
             # Snapshot scrollback, then subscribe — both sync, no await in
             # between, so the pump can neither duplicate nor drop output at
             # the replay/live boundary.
@@ -634,6 +651,13 @@ async def terminal_ws(
                 if just_spawned:
                     _start_session_pump(session)
 
+        if content_busy:
+            error = OctopError.localized(
+                ErrorCode.COMPANY_CONTENT_BUSY, resolve_request_locale(websocket)
+            )
+            await websocket.send_text(json.dumps({"type": "error", "message": error.message}))
+            await websocket.close(code=4029, reason="content update in progress")
+            return
         if spawn_error is not None:
             await websocket.send_text(
                 json.dumps({"type": "error", "message": f"failed to start shell: {spawn_error}"})

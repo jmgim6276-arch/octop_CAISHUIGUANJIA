@@ -32,7 +32,13 @@ _OWNERSHIP_TABLES = (
 
 def _readonly_sqlite_uri(path: Path) -> str:
     """Build a read-only SQLite URI with a percent-encoded filesystem path."""
-    encoded = quote(path.resolve().as_posix(), safe="/:")
+    absolute = str(path.resolve())
+    # Win32 extended-length prefixes are filesystem syntax, not a URI authority.
+    if absolute.startswith("\\\\?\\UNC\\"):
+        absolute = "\\\\" + absolute[8:]
+    elif absolute.startswith("\\\\?\\"):
+        absolute = absolute[4:]
+    encoded = quote(Path(absolute).as_posix(), safe="/:")
     return f"file:{encoded}?mode=ro"
 
 

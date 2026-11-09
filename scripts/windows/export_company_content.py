@@ -234,6 +234,13 @@ async def export(target, version):
                 assets.append({"source": source, "target": f"tools/{helper}"})
             raw = await workspace.adownload_bytes(".kxcz/manifest.json")
             manifest = json.loads(raw) if raw else {}
+            legacy_id = manifest.get("id")
+            installed_skills = [
+                skill["id"]
+                for skill in catalog["skills"]
+                if await workspace.adownload_bytes(f"skills/{skill['runtime_slug']}/SKILL.md")
+                is not None
+            ]
             manifest = {k: v for k, v in manifest.items() if k in MANIFEST_KEYS}
             manifest.update(
                 id=eid,
@@ -247,12 +254,20 @@ async def export(target, version):
             catalog["experts"].append(
                 {
                     "id": eid,
+                    "legacy_ids": [legacy_id]
+                    if isinstance(legacy_id, str)
+                    and legacy_id.startswith("kxcz-")
+                    and legacy_id != eid
+                    else [],
                     "name": agent["name"].strip(),
                     "description": agent.get("description") or "",
                     "icon_name": manifest["icon_name"],
                     "color": manifest["color"],
                     "packages": [PACKAGES[p] for p in agent.get("skill_package_ids") or []],
-                    "skills": ["kxcz-pyramid-principle"] if aid in {"A8GJ4V", "2MC5TS"} else [],
+                    "skills": sorted(
+                        set(installed_skills)
+                        | ({"kxcz-pyramid-principle"} if aid in {"A8GJ4V", "2MC5TS"} else set())
+                    ),
                     "assets": assets,
                     "required_capabilities": [
                         "company-content-v1",

@@ -1,6 +1,8 @@
 """Two isolated workspaces exercise upgrade, personal copies, failure recovery and restore."""
 
+import asyncio
 import json
+import threading
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -103,6 +105,80 @@ async def test_failed_write_restores_previous_release(tmp_path, source, cache, m
     monkeypatch.setattr(ws, "aupload_bytes", fail_after_write)
     with pytest.raises(OSError, match="interruption"):
         await updater.apply(ws, second, "tax-expert")
+    assert updater.state() == baseline
+    for files in expert_groups(first, "tax-expert").values():
+        for path, data in files.items():
+            assert await ws.adownload_bytes(path) == data
+    assert not (updater.root / "pending.json").exists()
+
+
+async def test_large_install_reads_files_with_bounded_concurrency(
+    tmp_path, source, cache, monkeypatch
+):
+    key, cached = cache
+    current = release(source, key, cached)
+    ws = workspace(tmp_path / "ws")
+    updater = WorkspaceContent(tmp_path / "state")
+    original = ws.adownload_bytes
+    active = peak = 0
+
+    async def slow_read(path):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.01)
+            return await original(path)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(ws, "adownload_bytes", slow_read)
+    await updater.apply(ws, current, "tax-expert")
+    assert 1 < peak <= 16
+    assert active == 0
+
+
+async def test_cancelled_update_waits_for_inflight_write_before_rollback(
+    tmp_path, source, cache, monkeypatch
+):
+    key, cached = cache
+    first = release(source, key, cached)
+    ws = workspace(tmp_path / "ws")
+    updater = WorkspaceContent(tmp_path / "state")
+    await updater.apply(ws, first, "tax-expert")
+    baseline = updater.state()
+    second = release(source, key, cached, "1.0.1", b"next")
+    started, resume, finished = threading.Event(), threading.Event(), threading.Event()
+    original = ws.aupload_bytes
+
+    def delayed_write(path, data):
+        started.set()
+        assert resume.wait(5)
+        try:
+            ws.upload_bytes(path, data)
+        finally:
+            finished.set()
+
+    async def remote_write(path, data):
+        if data.endswith(b"next"):
+            await asyncio.to_thread(delayed_write, path, data)
+        else:
+            await original(path, data)
+
+    monkeypatch.setattr(ws, "aupload_bytes", remote_write)
+    operation = asyncio.create_task(updater.apply(ws, second, "tax-expert"))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        operation.cancel()
+        await asyncio.sleep(0.05)
+        operation.cancel()
+        await asyncio.sleep(0.05)
+        assert not operation.done(), "rollback must wait for the storage write to finish"
+    finally:
+        resume.set()
+        await asyncio.gather(operation, return_exceptions=True)
+        assert await asyncio.to_thread(finished.wait, 2)
+    assert operation.cancelled()
     assert updater.state() == baseline
     for files in expert_groups(first, "tax-expert").values():
         for path, data in files.items():

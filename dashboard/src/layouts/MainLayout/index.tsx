@@ -8,6 +8,7 @@ import PageLoading from "../../components/PageLoading";
 import { ServiceRestartProvider } from "../../context/ServiceRestartContext";
 import { BackupOperationProvider } from "../../context/BackupOperationContext";
 import PwaUpdatePrompt from "../../components/PwaUpdatePrompt";
+import CompanyContentUpdatePrompt from "../../components/CompanyContentUpdatePrompt";
 import { PwaAutoPrompt } from "../../components/PwaInstallPrompt";
 import {
   routeConfigs,
@@ -305,6 +306,7 @@ export default function MainLayout() {
               >
                 <PwaUpdatePrompt />
                 <PwaAutoPrompt />
+                <CompanyContentUpdatePrompt />
 
                 {workbenchMounted && (
                   <div

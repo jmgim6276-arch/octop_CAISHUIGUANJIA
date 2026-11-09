@@ -98,6 +98,36 @@ async def test_revoked_during_download_does_not_install(installer, source, cache
     assert installer.state() == {"users": {}}
 
 
+async def test_each_owner_reports_shared_update_under_their_own_session(
+    installer, source, cache, monkeypatch
+):
+    key, cached = cache
+    member = installer.services.user_repo.create(username="member", role="user")
+    first = release(source, key, cached)
+    await installer.apply(first, 1)
+    await installer.apply(first, member, baseline_release=first)
+    second = release(source, key, cached, "1.0.1", b"shared update")
+    download = SimpleNamespace(
+        download=AsyncMock(return_value=second),
+        check=AsyncMock(return_value={"version": "1.0.1"}),
+        cache=cached,
+        accounts=SimpleNamespace(verify=AsyncMock()),
+        receipt=AsyncMock(),
+    )
+    updates = ContentUpdates(installer.services, installer.manager)
+    monkeypatch.setattr(updates, "download_service", AsyncMock(return_value=download))
+    await updates.install(1, "owner-session", "1.0.1")
+    download.receipt.assert_awaited_once_with(
+        1, "owner-session", version="1.0.1", status="installed", error_code=""
+    )
+    receipt = installer.root / "receipts" / f"{member}.json"
+    assert receipt.exists()
+    status = await updates.check(member, "member-session")
+    assert status["installed_version"] == "1.0.1" and not status["receipt_pending"]
+    assert not receipt.exists()
+    assert download.receipt.call_args.args == (member, "member-session")
+
+
 def test_trusted_keys_are_provisioned_and_identity_checked(tmp_path, cache):
     key, _ = cache
     public = key.public_key()

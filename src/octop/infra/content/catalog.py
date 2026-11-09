@@ -155,6 +155,7 @@ class AssetMount(StrictModel):
 
 class ExpertTemplate(StrictModel):
     id: Identifier
+    legacy_ids: list[Identifier] = Field(default_factory=list)
     name: str = Field(min_length=1, max_length=160)
     description: str = ""
     icon_name: str = "globe"
@@ -184,6 +185,10 @@ class ContentCatalog(StrictModel):
         skill_ids = unique([s.id for s in self.skills], "skill id")
         package_ids = unique([p.id for p in self.packages], "package id")
         expert_ids = unique([e.id for e in self.experts], "expert id")
+        unique(
+            [identifier for e in self.experts for identifier in [e.id, *e.legacy_ids]],
+            "expert source identity",
+        )
         unique([s.runtime_slug for s in self.skills], "runtime slug")
         unique(list(self.files), "file path")
         folded_files = {p.casefold() for p in self.files}

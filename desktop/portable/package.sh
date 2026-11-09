@@ -106,7 +106,11 @@ assemble_one() {
 
   local req_file="${GREEN_ROOT}/requirements-${plat}.txt"
   echo "[package] ${plat}: exporting frozen deps → ${req_file}" >&2
-  uv export --project "$REPO_ROOT" --frozen --no-dev --no-emit-project --no-hashes -o "$req_file" >/dev/null
+  if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" ]]; then
+    uv export --project "$REPO_ROOT" --frozen --no-dev --extra company-skills --no-emit-project --no-hashes -o "$req_file" >/dev/null
+  else
+    uv export --project "$REPO_ROOT" --frozen --no-dev --no-emit-project --no-hashes -o "$req_file" >/dev/null
+  fi
   # Online --target upgrades need uv to reuse the bundled dependencies. pip
   # ignores installed packages with --target and resolves/downloads them again.
   echo "uv==${GREEN_UV_VERSION}" >> "$req_file"
@@ -120,6 +124,13 @@ assemble_one() {
   fi
 
   echo "[package] ${plat}: staging → ${staging}"
+  # Resolve before recursive replacement; a stale staging junction must not redirect it.
+  local release_root
+  release_root="$(cd "$GREEN_RELEASE" && pwd -P)"
+  if [[ "$(realpath -m "$staging")" != "${release_root}/KXCZ-${plat}" ]]; then
+    echo "[package] staging path escaped the selected release directory" >&2
+    exit 1
+  fi
   rm -rf "$staging"
   mkdir -p "${staging}/packages"
   cp -a "$runtime" "${staging}/runtime"
@@ -239,6 +250,21 @@ assemble_one() {
   cp "${TEMPLATES}/README.txt" "${staging}/README.txt"
   chmod +x "${staging}/start.sh"
 
+  # Skill scripts start Python independently of launch.py, including with -I.
+  # Keep package resolution relative so a relocated installer still works.
+  local child_site
+  if [[ "$plat" == windows-* ]]; then
+    child_site="${staging}/runtime/Lib/site-packages"
+  else
+    child_site="${staging}/runtime/lib/python3.12/site-packages"
+  fi
+  mkdir -p "$child_site"
+  if [[ -e "${child_site}/sitecustomize.py" ]]; then
+    echo "[package] refusing to replace the runtime's existing sitecustomize.py" >&2
+    exit 1
+  fi
+  cp "${TEMPLATES}/sitecustomize.py" "${child_site}/sitecustomize.py"
+
   # Windows: pywin32 DLLs must be findable next to python.exe (or on PATH).
   # --target installs leave them under packages/pywin32_system32 only.
   if [[ "$plat" == windows-* ]]; then
@@ -249,6 +275,42 @@ assemble_one() {
 
   # macOS: reject Homebrew-linked native extensions before zipping.
   verify_no_homebrew_dylibs "${staging}/packages" "$plat"
+
+  if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" ]]; then
+    if [[ "$plat" != "$host" || "$plat" != windows-* ]]; then
+      echo "[package] company customer media currently requires a native Windows runner" >&2
+      exit 1
+    fi
+    if [[ ! -f "${KXCZ_NODE_BIN_DIR:-}/node.exe" || ! -f "${KXCZ_NODE_BIN_DIR:-}/LICENSE" ||
+          ! -d "${KXCZ_NODE_PACKAGE:-}/node_modules" ]]; then
+      echo "[package] set KXCZ_NODE_BIN_DIR (node.exe + LICENSE) and KXCZ_NODE_PACKAGE (locked modules)" >&2
+      exit 1
+    fi
+    mkdir -p "${staging}/company-content" "${staging}/company-node" "${staging}/node"
+    # Explicit allowlists exclude npm credentials, local profiles and signing private keys.
+    local public_file
+    for public_file in client.json trust.json content.zip release.json; do
+      cp "${KXCZ_CLIENT_BUNDLE}/${public_file}" "${staging}/company-content/${public_file}"
+    done
+    cp "${KXCZ_NODE_BIN_DIR}/node.exe" "${KXCZ_NODE_BIN_DIR}/LICENSE" "${staging}/node/"
+    cp "${KXCZ_NODE_PACKAGE}/package.json" "${KXCZ_NODE_PACKAGE}/package-lock.json" "${staging}/company-node/"
+    cp -a "${KXCZ_NODE_PACKAGE}/node_modules" "${staging}/company-node/"
+    "${staging}/runtime/python.exe" -I -c '
+import runpy, sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+runpy.run_path(str(root / "launch.py"), run_name="_package_probe")["_bootstrap"]()
+from octop.infra.content.bundle import inspect_bundle
+from octop.infra.content.release import verify_release
+from octop.infra.content.runtime import capabilities, trusted_keys
+from octop import __version__
+bundle = root / "company-content"
+profile, _ = inspect_bundle(bundle)
+verify_release((bundle / "content.zip").read_bytes(), (bundle / "release.json").read_bytes(),
+               trusted_keys(bundle / "trust.json"), app_version=__version__, capabilities=capabilities())
+print("Company content and bundled runtime dependencies verified:", profile["content_version"])
+' "$staging"
+  fi
 
   {
     echo "platform=${plat}"
@@ -268,18 +330,15 @@ assemble_one() {
     if command -v zip >/dev/null 2>&1; then
       zip -qry "$zip_name" "KXCZ-${plat}"
     else
-      # Windows runners often have `python` but not `python3` / `zip`.
-      py=""
-      if command -v python3 >/dev/null 2>&1; then
-        py=python3
-      elif command -v python >/dev/null 2>&1; then
-        py=python
+      # Windows command discovery can find the Store's nonfunctional python3
+      # alias. Use the runtime we just verified instead of that host alias.
+      if [[ "$plat" == "$host" ]]; then
+        py="$(runtime_python "${staging}/runtime")"
+      else
+        py="$(uv python find 3.12)"
       fi
-      if [[ -z "$py" ]]; then
-        echo "[package] need zip or python to create archive" >&2
-        exit 1
-      fi
-      "$py" -c "import shutil; shutil.make_archive('${zip_stem}', 'zip', '.', 'KXCZ-${plat}')"
+      "$py" -I -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", ".", sys.argv[2])' \
+        "$zip_stem" "KXCZ-${plat}"
     fi
   )
   echo "[package] wrote ${zip_path}"

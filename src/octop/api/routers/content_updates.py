@@ -7,20 +7,14 @@ from pydantic import BaseModel
 
 from octop.api.deps import company_session_reference, current_user, extract_raw_token, get_server
 from octop.infra.content.catalog import ContentError, Version
-from octop.infra.content.service import ContentUpdates, client_error
+from octop.infra.content.service import ContentUpdates, client_error, updates_for
 from octop.infra.errors import ErrorCode, OctopError
 
 router = APIRouter()
 
 
 def updates(server: Any = Depends(get_server)) -> ContentUpdates:
-    if not server.services or not server.app_runtime:
-        raise OctopError(ErrorCode.SETUP_REQUIRED, "application is not initialized")
-    service = getattr(server.app_runtime, "content_updates", None)
-    if service is None or service.services is not server.services:
-        service = ContentUpdates(server.services, server.app_runtime.agent_registry)
-        server.app_runtime.content_updates = service
-    return service
+    return updates_for(server)
 
 
 def session(request: Request, server: Any = Depends(get_server)) -> str:

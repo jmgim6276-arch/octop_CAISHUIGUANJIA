@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi import WebSocketDisconnect
 from starlette.websockets import WebSocketState
+from tests.unit.test_company_content_install import installer_fixture  # noqa: F401
 
 from octop.api.routers import terminal
 from octop.infra.errors import ErrorCode, OctopError
@@ -292,6 +293,63 @@ async def test_ws_unsupported_platform_closes_4003(monkeypatch) -> None:
     assert ws.close_code == 4003
     msgs = _sent_messages(ws)
     assert msgs and msgs[0]["type"] == "error"
+
+
+def _company_terminal(monkeypatch, installer):
+    server, _ = _make_server()
+    server.services.config.company_auth_mode = "client"
+    registry = server.app_runtime.agent_registry
+    registry.begin_content_edit = installer.manager.begin_content_edit
+    registry.end_content_edit = installer.manager.end_content_edit
+    _patch_user(monkeypatch)
+    monkeypatch.setattr(terminal, "ensure_company_access", AsyncMock())
+    # Admission tests use mocked PTYs on every OS; they do not spawn a shell.
+    monkeypatch.setattr(terminal, "terminal_supported", lambda: (True, ""))
+    return server
+
+
+async def test_company_update_blocks_new_terminal_before_spawn(monkeypatch, installer):
+    server = _company_terminal(monkeypatch, installer)
+    spawn = Mock(side_effect=AssertionError("must not spawn during update"))
+    monkeypatch.setattr(terminal, "_spawn_pty_session", spawn)
+    assert installer.manager.try_begin_content_update()
+    ws = _FakeWS(server)
+    await terminal.terminal_ws(ws, agent_id="a1", token="ok", session_id=None, cols=80, rows=24)
+    assert ws.close_code == 4029
+    assert any(message["type"] == "error" for message in _sent_messages(ws))
+    spawn.assert_not_called()
+    assert installer.manager._content_editors == 0
+    installer.manager.end_content_update()
+
+
+async def test_detached_terminal_blocks_updates_until_destroyed(monkeypatch, installer):
+    server = _company_terminal(monkeypatch, installer)
+    spawned = []
+    _patch_spawn(monkeypatch, spawned)
+    for _ in range(2):
+        await terminal.terminal_ws(
+            _FakeWS(server), agent_id="a1", token="ok", session_id="kept", cols=80, rows=24
+        )
+        assert installer.manager._content_editors == 1
+        assert not installer.manager.try_begin_content_update()
+    assert len(spawned) == 1
+    spawned[0].proc.poll.return_value = 0
+    await terminal._destroy_session(spawned[0], cancel_pump=True)
+    await terminal._destroy_session(spawned[0], cancel_pump=True)
+    assert installer.manager._content_editors == 0
+    assert installer.manager.try_begin_content_update()
+    installer.manager.end_content_update()
+
+
+async def test_terminal_spawn_failure_releases_content_reservation(monkeypatch, installer):
+    server = _company_terminal(monkeypatch, installer)
+    monkeypatch.setattr(terminal, "_spawn_pty_session", Mock(side_effect=OSError("cannot spawn")))
+    ws = _FakeWS(server)
+    await terminal.terminal_ws(ws, agent_id="a1", token="ok", session_id=None, cols=80, rows=24)
+    assert ws.close_code == 1011
+    assert installer.manager._content_editors == 0
+    assert installer.manager.try_begin_content_update()
+    installer.manager.end_content_update()
 
 
 @posix_only

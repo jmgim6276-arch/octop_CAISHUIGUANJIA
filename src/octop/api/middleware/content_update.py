@@ -24,6 +24,12 @@ class ContentUpdateMiddleware:
             and scope.get("method") not in {"GET", "HEAD", "OPTIONS"}
             and path.startswith("/api/")
             and not path.startswith("/api/content-updates")
+            # These operations reserve the whole idle client through the backup service.
+            and path not in {"/api/backup/create", "/api/backup/auto/run"}
+            # Bundled login guards account creation, then reserves the whole host to seed.
+            and not (
+                path == "/api/auth/login" and getattr(config, "company_content_bundle_dir", "")
+            )
         )
         if not guarded or runtime is None:
             await self.app(scope, receive, send)

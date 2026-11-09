@@ -1,4 +1,26 @@
 {
+  "contentUpdates": {
+    "reminder": "Company skills and experts have an update ({{version}})",
+    "goToPackages": "Open skill package updates",
+    "dismissReminder": "Dismiss for this session",
+    "title": "Company content updates",
+    "explanation": "Update company skill packages and experts. Your edits, conversations, business files and model settings are preserved. Finish running tasks before installing. Installation may take several minutes; keep the app running.",
+    "check": "Check for updates",
+    "checking": "Checking version…",
+    "install": "Install on this device",
+    "update": "Install update",
+    "installing": "Downloading, verifying and installing. This may take several minutes; keep the app running.",
+    "current": "Installed content: {{version}}",
+    "notInstalled": "Not installed",
+    "available": "Available version {{version}}",
+    "size": "Download size: {{size}} MB",
+    "upToDate": "This version or a newer version is already installed.",
+    "noRelease": "No company release is available yet.",
+    "checkFailed": "Could not check for updates. Check your connection and retry.",
+    "installFailed": "Installation did not finish. Check for updates and retry, or restart the app to recover.",
+    "installed": "Version {{version}} installed. Preserved {{count}} groups of personal edits.",
+    "receiptPending": "The installation receipt is pending. The next update check will retry sending it."
+  },
   "app": {
     "pageTitle": "财税管家 · 凯旋创智"
   },
@@ -233,7 +255,9 @@
     "COMPANY_SEAT_LIMIT": "Each customer has four seats including the owner. Disable a member first.",
     "COMPANY_CONTENT_INVALID": "Content operation could not finish. Reload and check the version, file inventory and dependencies before retrying.",
     "COMPANY_CONTENT_STORAGE": "Content storage is temporarily unavailable. Please retry later, or restart the app if update recovery is pending.",
-    "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes."
+    "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes.",
+    "COMPANY_CONTENT_BACKUP_INCOMPLETE": "Company content is missing or incompatible in this backup. Use a complete backup containing all users, workspaces, skill packages and company content.",
+    "COMPANY_CONTENT_RESTORE_OFFLINE": "Stop the service before restoring company content with the local backup restore command. No current data has been changed."
   },
   "nav": {
     "chat": "Conversation",
@@ -7177,6 +7201,7 @@
     "subtitle": "One owner and up to three members per customer, sharing one software expiry.",
     "onlineRequired": "Software authorization must be verified online at every startup. Reconnect and retry the company account service.",
     "loginHint": "Sign in with your company-issued account. Online verification is required at startup. Configure your own model service.",
+    "preparingWorkspace": "Verifying your account and preparing your workspace. First use may take several minutes. Keep this window open; you will enter automatically when ready.",
     "forgotHint": "Members should ask their customer owner to reset the password. Owners should contact the company administrator. A local password reset cannot reset a company account.",
     "customerName": "Paying customer name",
     "contact": "Contact details",

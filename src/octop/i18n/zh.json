@@ -540,7 +540,9 @@
     "COMPANY_SEAT_LIMIT": "每个客户最多使用四个名额（含主账号）。请先停用一名成员。",
     "COMPANY_CONTENT_INVALID": "内容操作未完成。请重新加载，核对版本号、文件清单及依赖后重试。",
     "COMPANY_CONTENT_STORAGE": "内容存储暂时不可用，请稍后重试；如更新恢复尚未完成，请重启软件。",
-    "COMPANY_CONTENT_BUSY": "软件正在执行任务、保存内容或更新，请等待完成后重试。"
+    "COMPANY_CONTENT_BUSY": "软件正在执行任务、保存内容或更新，请等待完成后重试。",
+    "COMPANY_CONTENT_BACKUP_INCOMPLETE": "公司内容备份不完整或与当前实例不兼容。请使用包含全部账号、工作区、技能包和公司内容的完整备份。",
+    "COMPANY_CONTENT_RESTORE_OFFLINE": "恢复公司内容需要先停止服务，再使用本机备份恢复命令操作。当前数据尚未修改。"
   },
   "desktop": {
     "install_log_deps": "正在安装 Python 依赖…",

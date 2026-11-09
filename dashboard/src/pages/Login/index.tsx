@@ -93,6 +93,7 @@ export default function LoginPage() {
     provider: "slider",
   });
   const captchaRef = useRef<CaptchaFieldHandle>(null);
+  const loginPending = useRef(false);
 
   useEffect(() => {
     void applyGuestLocale();
@@ -221,7 +222,8 @@ export default function LoginPage() {
   };
 
   const handleLogin = async () => {
-    if (!username || !password || !captchaReady) return;
+    if (loginPending.current || !username || !password || !captchaReady) return;
+    loginPending.current = true;
     setLoading(true);
     try {
       const token = await captchaRef.current?.getToken();
@@ -243,6 +245,7 @@ export default function LoginPage() {
       message.error(apiErrorMessage(err, t("login.failed"), t));
       resetCaptcha();
     } finally {
+      loginPending.current = false;
       setLoading(false);
     }
   };
@@ -311,6 +314,7 @@ export default function LoginPage() {
           placeholder={t("login.username")}
           size="large"
           value={username}
+          disabled={loading}
           onChange={(e) => setUsername(e.target.value)}
           autoFocus
           style={{ borderRadius: 10 }}
@@ -323,6 +327,7 @@ export default function LoginPage() {
           placeholder={t("login.password")}
           size="large"
           value={password}
+          disabled={loading}
           onChange={(e) => setPassword(e.target.value)}
           onPressEnter={handleLogin}
           style={{ borderRadius: 10 }}
@@ -368,6 +373,22 @@ export default function LoginPage() {
           {t("login.submit")}
         </Button>
 
+        {loading && companyMode === "client" && (
+          <p
+            role="status"
+            aria-live="polite"
+            style={{
+              margin: 0,
+              width: "100%",
+              fontSize: 14,
+              lineHeight: 1.6,
+              color: "var(--fn-text-secondary)",
+            }}
+          >
+            {t("companyAccounts.preparingWorkspace")}
+          </p>
+        )}
+
         <div
           style={{
             width: "100%",
@@ -387,6 +408,7 @@ export default function LoginPage() {
           >
             <Checkbox
               checked={remember}
+              disabled={loading}
               onChange={(e) => setRemember(e.target.checked)}
               style={{
                 margin: 0,
@@ -399,6 +421,7 @@ export default function LoginPage() {
             <button
               type="button"
               data-testid="login-forgot-password-toggle"
+              disabled={loading}
               onClick={() => setShowForgotHelp(true)}
               style={{
                 margin: 0,

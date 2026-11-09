@@ -11,13 +11,15 @@ from octop import __version__
 from octop.infra.agents.manager import AgentManager
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.users.identity import User
 
+from .bundle import read_bounded
 from .catalog import ContentError, parse_json
 from .client import ReleaseCache
 from .download import ContentDownload
 from .install import ContentInstaller
+from .release import MAX_ARCHIVE_BYTES
 from .runtime import capabilities, trusted_keys
-from .storage import atomic_json
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,50 @@ class ContentUpdates:
         self.services = services
         self.installer = ContentInstaller(services, manager)
         self.lock = asyncio.Lock()
+
+    async def login(self, username: str, password: str) -> tuple[User, str]:
+        """A bundled customer login returns only after first-use content is ready."""
+        accounts = self.services.company_client
+        assert accounts is not None
+        async with self.lock:
+            manager = self.installer.manager
+            if not manager.begin_content_edit():
+                raise OctopError.localized(ErrorCode.COMPANY_CONTENT_BUSY)
+            try:
+                user, session = await accounts.login(username, password)
+            finally:
+                manager.end_content_edit()
+            state = await asyncio.to_thread(self.installer.state)
+            if state["users"].get(str(user.id), {}).get("version"):
+                return user, session
+            download = await self.download_service()
+            active = await asyncio.to_thread(self.installer.packages.version)
+            if active:
+                # Another local member already chose this version. Joining must not
+                # silently upgrade or downgrade the other members' shared content.
+                verified = await asyncio.to_thread(download.cache.load, active)
+            else:
+                root = Path(self.services.config.company_content_bundle_dir)
+                if not root.is_absolute():
+                    root = self.services.paths.root / root
+                payload = await asyncio.to_thread(
+                    read_bounded, root / "content.zip", MAX_ARCHIVE_BYTES
+                )
+                envelope = await asyncio.to_thread(read_bounded, root / "release.json", 65_536)
+                verified = await asyncio.to_thread(download.cache.stage, payload, envelope)
+                latest = await download.check(user.id, session)
+                if not latest:
+                    raise ContentError("no published company content is available")
+                if latest["version"] != verified.catalog.version:
+                    verified = await download.download(user.id, session, latest["version"])
+                elif latest["signature"]["release"] != verified.descriptor.model_dump():
+                    raise ContentError("bundled and published release identities disagree")
+            await accounts.verify(session, user.id, force=True)
+            await self.installer.apply(
+                verified, user.id, baseline_release=verified if active else None
+            )
+            await self.flush_receipt(download, user.id, session)
+            return user, session
 
     async def download_service(self) -> ContentDownload:
         accounts = self.services.company_client
@@ -78,12 +124,11 @@ class ContentUpdates:
             verified = await download.download(user_id, session, version)
             # The account may have expired or been revoked during a large download.
             await download.accounts.verify(session, user_id, force=True)
-            result = await self.installer.apply(verified, user_id)
-            await asyncio.to_thread(
-                atomic_json,
-                self.installer.root / "receipts" / f"{user_id}.json",
-                {"version": version, "status": "installed", "error_code": ""},
-            )
+            active = await asyncio.to_thread(self.installer.packages.version)
+            baseline = await asyncio.to_thread(download.cache.load, active) if active else None
+            result = await self.installer.apply(verified, user_id, baseline_release=baseline)
+            # The durable installer queued receipts for every affected owner. Only
+            # this caller's receipt is sent; others wait for their own authenticated check.
             acknowledged = await self.flush_receipt(download, user_id, session)
             return {**result, "receipt_pending": not acknowledged}
 
@@ -96,3 +141,13 @@ def client_error(exc: Exception) -> OctopError:
         return OctopError(ErrorCode.COMPANY_CONTENT_INVALID, "content update rejected")
     logger.error("Company content update storage failure", exc_info=exc)
     return OctopError(ErrorCode.COMPANY_CONTENT_STORAGE, "content update storage failure")
+
+
+def updates_for(server: Any) -> ContentUpdates:
+    if not server.services or not server.app_runtime:
+        raise OctopError(ErrorCode.SETUP_REQUIRED, "application is not initialized")
+    service = getattr(server.app_runtime, "content_updates", None)
+    if service is None or service.services is not server.services:
+        service = ContentUpdates(server.services, server.app_runtime.agent_registry)
+        server.app_runtime.content_updates = service
+    return service

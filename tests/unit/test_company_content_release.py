@@ -129,7 +129,10 @@ def test_incompatible_clients_refuse_before_install(source, options):
         verify(payload, canonical_json(signed.model_dump()), key, **options)
 
 
-@pytest.mark.parametrize("mutation", ["dependency", "case", "file_directory", "asset", "resource"])
+@pytest.mark.parametrize(
+    "mutation",
+    ["dependency", "case", "file_directory", "asset", "resource", "alias_self", "alias_shared"],
+)
 def test_catalog_rejects_inconsistent_graph(source, mutation):
     doc = json.loads((source / "catalog.json").read_text(encoding="utf-8"))
     if mutation == "dependency":
@@ -144,6 +147,11 @@ def test_catalog_rejects_inconsistent_graph(source, mutation):
         doc["experts"][0]["assets"] = [
             {"source": "skills/test-skill/SKILL.md", "target": "inbound/user.txt"}
         ]
+    elif mutation == "alias_self":
+        doc["experts"][0]["legacy_ids"] = ["tax-expert"]
+    elif mutation == "alias_shared":
+        doc["experts"][0]["legacy_ids"] = ["old-tax"]
+        doc["experts"].append({"id": "another-expert", "name": "Other", "legacy_ids": ["old-tax"]})
     else:
         doc["skills"][0]["resource_mounts"] = ["tools/finance", "tools/finance/child"]
     with pytest.raises(ValueError):

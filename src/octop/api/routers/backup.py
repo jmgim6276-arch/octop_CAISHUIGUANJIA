@@ -23,6 +23,7 @@ from octop.infra.backup.auto import (
     hold_backup_lock,
     raise_if_backup_busy,
     run_auto_backup,
+    run_backup_worker,
     update_server_backup_config,
 )
 from octop.infra.backup.store import (
@@ -281,8 +282,8 @@ async def create_backup(
     assert server.services is not None
     options = body or CreateBackupBody()
     _raise_if_backup_busy()
-    async with hold_backup_lock("create"):
-        entry = await asyncio.to_thread(
+    async with hold_backup_lock("create", server=server):
+        entry = await run_backup_worker(
             _create_and_store_manual_backup,
             paths=server.paths,
             agent_rows=_agent_rows(server),
@@ -339,7 +340,7 @@ async def restore_backup_file(
     _raise_if_backup_busy()
     safe = normalize_backup_filename(filename)
     async with hold_backup_lock("restore"):
-        result = await asyncio.to_thread(
+        result = await run_backup_worker(
             _restore_stored_backup,
             paths=server.paths,
             filename=safe,
@@ -388,8 +389,8 @@ async def export_backup(
     """Create and stream a backup without persisting to ``backups_dir``."""
     assert server.services is not None
     _raise_if_backup_busy()
-    async with hold_backup_lock("export"):
-        tmp_path, filename = await asyncio.to_thread(
+    async with hold_backup_lock("export", server=server):
+        tmp_path, filename = await run_backup_worker(
             _create_ephemeral_backup,
             paths=server.paths,
             agent_rows=_agent_rows(server),

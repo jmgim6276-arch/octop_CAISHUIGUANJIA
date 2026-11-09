@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -91,7 +92,17 @@ def atomic_new_tree(root: Path, files: dict[str, bytes]) -> None:
     if not temporary.resolve().is_relative_to(parent) or destination.parent != parent:
         raise ContentError("content staging escaped its store")
     write_new_tree(temporary, files)
-    if destination.exists():
-        raise ContentError("immutable content directory already exists")
-    temporary.rename(destination)
+    # Windows indexers/virus scanners can briefly hold a newly written child
+    # without FILE_SHARE_DELETE. Keep the complete staged tree and retry only
+    # that platform's access/sharing errors, never replace an existing version.
+    for delay in (0.05, 0.1, 0.2, 0.4, 0.8, 0.8, None):
+        if destination.exists():
+            raise ContentError("immutable content directory already exists")
+        try:
+            temporary.rename(destination)
+            break
+        except PermissionError as exc:
+            if sys.platform != "win32" or exc.winerror not in {5, 32, 33} or delay is None:
+                raise
+            time.sleep(delay)
     temporary_parent.rmdir()

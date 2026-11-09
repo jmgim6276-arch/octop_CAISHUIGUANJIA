@@ -209,7 +209,16 @@ async def login(
     await ensure_captcha(effective, body.captcha_token, client_ip)
     company_ref = None
     if company_client is not None:
-        user, company_ref = await company_client.login(body.username, body.password)
+        if server.services.config.company_content_bundle_dir:
+            from octop.infra.content.catalog import ContentError
+            from octop.infra.content.service import client_error, updates_for
+
+            try:
+                user, company_ref = await updates_for(server).login(body.username, body.password)
+            except (ContentError, ValueError, OSError) as exc:
+                raise client_error(exc) from exc
+        else:
+            user, company_ref = await company_client.login(body.username, body.password)
     else:
         user = await server.user_manager.authenticate(body.username, body.password)
     if user is None and company_client is None:

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-09T08:07:07.880184Z",
+  "generatedAt": "2026-11-09T13:01:29.520374Z",
   "title": "Design System: 财税管家",
   "extensions": {
     "colorMeta": {
@@ -603,11 +603,25 @@
       "description": "公司内容工作区的已选行：名称、两行说明、淡色选中底面及明确键盘焦点；沿用控制台 CSS 变量。",
       "html": "<button type=\"button\" class=\"ds-content-item ds-content-selected\" aria-pressed=\"true\"><strong>示例技能（虚构）</strong><span>核对业务资料并整理说明；选择后在当前工作区编辑。</span></button>",
       "css": ".ds-content-item{display:flex;flex-direction:column;gap:6px;width:100%;padding:14px 10px;border:0;border-bottom:1px solid var(--fn-border-primary,#e5e7eb);background:transparent;text-align:left;color:var(--fn-text-primary,#111827);cursor:pointer;font:inherit;transition:background 160ms ease-out}.ds-content-item span{color:var(--fn-text-secondary,#4b5563);font-size:13px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ds-content-selected{background:var(--fn-primary-bg,#fde8ec);border-radius:8px}.ds-content-item:hover{background:var(--fn-bg-secondary,#f7f8fa)}.ds-content-item:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}.ds-content-item:disabled{cursor:default}@media(prefers-reduced-motion:reduce){.ds-content-item{transition:none}}"
+    },
+    {
+      "name": "客户端启动更新提醒",
+      "kind": "custom",
+      "description": "共享主题下可换行的内联提醒，保留查看与关闭动作、44px 高度和键盘焦点；版本占位符由实际检查结果填入。此静态片段仅展示组件样式。",
+      "html": "<div class=\"ds-startup-banner\"><div class=\"ds-startup-message\" role=\"status\" aria-live=\"polite\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/></svg><span>公司技能和专家有更新（{{version}}）</span></div><div class=\"ds-startup-actions\"><a class=\"ds-startup-link\" href=\"/skill-packages\">前往技能包更新</a><button class=\"ds-startup-dismiss\" type=\"button\" aria-label=\"本次使用不再提醒此版本\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button></div></div>",
+      "css": ".ds-startup-banner{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;padding:6px 16px;flex-shrink:0;background:var(--fn-bg-elevated,#fff);color:var(--fn-text-primary,#111827);border-bottom:1px solid var(--fn-border-primary,#e5e7eb);font-family:inherit;font-size:14px;line-height:1.6}.ds-startup-message{display:flex;align-items:center;gap:8px;flex:1 1 240px;min-width:0;overflow-wrap:anywhere}.ds-startup-message svg{flex-shrink:0}.ds-startup-actions{display:flex;align-items:center;margin-left:auto;gap:8px}.ds-startup-link,.ds-startup-dismiss{min-height:44px;display:inline-flex;align-items:center;justify-content:center;color:var(--fn-text-primary,#111827);border-radius:var(--fn-radius-sm,5px)}.ds-startup-link:focus-visible,.ds-startup-dismiss:focus-visible{outline:2px solid var(--fn-text-primary,#111827);outline-offset:2px}.ds-startup-link:hover,.ds-startup-dismiss:hover{background:var(--fn-bg-secondary,#f7f8fa);color:var(--fn-text-primary,#111827)}.ds-startup-link{padding:0 8px;text-decoration:underline;text-underline-offset:3px}.ds-startup-dismiss{width:44px;border:0;background:transparent;cursor:pointer}"
+    },
+    {
+      "name": "公司客户端登录等待说明",
+      "kind": "custom",
+      "description": "公司客户端登录请求待完成时显示于既有加载按钮下方的实时说明；保留真实等待含义，不推算进度。片段只记录新增段落，不重建登录卡片或验证码。",
+      "html": "<p class=\"ds-login-pending\" role=\"status\" aria-live=\"polite\">正在验证账号并准备工作区。首次使用可能需要几分钟，请保持窗口打开；完成后会自动进入。</p>",
+      "css": ".ds-login-pending{margin:0;width:100%;font-family:inherit;font-size:14px;line-height:1.6;color:var(--fn-text-secondary,#4b5563)}"
     }
   ],
   "narrative": {
     "northStar": "可读的业务台账",
-    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。",
+    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。\n\n客户端内容更新沿用 SkillPackages 的标题动作与 Ant Design 抽屉。其[表面记录](.impeccable/surfaces/dashboard-src-pages-skillpackages-contentupdatedrawer.md)保存组件行为、局部按钮覆盖和两轮模拟数据截图的边界；本次视觉结论仅覆盖安装耗时提示与文字对比度两项修正，应用/API 安装验证另行记录。\n\n客户端启动提醒与登录等待沿用共享主题变量及现有登录布局；[启动反馈表面记录](.impeccable/surfaces/dashboard-src-components-companycontentupdateprompt.md)保存两项新增反馈的代码依据、首轮 `ship` 结论与六张中文浅色组件截图。该结论不覆盖真实 MainLayout 集成、账号、验证码或安装流程，也不扩展既有内容管理与更新抽屉的评审范围。",
     "keyCharacteristics": [
       "中性底色与玫瑰色交互强调。",
       "系统字体与清晰、紧凑的业务层级。",
@@ -640,7 +654,8 @@
       "**Do** 让长名称、来源摘录与动作组在窄屏换行。",
       "**Do** 用标签文字、表单反馈和确认动作表达业务状态。",
       "**Do** 在内容编辑中保留多行阅读、移动返回、保存状态及明确的必填说明。",
-      "**Do** 让内容错误提示匹配失败动作，并提供当前页面已有的恢复入口。"
+      "**Do** 让内容错误提示匹配失败动作，并提供当前页面已有的恢复入口。",
+      "**Do** 在客户端安装前与安装中保留耗时说明，并让下载大小保持正文级可读性。"
     ],
     "donts": [
       "**Don't** 把客户页面的局部颜色覆盖写入全局调色板。",

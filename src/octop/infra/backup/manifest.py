@@ -35,6 +35,7 @@ class BackupManifest:
     includes_chats: bool = True
     includes_customers: bool = False
     includes_company_accounts: bool = False
+    includes_company_content: bool = False
 
     def to_json(self) -> str:
         payload: dict[str, Any] = {
@@ -54,6 +55,7 @@ class BackupManifest:
             "includes_chats": self.includes_chats,
             "includes_customers": self.includes_customers,
             "includes_company_accounts": self.includes_company_accounts,
+            "includes_company_content": self.includes_company_content,
             "agents": [asdict(a) for a in self.agents],
         }
         return json.dumps(payload, indent=2, ensure_ascii=False)
@@ -96,6 +98,7 @@ class BackupManifest:
             includes_chats=bool(data["includes_chats"]) if "includes_chats" in data else True,
             includes_customers=bool(data.get("includes_customers", False)),
             includes_company_accounts=bool(data.get("includes_company_accounts", False)),
+            includes_company_content=bool(data.get("includes_company_content", False)),
         )
 
     @classmethod

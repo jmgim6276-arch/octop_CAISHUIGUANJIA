@@ -35,6 +35,12 @@ def _bootstrap() -> Path:
     # Process .pth files (required for pywin32 layout).
     site.addsitedir(str(packages))
 
+    company_node = root / "company-node"
+    node_bin = root / "node"
+    if company_node.is_dir() and node_bin.is_dir():
+        os.environ["KXCZ_NODE_RUNTIME"] = str(company_node)
+        os.environ["PATH"] = str(node_bin) + os.pathsep + os.environ.get("PATH", "")
+
     if sys.platform == "win32":
         dll_dir = packages / "pywin32_system32"
         if dll_dir.is_dir():
@@ -51,7 +57,13 @@ def _bootstrap() -> Path:
 
 
 def main() -> None:
-    _bootstrap()
+    root = _bootstrap()
+    bundle = root / "company-content"
+    if len(sys.argv) > 1 and sys.argv[1] == "run" and bundle.is_dir():
+        from octop.infra.content.bundle import prepare_client_profile
+        from octop.infra.utils.paths import PathLayout
+
+        prepare_client_profile(bundle, PathLayout.from_env().root)
     # ``python launch.py …`` → same as ``python -m octop …``
     sys.argv = [sys.argv[0], *sys.argv[1:]]
     runpy.run_module("octop", run_name="__main__", alter_sys=True)

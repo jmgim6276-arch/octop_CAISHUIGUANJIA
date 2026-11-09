@@ -540,7 +540,9 @@
     "COMPANY_SEAT_LIMIT": "Each customer has four seats including the owner. Disable a member first.",
     "COMPANY_CONTENT_INVALID": "Content operation could not finish. Reload and check the version, file inventory and dependencies before retrying.",
     "COMPANY_CONTENT_STORAGE": "Content storage is temporarily unavailable. Please retry later, or restart the app if update recovery is pending.",
-    "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes."
+    "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes.",
+    "COMPANY_CONTENT_BACKUP_INCOMPLETE": "Company content is missing or incompatible in this backup. Use a complete backup containing all users, workspaces, skill packages and company content.",
+    "COMPANY_CONTENT_RESTORE_OFFLINE": "Stop the service before restoring company content with the local backup restore command. No current data has been changed."
   },
   "desktop": {
     "install_log_deps": "Installing Python dependencies…",

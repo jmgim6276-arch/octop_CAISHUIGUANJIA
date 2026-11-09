@@ -139,6 +139,7 @@ class OctopConfig:
     company_auth_mode: str = "local"
     company_auth_url: str = ""
     company_content_trust_file: str = ""
+    company_content_bundle_dir: str = ""
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
     # False when config.json omits ``database`` (use PathLayout.db unless env overrides).
     database_in_file: bool = False
@@ -651,6 +652,7 @@ def load_config(path: Path) -> OctopConfig:
         company_auth_mode=str(merged.get("company_auth_mode") or "local"),
         company_auth_url=str(merged.get("company_auth_url") or ""),
         company_content_trust_file=str(merged.get("company_content_trust_file") or ""),
+        company_content_bundle_dir=str(merged.get("company_content_bundle_dir") or ""),
         database=parse_database_config(merged_db),
         database_in_file=database_in_file,
         tls=_parse_tls_section(raw.get("tls")),

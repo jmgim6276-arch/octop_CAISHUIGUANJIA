@@ -183,6 +183,7 @@ def restore(
         db_config=config.database,
         restore_config=not no_config,
         owner_user_id=owner_user_id,
+        offline=True,
     )
     db.close()
     click.echo(f"restored: {result}")

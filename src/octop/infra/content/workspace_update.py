@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,14 @@ def expert_groups(release: VerifiedRelease, expert_id: str) -> dict[str, dict[st
         if package.id in expert.packages:
             selected.update(package.skills)
     groups = {"expert": {a.target: release.files[a.source] for a in expert.assets}}
-    for skill in catalog.skills:
+    groups.update(skill_groups(release, selected))
+    return groups
+
+
+def skill_groups(release: VerifiedRelease, selected: set[str]) -> dict[str, dict[str, bytes]]:
+    """Use the same skill payload for experts and independently installed skills."""
+    groups = {}
+    for skill in release.catalog.skills:
         if skill.id not in selected:
             continue
         prefix = f"skills/{skill.id}/"
@@ -46,6 +54,35 @@ def expert_groups(release: VerifiedRelease, expert_id: str) -> dict[str, dict[st
 
 def digest_optional(data: bytes | None) -> str | None:
     return sha256(data) if data is not None else None
+
+
+async def _complete_batch[T](operations: list[Awaitable[T]]) -> list[T]:
+    """Drain storage work before cancellation can start rollback or release admission."""
+    pending = asyncio.gather(*operations, return_exceptions=True)
+    cancelled = False
+    while True:
+        try:
+            results = await asyncio.shield(pending)
+            break
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    values = []
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+        values.append(result)
+    return values
+
+
+async def _read_files(workspace: BackendWorkspace, paths: list[str]) -> dict[str, bytes | None]:
+    result: dict[str, bytes | None] = {}
+    for offset in range(0, len(paths), 8):
+        batch = paths[offset : offset + 8]
+        values = await _complete_batch([workspace.adownload_bytes(path) for path in batch])
+        result.update(zip(batch, values, strict=True))
+    return result
 
 
 class WorkspaceContent:
@@ -104,8 +141,9 @@ class WorkspaceContent:
         if not path.exists():
             return
         journal = parse_json(await asyncio.to_thread(path.read_bytes))
+        current = await _read_files(workspace, [entry["path"] for entry in journal["entries"]])
         for entry in journal["entries"]:
-            if digest_optional(await workspace.adownload_bytes(entry["path"])) != entry["after"]:
+            if digest_optional(current[entry["path"]]) != entry["after"]:
                 raise ContentError("prepared content changed before activation")
         await asyncio.to_thread(atomic_json, self.root / "state.json", journal["state"])
         await asyncio.to_thread(path.unlink)
@@ -123,8 +161,10 @@ class WorkspaceContent:
         self,
         workspace: BackendWorkspace,
         release: VerifiedRelease,
-        expert_id: str,
+        expert_id: str | None,
         *,
+        skill_ids: set[str] | None = None,
+        baseline_release: VerifiedRelease | None = None,
         allow_downgrade: bool = False,
         defer_commit: bool = False,
     ) -> dict[str, Any]:
@@ -139,7 +179,20 @@ class WorkspaceContent:
                 and not allow_downgrade
             ):
                 raise ContentError("explicit restore is required for an older version")
-            incoming = await asyncio.to_thread(expert_groups, release, expert_id)
+            incoming = (
+                await asyncio.to_thread(expert_groups, release, expert_id)
+                if expert_id is not None
+                else {}
+            )
+            if skill_ids:
+                incoming.update(await asyncio.to_thread(skill_groups, release, skill_ids))
+            reference = {}
+            if baseline_release:
+                if expert_id and any(e.id == expert_id for e in baseline_release.catalog.experts):
+                    reference = await asyncio.to_thread(expert_groups, baseline_release, expert_id)
+                reference.update(
+                    await asyncio.to_thread(skill_groups, baseline_release, skill_ids or set())
+                )
             detached = set(previous["detached"])
             ownership = dict(previous["groups"])
             changes: list[tuple[str, bytes | None, bytes | None]] = []
@@ -148,12 +201,14 @@ class WorkspaceContent:
                     continue
                 baseline = ownership.get(group, {})
                 target = incoming.get(group, {})
-                current = {
-                    path: await workspace.adownload_bytes(path)
-                    for path in sorted(baseline.keys() | target.keys())
-                }
+                prior = reference.get(group, {}) if group not in ownership else {}
+                current = await _read_files(
+                    workspace, sorted(baseline.keys() | target.keys() | prior.keys())
+                )
                 if any(
-                    digest_optional(data) != baseline.get(path) and data != target.get(path)
+                    digest_optional(data) != baseline.get(path)
+                    and data != target.get(path)
+                    and not (path in prior and data == prior[path])
                     for path, data in current.items()
                 ):
                     detached.add(group)
@@ -180,6 +235,7 @@ class WorkspaceContent:
                 "expert_id": expert_id,
                 "groups": ownership,
                 "detached": sorted(detached),
+                "extra_skills": sorted(skill_ids or set()),
                 "transaction": transaction,
             }
             await asyncio.to_thread(
@@ -187,16 +243,26 @@ class WorkspaceContent:
                 self.root / "pending.json",
                 {"id": transaction, "entries": entries, "state": state},
             )
-            try:
-                for path, before, after in changes:
-                    if await workspace.adownload_bytes(path) != before:
-                        raise ContentError("workspace changed while updating")
+
+            async def change_batch(batch: list[tuple[str, bytes | None, bytes | None]]) -> None:
+                paths = [path for path, _, _ in batch]
+                before_files = await _read_files(workspace, paths)
+                if any(before_files[path] != before for path, before, _ in batch):
+                    raise ContentError("workspace changed while updating")
+                # Backend directory creation need not be concurrency-safe. Serialize
+                # writes while parallelizing the much more expensive read checks.
+                for path, _, after in batch:
                     if after is None:
                         await workspace.adelete(path)
                     else:
                         await workspace.aupload_bytes(path, after)
-                    if await workspace.adownload_bytes(path) != after:
-                        raise ContentError("workspace content write failed")
+                after_files = await _read_files(workspace, paths)
+                if any(after_files[path] != after for path, _, after in batch):
+                    raise ContentError("workspace content write failed")
+
+            try:
+                for offset in range(0, len(changes), 8):
+                    await _complete_batch([change_batch(changes[offset : offset + 8])])
                 if not defer_commit:
                     await self._commit(workspace)
             except BaseException:
