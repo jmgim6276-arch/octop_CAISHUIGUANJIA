@@ -79,6 +79,9 @@ def stamp_info_json(src: Path, dest: Path, version: str) -> None:
     dotted = four_part_version(version)
     if dotted is not None:
         data["fixed"]["file_version"] = dotted
+    # Windows file-property readers require the FileVersion string as well as
+    # the numeric fixed version before retaining the other translated strings.
+    data["info"]["0000"]["FileVersion"] = version
     data["info"]["0000"]["ProductVersion"] = version
     dest.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
 
