@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from octop.api.middleware.content_update import ContentUpdateMiddleware
 from octop.api.routers.company_content import router as content_router
+from octop.api.routers.i18n import router as i18n_router
 from octop.config import load_config
 from octop.infra.content.authority import ContentAuthority
 from octop.infra.content.bundle import BUNDLE_FILES, build_bundle, prepare_client_profile
@@ -207,6 +208,7 @@ async def bundled_client(authority, installer, source, tmp_path, monkeypatch):  
 
     monkeypatch.setattr(ContentDownload, "_request", observed)
     app = app_for(local)
+    app.include_router(i18n_router, prefix="/api")
     app.add_middleware(ContentUpdateMiddleware, server=local)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app), base_url="http://client"
@@ -218,6 +220,50 @@ async def login(http, username="fiction-owner"):
     return await http.post(
         "/api/auth/login", json={"username": username, "password": "FictionalSecure617!"}
     )
+
+
+@pytest.fixture
+async def fresh_bundled_client(bundled_client):
+    _, server, _, _, _ = bundled_client
+    assert server.app_runtime.agent_registry.list_rows() == []
+    # The shared installer fixture starts with a local admin; new customer media
+    # has no local identities until its first successful company login.
+    for row in server.services.user_repo.list():
+        server.services.user_repo.delete(row.id)
+    server.user_manager = UserManager(server.services)
+    await server.user_manager.boot()
+    return bundled_client
+
+
+@pytest.mark.parametrize("locale", ["zh", "en"])
+async def test_fresh_company_client_can_hydrate_login_labels(fresh_bundled_client, locale):
+    http, server, _, _, _ = fresh_bundled_client
+    assert server.user_manager.count() == 0
+    for path in ("/api/i18n/tools", "/api/i18n/skills"):
+        response = await http.get(path, headers={"Accept-Language": locale})
+        assert response.status_code == 200, response.text
+        assert response.json()["locale"] == locale
+        assert response.json()["labels"]
+    # Only these public login-page labels are opened. Other APIs remain locked.
+    protected = await http.get("/api/probe")
+    assert protected.status_code == 503
+    assert protected.json() == {"setup_required": True}
+    response = await login(http)
+    assert response.status_code == 200, response.text
+    assert len(server.app_runtime.agent_registry.list_agents(response.json()["user"]["id"])) == 1
+
+
+@pytest.mark.parametrize("mode", ["local", "authority"])
+async def test_empty_nonclient_installation_keeps_label_lockdown(fresh_bundled_client, mode):
+    http, server, _, _, _ = fresh_bundled_client
+    assert server.user_manager.count() == 0
+    server.services = replace(
+        server.services, config=replace(server.services.config, company_auth_mode=mode)
+    )
+    for path in ("/api/i18n/tools", "/api/i18n/skills"):
+        response = await http.get(path)
+        assert response.status_code == 503
+        assert response.json() == {"setup_required": True}
 
 
 async def test_first_login_installs_and_members_join_without_automatic_upgrade(

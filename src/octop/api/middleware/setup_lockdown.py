@@ -38,6 +38,9 @@ def install(app: Any, server: Any) -> None:
                 "/api/auth/oauth/status",
                 "/api/auth/ldap/status",
                 "/api/auth/oidc/status",
+                # Login hydrates public labels before a company identity exists.
+                "/api/i18n/tools",
+                "/api/i18n/skills",
             }
         ):
             return await call_next(request)
