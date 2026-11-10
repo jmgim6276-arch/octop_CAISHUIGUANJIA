@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 
 from octop.api.common.client_ip import resolve_client_ip
 from octop.api.deps import current_user, get_server, sign_token
+from octop.api.routers.company_accounts import (
+    RegistrationConfig,
+    RegistrationDraft,
+    RegistrationOut,
+)
 from octop.infra.auth.captcha import current_env, ensure_captcha, load_effective, public_config
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.email import normalize_email
@@ -20,6 +25,43 @@ from octop.infra.utils.locale import normalize_locale
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get(
+    "/registration",
+    response_model=RegistrationConfig,
+    summary="Company self-registration availability and captcha",
+)
+async def registration(server: Any = Depends(get_server)) -> Any:
+    from octop.infra.company_accounts.client import client_for
+    from octop.infra.company_accounts.registration import registration_config
+
+    client = client_for(server)
+    if client:
+        return await client.request("registration", method="GET")
+    if server.services.config.company_auth_mode != "authority":
+        raise OctopError(ErrorCode.NOT_FOUND, "company registration disabled")
+    return registration_config(server.services)
+
+
+@router.post(
+    "/register",
+    response_model=RegistrationOut,
+    status_code=201,
+    summary="Register for a server-timed 24-hour company software trial",
+)
+async def register(
+    body: RegistrationDraft, request: Request, server: Any = Depends(get_server)
+) -> Any:
+    from octop.infra.company_accounts.client import client_for
+    from octop.infra.company_accounts.registration import register_trial
+
+    client = client_for(server)
+    if client:
+        return await client.request("register", body=body.model_dump())
+    return await register_trial(
+        server.services, server.user_manager, source=_client_ip(request), **body.model_dump()
+    )
 
 
 def _user_json(user: Any, *, locale: str | None = None) -> dict[str, Any]:

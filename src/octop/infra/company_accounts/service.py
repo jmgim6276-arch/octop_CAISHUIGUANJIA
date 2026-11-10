@@ -74,6 +74,9 @@ class CompanyAccounts:
                     {
                         **row,
                         "members": members,
+                        "license_type": "trial"
+                        if row["trial_expires_at"] and not row["activated_at"]
+                        else "licensed",
                         "seat_count": sum(
                             m["kind"] == "owner" or bool(m["enabled"]) for m in members
                         ),
@@ -81,6 +84,37 @@ class CompanyAccounts:
                     }
                 )
         return result
+
+    async def register(self, *, username: str, password: str, contact: str = "") -> dict[str, Any]:
+        """Create an ordinary owner with a server-clock, non-renewable 24-hour trial."""
+        self.require_authority()
+        if not username.strip() or username != username.strip():
+            raise OctopError(ErrorCode.COMPANY_ACCOUNT_INVALID, "invalid username")
+        validate_password_policy(password)
+        encoded = await asyncio.to_thread(hash_password, password)
+        aid = new_ulid()
+        expires_at = int(time.time()) + 86400
+        try:
+            self.repo.provision(
+                account_id=aid,
+                name=username,
+                contact=contact.strip(),
+                expires_at=expires_at,
+                username=username,
+                password_hash=encoded,
+                display_name=username,
+                owner=True,
+                trial=True,
+            )
+        except Exception as exc:
+            if isinstance(exc, sqlite3.IntegrityError) or getattr(exc, "sqlstate", None) == "23505":
+                raise OctopError(ErrorCode.USERNAME_TAKEN, "username already in use") from exc
+            raise
+        await self.users.boot()
+        self.services.audit_repo.write(
+            actor=username, action="company.account.register", target=aid
+        )
+        return {"username": username, "expires_at": expires_at}
 
     async def provision(
         self,
@@ -147,6 +181,7 @@ class CompanyAccounts:
         contact: str,
         expires_at: int,
         enabled: bool,
+        activate: bool = False,
     ) -> None:
         self.authorize(actor, account_id, admin_only=True)
         if not self.repo.account(account_id):
@@ -154,7 +189,12 @@ class CompanyAccounts:
         if not name.strip() or expires_at <= 0:
             raise OctopError(ErrorCode.COMPANY_ACCOUNT_INVALID, "invalid account settings")
         self.repo.update_account(
-            account_id, name=name.strip(), contact=contact, expires_at=expires_at, enabled=enabled
+            account_id,
+            name=name.strip(),
+            contact=contact,
+            expires_at=expires_at,
+            enabled=enabled,
+            activate=activate,
         )
         self.services.audit_repo.write(
             actor=actor.username, action="company.account.update", target=account_id

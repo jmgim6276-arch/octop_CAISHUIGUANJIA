@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-09T07:27:29.893Z",
+  "generatedAt": "2026-11-10T12:08:25.730Z",
   "title": "Design System: 财税管家 · 软件账号控制台",
   "extensions": {
     "colorMeta": {
@@ -300,7 +300,13 @@
         "name": "mobile-max",
         "value": "767px"
       }
-    ]
+    ],
+    "trialContinuation": {
+      "date": "2026-11-10",
+      "facts": "授权类型和状态文字区分试用/正式；管理员从开通正式权限抽屉设置期限并保存，试用编辑显式提交activate:true；普通主账号无该操作，旧账号不改成试用。",
+      "evidence": "dashboard/src/pages/Login/.impeccable/design.json#extensions.reviewEvidence",
+      "limits": "保留原公司账号设计及历史验收；本次ship只对应注册占位文字和动作可达性两项resolved。"
+    }
   },
   "components": [
     {
@@ -323,7 +329,7 @@
       "name": "默认按钮",
       "kind": "button",
       "refersTo": "button-default",
-      "description": "编辑、返回、密码和刷新等次级操作的浅色预览。",
+      "description": "编辑、返回、密码和刷新等次级操作；试用账号对管理员显示“开通正式权限”，并复用原抽屉。",
       "html": "<button class=\"ds-default\">编辑 / 续期</button>",
       "css": ".ds-default{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid;border-radius:10px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;line-height:1.5714285714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#fff;color:rgba(0,0,0,.88);border-color:#d9d9d9;box-shadow:0 2px 0 rgba(0,0,0,.02)}.ds-default:hover{color:#d14a62;border-color:#d14a62}.ds-default:active{color:#b83a50;border-color:#b83a50}.ds-default:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}@media(max-width:767px){.ds-default{min-height:40px;height:auto;font-size:15px}}"
     },
@@ -355,7 +361,7 @@
       "name": "使用中状态",
       "kind": "chip",
       "refersTo": "tag",
-      "description": "局部绿色状态；浅/深样本均保留可读文字。",
+      "description": "局部绿色状态；试用中、试用到期与正式授权状态均保留文字，颜色不单独承载授权类型。",
       "html": "<span class=\"ds-status\">使用中</span><div class=\"ds-status-dark\"><span class=\"ds-status\">使用中</span></div>",
       "css": ".ds-status{display:inline-block;padding:0 7px;border:1px solid #97bf9c;border-radius:6px;background:#f3fbf3;color:#26752f;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:12px;line-height:20px}.ds-status-dark{display:inline-block;padding:16px;margin-left:8px;background:#141414}.ds-status-dark .ds-status{color:#9ee5a4;background:#11341a;border-color:#407e4a}"
     },
@@ -402,18 +408,25 @@
         "name": "The Quiet Ledger Rule",
         "body": "重复客户、成员和设备条目使用留白与轻分隔线组织，覆盖内容的抽屉和确认弹层保留控件深度。",
         "section": "elevation"
+      },
+      {
+        "name": "The Explicit Activation Rule",
+        "body": "试用转正式必须由管理员进入“开通正式权限”，设置正式截止时间并保存；普通主账号和成员不获得该操作。",
+        "section": "components"
       }
     ],
     "dos": [
       "Do 继承凯旋创智、财税管家、蓝色地球与共享 Ant Design 控件。",
       "Do 保持局部说明文字可读，并同时检查浅色和深色状态。",
       "Do 让长名称、动作组和完整成员列表在移动端连续阅读。",
-      "Do 保留加载语义、减少动态效果与状态文字。"
+      "Do 保留加载语义、减少动态效果与状态文字。",
+      "Do 用授权类型、状态文字和“开通正式权限”明确区分试用与正式授权。"
     ],
     "donts": [
       "Don't 将账号局部控件覆盖写入共享调色板。",
       "Don't 为重复成员或设备条目添加独立装饰卡片。",
-      "Don't 用离线宽限、模型额度或资料共享的说法替代当前授权事实。"
+      "Don't 用离线宽限、模型额度或资料共享的说法替代当前授权事实。",
+      "Don't 把修改期限、普通主账号权限或注册成功表述为自动转正式。"
     ]
   }
 }

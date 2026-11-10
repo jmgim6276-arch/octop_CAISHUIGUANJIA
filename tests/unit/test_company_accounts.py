@@ -63,6 +63,188 @@ async def provision(svc, actor, username="fiction-owner", account_id=None):
     )
 
 
+async def test_public_registration_has_fixed_trial_and_only_operator_can_activate(authority):
+    svc, admin, server = authority
+    app = app_for(server)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://qa") as c:
+        before = int(time.time())
+        response = await c.post(
+            "/api/auth/register",
+            json={
+                "username": "trial-owner",
+                "password": "FictionalSecure617!",
+                "contact": "QA only",
+            },
+        )
+        assert response.status_code == 201, response.text
+        result = response.json()
+        assert before + 86400 <= result["expires_at"] <= int(time.time()) + 86400
+        duplicate = await c.post(
+            "/api/auth/register",
+            json={
+                "username": "trial-owner",
+                "password": "FictionalSecure617!",
+            },
+        )
+        assert duplicate.status_code == 409
+        injected = await c.post(
+            "/api/auth/register",
+            json={
+                "username": "injected",
+                "password": "FictionalSecure617!",
+                "expires_at": 9999999999,
+            },
+        )
+        assert injected.status_code == 422
+    a = next(x for x in svc.list_accounts(admin) if x["name"] == "trial-owner")
+    assert a["license_type"] == "trial"
+    owner = svc.users.get_by_id(a["members"][0]["user_id"])
+    assert owner.role == "user"
+    identity = await svc.login("trial-owner", "FictionalSecure617!", "trial-device-12345", "QA")
+    assert svc.inspect(identity["session_token"])["expires_at"] == result["expires_at"]
+    args = {
+        "name": a["name"],
+        "contact": a["contact"],
+        "expires_at": a["expires_at"],
+        "enabled": True,
+    }
+    with pytest.raises(OctopError) as error:
+        svc.update(owner, a["account_id"], **args, activate=True)
+    assert error.value.code == ErrorCode.FORBIDDEN
+    svc.update(admin, a["account_id"], **args)
+    assert svc.list_accounts(admin)[0]["license_type"] == "trial"
+    svc.update(
+        admin, a["account_id"], **{**args, "expires_at": before + 365 * 86400}, activate=True
+    )
+    assert svc.list_accounts(admin)[0]["license_type"] == "licensed"
+    assert svc.inspect(identity["session_token"])["expires_at"] == before + 365 * 86400
+
+
+async def test_trial_expiry_survives_restart_and_can_be_activated_later(authority, monkeypatch):
+    svc, admin, server = authority
+    result = await svc.register(username="expiry-trial", password="FictionalSecure617!", contact="")
+    account = svc.list_accounts(admin)[0]
+    session = await svc.login("expiry-trial", "FictionalSecure617!", "trial-device-12345", "QA")
+    with monkeypatch.context() as m:
+        m.setattr("octop.infra.company_accounts.service.time.time", lambda: result["expires_at"])
+        restarted = CompanyAccounts(svc.services, svc.users)
+        with pytest.raises(OctopError) as error:
+            restarted.inspect(session["session_token"])
+        assert error.value.code == ErrorCode.COMPANY_LICENSE_INACTIVE
+        restarted.update(
+            admin,
+            account["account_id"],
+            name=account["name"],
+            contact="",
+            enabled=True,
+            expires_at=result["expires_at"] + 86400,
+            activate=True,
+        )
+        assert (
+            restarted.inspect(session["session_token"])["expires_at"]
+            == result["expires_at"] + 86400
+        )
+
+
+async def test_public_registration_is_rate_limited_and_local_mode_stays_closed(authority):
+    svc, admin, server = authority
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://qa"
+    ) as c:
+        # Invalid passwords still consume the source's budget before expensive hashing.
+        for n in range(10):
+            r = await c.post(
+                "/api/auth/register", json={"username": f"invalid-{n}", "password": "abcdefgh"}
+            )
+            assert r.status_code == 400
+        r = await c.post(
+            "/api/auth/register", json={"username": "blocked", "password": "FictionalSecure617!"}
+        )
+        assert r.status_code == 429
+        assert r.json()["error"]["code"] == "COMPANY_REGISTRATION_LIMIT"
+    server.services = SharedServices(svc.services.paths, OctopConfig(), svc.services.repos)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://qa"
+    ) as c:
+        assert (
+            await c.post(
+                "/api/auth/register", json={"username": "local", "password": "FictionalSecure617!"}
+            )
+        ).status_code == 404
+
+
+async def test_blank_client_registers_remotely_checks_captcha_and_then_logs_in(
+    authority, tmp_path, monkeypatch
+):
+    svc, admin, server = authority
+    from octop.infra.company_accounts import registration
+
+    async def captcha(effective, token, source):
+        if token != "qa-only-valid-token":
+            raise OctopError(ErrorCode.CAPTCHA_REQUIRED, "captcha missing")
+
+    monkeypatch.setattr(registration, "ensure_captcha", captcha)
+    paths = PathLayout(tmp_path / "blank-client")
+    db = SqlitePool(paths.db)
+    run_migrations(db)
+    services = SharedServices(
+        paths,
+        OctopConfig(company_auth_mode="client", company_auth_url="http://127.0.0.1:8094"),
+        RepoBundle.from_pool(db),
+    )
+    services.secret_repo.get_or_create("jwt", lambda: b"b" * 32)
+    services.company_client.transport = httpx.ASGITransport(app_for(server))
+    users = UserManager(services)
+    local = SimpleNamespace(
+        services=services, user_manager=users, _started=True, database_bound=True, app_runtime=None
+    )
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app_for(local)), base_url="http://client"
+        ) as c:
+            cfg = await c.get("/api/auth/registration")
+            assert cfg.status_code == 200 and cfg.json()["trial_hours"] == 24
+            draft = {"username": "client-trial", "password": "FictionalSecure617!"}
+            r = await c.post("/api/auth/register", json=draft)
+            assert r.status_code == 400 and r.json()["error"]["code"] == "CAPTCHA_REQUIRED"
+            assert not svc.list_accounts(admin) and users.count() == 0
+            r = await c.post(
+                "/api/auth/register", json={**draft, "captcha_token": "qa-only-valid-token"}
+            )
+            assert r.status_code == 201
+            assert users.count() == 0  # registration alone neither logs in nor seeds private data
+            duplicate = await c.post(
+                "/api/auth/register", json={**draft, "captcha_token": "qa-only-valid-token"}
+            )
+            assert (
+                duplicate.status_code == 409
+                and duplicate.json()["error"]["code"] == "USERNAME_TAKEN"
+            )
+            logged_in = await c.post("/api/auth/login", json=draft)
+            assert logged_in.status_code == 200, logged_in.text
+            headers = {"Authorization": "Bearer " + logged_in.json()["access_token"]}
+            assert (await c.get("/api/auth/me", headers=headers)).status_code == 200
+    finally:
+        db.close()
+
+
+async def test_v23_upgrade_preserves_existing_paid_entitlement_and_session(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    session = await svc.login("fiction-owner", "FictionalSecure617!", "trial-device-12345", "QA")
+    with svc.services.db.connect() as c:
+        c.execute("ALTER TABLE company_accounts DROP COLUMN trial_expires_at")
+        c.execute("ALTER TABLE company_accounts DROP COLUMN activated_at")
+        c.execute("UPDATE _schema_version SET version=23")
+    run_migrations(svc.services.db)
+    run_migrations(svc.services.db)
+    restored = svc.list_accounts(admin)[0]
+    assert restored["account_id"] == account["account_id"]
+    assert restored["expires_at"] == account["expires_at"]
+    assert restored["license_type"] == "licensed"
+    assert svc.inspect(session["session_token"])["expires_at"] == account["expires_at"]
+
+
 def app_for(server):
     app = FastAPI()
     app.state.octop_server = server

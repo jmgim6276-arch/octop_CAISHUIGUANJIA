@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from octop.infra.company_accounts.client import CompanyClient
+    from octop.infra.company_accounts.registration import RegistrationThrottle
 
 from octop.config import OctopConfig
 from octop.infra.db.pool import DatabasePool
@@ -112,6 +113,12 @@ class SharedServices:
     paths: PathLayout
     config: OctopConfig
     repos: RepoBundle
+
+    @cached_property
+    def company_registration_throttle(self) -> RegistrationThrottle:
+        from octop.infra.company_accounts.registration import RegistrationThrottle
+
+        return RegistrationThrottle()
 
     @cached_property
     def company_client(self) -> CompanyClient | None:

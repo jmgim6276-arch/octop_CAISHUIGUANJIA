@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Input, Button, Checkbox } from "antd";
+import { Alert, Input, Button, Checkbox } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import { KeyRound, Lock, User } from "lucide-react";
@@ -19,6 +19,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { refreshServerLabels } from "../../i18n";
 import { applyUserLocale, applyGuestLocale } from "../../utils/locale";
 import ProductBrand from "../../components/ProductBrand";
+import styles from "./registration.module.less";
 import {
   isSsoPopup,
   isSsoPopupMessage,
@@ -78,6 +79,12 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [registerMode, setRegisterMode] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [contact, setContact] = useState("");
+  const [registrationReady, setRegistrationReady] = useState(false);
+  const [registrationError, setRegistrationError] = useState("");
+  const [registeredExpiry, setRegisteredExpiry] = useState<number | null>(null);
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [providers, setProviders] = useState<OauthProviderStatus[]>([]);
@@ -188,6 +195,33 @@ export default function LoginPage() {
     setCaptchaResetKey((k) => k + 1);
   };
 
+  const switchRegistration = async () => {
+    if (loading) return;
+    const next = !registerMode;
+    setRegisterMode(next);
+    setPassword("");
+    setConfirmPassword("");
+    setContact("");
+    setRegistrationError("");
+    setRegisteredExpiry(null);
+    setRegistrationReady(false);
+    resetCaptcha();
+    setLoading(true);
+    try {
+      const config = next
+        ? (await authApi.getRegistration()).captcha
+        : await authApi.getCaptcha();
+      setCaptcha(config);
+      setRegistrationReady(true);
+    } catch (err) {
+      setRegistrationError(
+        apiErrorMessage(err, t("companyAccounts.registrationUnavailable"), t),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const onSso = async (kind: string) => {
     setSsoLoadingKind(kind);
     setRememberLoginPreference(remember);
@@ -223,10 +257,41 @@ export default function LoginPage() {
 
   const handleLogin = async () => {
     if (loginPending.current || !username || !password || !captchaReady) return;
+    if (registerMode && (!registrationReady || confirmPassword !== password))
+      return;
     loginPending.current = true;
     setLoading(true);
     try {
       const token = await captchaRef.current?.getToken();
+      if (registerMode) {
+        const result = await authApi.register({
+          username: username.trim(),
+          password,
+          contact: contact.trim(),
+          ...(token ? { captcha_token: token } : {}),
+        });
+        setRegisterMode(false);
+        setUsername(result.username);
+        setRegisteredExpiry(result.expires_at);
+        setRegistrationError("");
+        setPassword("");
+        setConfirmPassword("");
+        setContact("");
+        resetCaptcha();
+        void authApi
+          .getCaptcha()
+          .then(setCaptcha)
+          .catch((err) =>
+            setRegistrationError(
+              apiErrorMessage(
+                err,
+                t("companyAccounts.loginCaptchaUnavailable"),
+                t,
+              ),
+            ),
+          );
+        return;
+      }
       let deviceId: string | undefined;
       if (companyMode === "authority") {
         deviceId =
@@ -242,7 +307,17 @@ export default function LoginPage() {
         replace: true,
       });
     } catch (err) {
-      message.error(apiErrorMessage(err, t("login.failed"), t));
+      message.error(
+        apiErrorMessage(
+          err,
+          t(
+            registerMode
+              ? "companyAccounts.registrationFailed"
+              : "login.failed",
+          ),
+          t,
+        ),
+      );
       resetCaptcha();
     } finally {
       loginPending.current = false;
@@ -256,11 +331,14 @@ export default function LoginPage() {
 
   return (
     <div
+      className={registerMode ? styles.registration : undefined}
       style={{
         minHeight: "100dvh",
+        height: registerMode ? "100dvh" : undefined,
+        overflowY: registerMode ? "auto" : undefined,
         boxSizing: "border-box",
         display: "flex",
-        alignItems: "center",
+        alignItems: registerMode ? "safe center" : "center",
         justifyContent: "center",
         padding:
           "max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))",
@@ -271,7 +349,8 @@ export default function LoginPage() {
       <div
         style={{
           width: "100%",
-          maxWidth: 360,
+          maxWidth: 424,
+          boxSizing: "border-box",
           padding: "48px 32px 40px",
           background: "var(--fn-bg-elevated)",
           borderRadius: 16,
@@ -281,7 +360,7 @@ export default function LoginPage() {
           flexDirection: "column",
           alignItems: "center",
           gap: 20,
-          margin: "0 16px",
+          margin: 0,
         }}
       >
         <ProductBrand variant="auth" />
@@ -296,15 +375,37 @@ export default function LoginPage() {
           }}
         >
           {t(
-            companyMode === "authority"
+            registerMode
+              ? "companyAccounts.registerTitle"
+              : companyMode === "authority"
               ? "companyAccounts.consoleTitle"
               : "login.title",
           )}
         </h2>
-        {companyMode === "client" && (
-          <p style={{ color: "var(--fn-text-secondary)", lineHeight: 1.6 }}>
-            {t("companyAccounts.loginHint")}
+        {(companyMode === "client" || registerMode) && (
+          <p
+            style={{
+              color: "var(--fn-text-secondary)",
+              lineHeight: 1.6,
+              margin: 0,
+            }}
+          >
+            {t(
+              registerMode
+                ? "companyAccounts.trialHint"
+                : "companyAccounts.loginHint",
+            )}
           </p>
+        )}
+        {registeredExpiry && (
+          <Alert
+            type="success"
+            role="status"
+            message={t("companyAccounts.registered")}
+          />
+        )}
+        {registrationError && (
+          <Alert type="error" role="alert" message={registrationError} />
         )}
 
         <Input
@@ -312,6 +413,9 @@ export default function LoginPage() {
             <User size={16} style={{ color: "var(--fn-text-quaternary)" }} />
           }
           placeholder={t("login.username")}
+          aria-label={t("login.username")}
+          maxLength={registerMode ? 64 : undefined}
+          autoComplete="username"
           size="large"
           value={username}
           disabled={loading}
@@ -325,6 +429,9 @@ export default function LoginPage() {
             <Lock size={16} style={{ color: "var(--fn-text-quaternary)" }} />
           }
           placeholder={t("login.password")}
+          aria-label={t("login.password")}
+          autoComplete={registerMode ? "new-password" : "current-password"}
+          maxLength={registerMode ? 200 : undefined}
           size="large"
           value={password}
           disabled={loading}
@@ -332,6 +439,58 @@ export default function LoginPage() {
           onPressEnter={handleLogin}
           style={{ borderRadius: 10 }}
         />
+
+        {registerMode && (
+          <>
+            <p
+              style={{
+                margin: 0,
+                alignSelf: "stretch",
+                color: "var(--fn-text-secondary)",
+                fontSize: 13,
+              }}
+            >
+              {t("companyAccounts.passwordHint")}
+            </p>
+            <Input.Password
+              size="large"
+              placeholder={t("companyAccounts.confirmPassword")}
+              aria-label={t("companyAccounts.confirmPassword")}
+              autoComplete="new-password"
+              maxLength={200}
+              value={confirmPassword}
+              disabled={loading}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              status={
+                confirmPassword && confirmPassword !== password
+                  ? "error"
+                  : undefined
+              }
+              onPressEnter={handleLogin}
+            />
+            {confirmPassword && confirmPassword !== password && (
+              <p
+                role="alert"
+                style={{
+                  margin: 0,
+                  alignSelf: "stretch",
+                  color: "var(--ant-color-error-text)",
+                }}
+              >
+                {t("companyAccounts.passwordMismatch")}
+              </p>
+            )}
+            <Input
+              size="large"
+              placeholder={t("companyAccounts.registrationContact")}
+              aria-label={t("companyAccounts.registrationContact")}
+              maxLength={200}
+              value={contact}
+              disabled={loading}
+              onChange={(e) => setContact(e.target.value)}
+            />
+          </>
+        )}
 
         {ldap?.enabled && (
           <p
@@ -367,13 +526,21 @@ export default function LoginPage() {
           block
           loading={loading}
           onClick={handleLogin}
-          disabled={!username || !password || !captchaReady}
+          disabled={
+            !username.trim() ||
+            !password ||
+            !captchaReady ||
+            (registerMode &&
+              (!registrationReady ||
+                password.length < 8 ||
+                password !== confirmPassword))
+          }
           style={{ borderRadius: 10, height: 44, fontWeight: 500 }}
         >
-          {t("login.submit")}
+          {t(registerMode ? "companyAccounts.registerSubmit" : "login.submit")}
         </Button>
 
-        {loading && companyMode === "client" && (
+        {loading && companyMode === "client" && !registerMode && (
           <p
             role="status"
             aria-live="polite"
@@ -389,61 +556,84 @@ export default function LoginPage() {
           </p>
         )}
 
-        <div
-          style={{
-            width: "100%",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-          }}
-        >
-          <div
+        {companyMode !== "local" && (
+          <Button
+            type="link"
             style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
+              whiteSpace: "normal",
+              height: "auto",
+              padding: "8px 0",
+              lineHeight: 1.5,
               width: "100%",
             }}
+            onClick={() => void switchRegistration()}
+            disabled={loading}
           >
-            <Checkbox
-              checked={remember}
-              disabled={loading}
-              onChange={(e) => setRemember(e.target.checked)}
+            {t(
+              registerMode
+                ? "companyAccounts.backToLogin"
+                : "companyAccounts.registerLink",
+            )}
+          </Button>
+        )}
+
+        {!registerMode && (
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div
               style={{
-                margin: 0,
-                fontSize: 13,
-                color: "var(--fn-text-tertiary)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                width: "100%",
               }}
             >
-              {t("login.remember")}
-            </Checkbox>
-            <button
-              type="button"
-              data-testid="login-forgot-password-toggle"
-              disabled={loading}
-              onClick={() => setShowForgotHelp(true)}
-              style={{
-                margin: 0,
-                padding: 0,
-                border: "none",
-                background: "none",
-                cursor: "pointer",
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: "var(--fn-text-tertiary)",
-                flexShrink: 0,
-              }}
-            >
-              {t("login.forgotPassword", "Forgot password?")}
-            </button>
+              <Checkbox
+                checked={remember}
+                disabled={loading}
+                onChange={(e) => setRemember(e.target.checked)}
+                style={{
+                  margin: 0,
+                  fontSize: 13,
+                  color: "var(--fn-text-tertiary)",
+                }}
+              >
+                {t("login.remember")}
+              </Checkbox>
+              <button
+                type="button"
+                data-testid="login-forgot-password-toggle"
+                disabled={loading}
+                onClick={() => setShowForgotHelp(true)}
+                style={{
+                  margin: 0,
+                  padding: 0,
+                  border: "none",
+                  background: "none",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                  color: "var(--fn-text-tertiary)",
+                  flexShrink: 0,
+                }}
+              >
+                {t("login.forgotPassword", "Forgot password?")}
+              </button>
+            </div>
+            <ForgotPasswordModal
+              companyAccount={companyMode === "client"}
+              open={showForgotHelp}
+              onClose={() => setShowForgotHelp(false)}
+            />
           </div>
-          <ForgotPasswordModal
-            companyAccount={companyMode === "client"}
-            open={showForgotHelp}
-            onClose={() => setShowForgotHelp(false)}
-          />
-        </div>
+        )}
 
         {providers.length > 0 && (
           <>

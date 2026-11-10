@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
+from octop.api.common.client_ip import resolve_client_ip
 from octop.api.deps import current_user, get_server
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.errors import ErrorCode, OctopError
@@ -59,6 +60,9 @@ class AccountOut(BaseModel):
     active: bool
     seat_count: int
     members: list[MemberOut]
+    license_type: Literal["trial", "licensed"]
+    trial_expires_at: int | None
+    activated_at: int | None
 
 
 class MemberDraft(BaseModel):
@@ -80,6 +84,54 @@ class AccountUpdate(BaseModel):
     contact: str = Field(default="", max_length=200)
     expires_at: int = Field(gt=0)
     enabled: bool
+    activate: bool = False
+
+
+class RegistrationDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=8, max_length=200)
+    contact: str = Field(default="", max_length=200)
+    captcha_token: str | None = Field(default=None, max_length=4096)
+
+
+class RegistrationOut(BaseModel):
+    username: str
+    expires_at: int = Field(
+        description="Fixed trial expiry in UTC Unix seconds, set by the authority."
+    )
+
+
+class RegistrationConfig(BaseModel):
+    trial_hours: int
+    captcha: dict[str, Any]
+
+
+@router.get(
+    "/company-auth/registration",
+    response_model=RegistrationConfig,
+    summary="Public trial length and registration captcha configuration",
+)
+async def registration(svc: CompanyAccounts = Depends(service)) -> Any:
+    from octop.infra.company_accounts.registration import registration_config
+
+    return registration_config(svc.services)
+
+
+@router.post(
+    "/company-auth/register",
+    response_model=RegistrationOut,
+    status_code=201,
+    summary="Register an ordinary customer owner with a fixed 24-hour software trial",
+)
+async def register(
+    body: RegistrationDraft, request: Request, svc: CompanyAccounts = Depends(service)
+) -> Any:
+    from octop.infra.company_accounts.registration import register_trial
+
+    return await register_trial(
+        svc.services, svc.users, source=resolve_client_ip(request), **body.model_dump()
+    )
 
 
 class EnabledBody(BaseModel):

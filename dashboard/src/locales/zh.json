@@ -272,7 +272,8 @@
     "COMPANY_CONTENT_STORAGE": "内容存储暂时不可用，请稍后重试；如更新恢复尚未完成，请重启软件。",
     "COMPANY_CONTENT_BUSY": "软件正在执行任务、保存内容或更新，请等待完成后重试。",
     "COMPANY_CONTENT_BACKUP_INCOMPLETE": "公司内容备份不完整或与当前实例不兼容。请使用包含全部账号、工作区、技能包和公司内容的完整备份。",
-    "COMPANY_CONTENT_RESTORE_OFFLINE": "恢复公司内容需要先停止服务，再使用本机备份恢复命令操作。当前数据尚未修改。"
+    "COMPANY_CONTENT_RESTORE_OFFLINE": "恢复公司内容需要先停止服务，再使用本机备份恢复命令操作。当前数据尚未修改。",
+    "COMPANY_REGISTRATION_LIMIT": "注册请求过于频繁，请 {{minutes}} 分钟后再试。"
   },
   "nav": {
     "chat": "对话",
@@ -7216,7 +7217,7 @@
     "consoleTitle": "软件账号管理",
     "subtitle": "每客户 1 个主账号 + 最多 3 个成员，共用软件有效期。",
     "onlineRequired": "每次启动都需要联网验证软件授权。暂时无法连接公司账号服务，请联网后重试。",
-    "loginHint": "使用公司开通的账号登录；启动时需要联网验证。模型服务由您自行配置。",
+    "loginHint": "使用已注册的账号登录。新用户可自行注册，获得 24 小时软件试用；正式使用期限由管理员开通。模型需自行配置。",
     "preparingWorkspace": "正在验证账号并准备工作区。首次使用可能需要几分钟，请保持窗口打开；完成后会自动进入。",
     "forgotHint": "成员账号请联系本客户的主账号重置密码；主账号请联系凯旋创智管理员。修改本机密码不能重置公司账号。",
     "customerName": "付费客户名称",
@@ -7226,9 +7227,9 @@
     "displayName": "显示名称（可选）",
     "oldPassword": "当前密码",
     "newPassword": "新密码",
-    "confirmPassword": "确认新密码",
+    "confirmPassword": "确认密码",
     "passwordHint": "至少 8 位，包含字母和数字。",
-    "passwordMismatch": "两次输入的密码不一致。",
+    "passwordMismatch": "两次输入的密码不一致",
     "passwordRevokes": "修改后，该账号的所有设备都需要重新登录。",
     "futureExpiry": "请选择未来的软件到期时间。",
     "expiryZone": "软件到期时间（{{zone}}）",
@@ -7292,7 +7293,23 @@
       "reset": "重置成员密码",
       "password": "修改我的密码"
     },
-    "loading": "正在加载客户账号"
+    "loading": "正在加载客户账号",
+    "registerTitle": "注册财税管家",
+    "trialHint": "注册成功即开始 24 小时软件试用。请联系管理员开通正式使用期限；模型服务由您自行配置。",
+    "registerLink": "没有账号？注册并试用 24 小时",
+    "backToLogin": "已有账号？返回登录",
+    "registerSubmit": "注册并开始试用",
+    "registrationContact": "联系电话或邮箱（选填）",
+    "registered": "注册成功，24 小时软件试用已开始。请使用刚注册的账号登录。",
+    "registrationUnavailable": "暂时无法加载注册配置，请返回登录后重试。",
+    "registrationFailed": "注册失败，请稍后重试。",
+    "loginCaptchaUnavailable": "注册已成功，登录验证暂时不可用，请刷新页面后登录。",
+    "trial": "试用中",
+    "activate": "开通正式权限",
+    "licenseType": "授权类型",
+    "licensed": "正式授权",
+    "trialExpired": "试用到期",
+    "activationHint": "设置正式到期时间后保存，将为这个已注册账号开通正式权限。"
   },
   "companyContent": {
     "accountTab": "软件账号",

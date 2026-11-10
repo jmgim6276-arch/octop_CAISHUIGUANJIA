@@ -52,13 +52,19 @@ class CompanyClient:
         self.provision_lock = asyncio.Lock()
 
     async def request(
-        self, path: str, *, token: str = "", body: dict[str, Any] | None = None
+        self,
+        path: str,
+        *,
+        token: str = "",
+        body: dict[str, Any] | None = None,
+        method: str = "POST",
     ) -> dict[str, Any]:
         try:
             async with httpx.AsyncClient(
                 timeout=8, follow_redirects=False, trust_env=False, transport=self.transport
             ) as client:
-                response = await client.post(
+                response = await client.request(
+                    method,
                     self.url + "/api/company-auth/" + path,
                     headers={"Authorization": "Bearer " + token} if token else {},
                     json=body or {},
@@ -77,9 +83,14 @@ class CompanyClient:
                         ErrorCode.USER_DISABLED,
                         ErrorCode.PASSWORD_TOO_WEAK,
                         ErrorCode.PASSWORD_SAME_AS_OLD,
+                        ErrorCode.USERNAME_TAKEN,
+                        ErrorCode.COMPANY_ACCOUNT_INVALID,
+                        ErrorCode.COMPANY_REGISTRATION_LIMIT,
+                        ErrorCode.CAPTCHA_REQUIRED,
+                        ErrorCode.CAPTCHA_FAILED,
                     }:
                         code = candidate
-                    if code == ErrorCode.LOGIN_LOCKED:
+                    if code in {ErrorCode.LOGIN_LOCKED, ErrorCode.COMPANY_REGISTRATION_LIMIT}:
                         details = {
                             k: v
                             for k, v in error.get("details", {}).items()

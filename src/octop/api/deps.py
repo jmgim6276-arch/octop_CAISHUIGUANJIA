@@ -41,6 +41,10 @@ _JWT_EXEMPT_PREFIXES = (
 _JWT_EXEMPT_EXACT = (
     "/api/health",
     "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/registration",
+    "/api/company-auth/register",
+    "/api/company-auth/registration",
     "/api/company-auth/login",
     "/api/company-auth/inspect",
     "/api/company-auth/logout",

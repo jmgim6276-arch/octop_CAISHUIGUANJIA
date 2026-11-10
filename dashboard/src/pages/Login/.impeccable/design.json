@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-10T12:08:25.730Z",
+  "title": "Design System: 财税管家 · 登录与试用注册",
+  "extensions": {
+    "colorMeta": {
+      "layout-light": {
+        "role": "neutral",
+        "displayName": "工作区外围 · 浅色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0029 264.54)",
+          "oklch(26.43% 0.0029 264.54)",
+          "oklch(37.86% 0.0029 264.54)",
+          "oklch(49.29% 0.0029 264.54)",
+          "oklch(60.71% 0.0029 264.54)",
+          "oklch(72.14% 0.0029 264.54)",
+          "oklch(83.57% 0.0029 264.54)",
+          "oklch(95.00% 0.0029 264.54)"
+        ]
+      },
+      "layout-dark": {
+        "role": "neutral",
+        "displayName": "工作区外围 · 深色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "surface-light": {
+        "role": "neutral",
+        "displayName": "认证卡片 · 浅色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "认证卡片 · 深色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "text-light": {
+        "role": "neutral",
+        "displayName": "主文字 · 浅色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0318 264.66)",
+          "oklch(26.43% 0.0318 264.66)",
+          "oklch(37.86% 0.0318 264.66)",
+          "oklch(49.29% 0.0318 264.66)",
+          "oklch(60.71% 0.0318 264.66)",
+          "oklch(72.14% 0.0318 264.66)",
+          "oklch(83.57% 0.0318 264.66)",
+          "oklch(95.00% 0.0318 264.66)"
+        ]
+      },
+      "text-dark": {
+        "role": "neutral",
+        "displayName": "主文字 · 深色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "secondary-light": {
+        "role": "neutral",
+        "displayName": "说明与注册占位 · 浅色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0263 256.80)",
+          "oklch(26.43% 0.0263 256.80)",
+          "oklch(37.86% 0.0263 256.80)",
+          "oklch(49.29% 0.0263 256.80)",
+          "oklch(60.71% 0.0263 256.80)",
+          "oklch(72.14% 0.0263 256.80)",
+          "oklch(83.57% 0.0263 256.80)",
+          "oklch(95.00% 0.0263 256.80)"
+        ]
+      },
+      "secondary-dark": {
+        "role": "neutral",
+        "displayName": "说明与注册占位 · 深色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      },
+      "border-light": {
+        "role": "neutral",
+        "displayName": "结构边界 · 浅色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0058 264.53)",
+          "oklch(26.43% 0.0058 264.53)",
+          "oklch(37.86% 0.0058 264.53)",
+          "oklch(49.29% 0.0058 264.53)",
+          "oklch(60.71% 0.0058 264.53)",
+          "oklch(72.14% 0.0058 264.53)",
+          "oklch(83.57% 0.0058 264.53)",
+          "oklch(95.00% 0.0058 264.53)"
+        ]
+      },
+      "border-dark": {
+        "role": "neutral",
+        "displayName": "结构边界 · 深色",
+        "tonalRamp": [
+          "oklch(15.00% 0.0000 0.00)",
+          "oklch(26.43% 0.0000 0.00)",
+          "oklch(37.86% 0.0000 0.00)",
+          "oklch(49.29% 0.0000 0.00)",
+          "oklch(60.71% 0.0000 0.00)",
+          "oklch(72.14% 0.0000 0.00)",
+          "oklch(83.57% 0.0000 0.00)",
+          "oklch(95.00% 0.0000 0.00)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "product-name": {
+        "displayName": "产品名",
+        "purpose": "ProductBrand auth 变体的既有名称。"
+      },
+      "title": {
+        "displayName": "任务标题",
+        "purpose": "登录或注册任务。"
+      },
+      "helper": {
+        "displayName": "密码说明",
+        "purpose": "注册密码规则及紧凑辅助信息。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "auth-panel",
+        "value": "0 8px 32px rgba(0,0,0,0.08)",
+        "purpose": "现有登录/注册共用认证卡片。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "layout-background",
+        "value": "background var(--fn-transition)",
+        "purpose": "页面底面沿用共享背景过渡。"
+      }
+    ],
+    "breakpoints": [],
+    "layout": {
+      "registration": "height:100dvh;overflow-y:auto;align-items:safe center",
+      "panelMaxWidth": "424px",
+      "safeAreaPadding": "max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))",
+      "scope": "只有注册模式增加高度与滚动规则，原登录布局保留；本页未另设注册断点。"
+    },
+    "reviewEvidence": {
+      "date": "2026-11-10",
+      "root": ".dev-state/registration-trial-20261110/ui/",
+      "initialValid": [
+        "register-desktop.png",
+        "register-mobile-top.png",
+        "register-mobile-actions.png",
+        "trial-account-desktop.png",
+        "activate-desktop.png",
+        "trial-account-mobile.png",
+        "activate-mobile-top.png",
+        "activate-mobile-actions.png"
+      ],
+      "finalValid": [
+        "register-desktop-r4-light-top.png",
+        "register-desktop-r4-light-actions.png",
+        "register-mobile-r4-light-actions.png",
+        "register-desktop-r4-dark-top.png",
+        "register-desktop-r4-dark-actions.png",
+        "register-mobile-r4-dark-top.png",
+        "register-mobile-r4-dark-actions.png"
+      ],
+      "excluded": [
+        "r2 旧代码图",
+        "r3 缺 public 导致空白 logo 的图",
+        "register-mobile-r4-light-top.png（误名重复）"
+      ],
+      "additionalRounds": "用户额外批准两轮；本次文档阶段未新增截图或检测轮次。",
+      "disposition": "ship",
+      "resolved": [
+        "四个注册字段在浅深主题、桌面和 390px 视图中的占位文字清晰。",
+        "注册局部滚动使 720px 高桌面的提交和返回登录可达。"
+      ],
+      "limits": "finish reviewer 五部分返回仅确认以上两项修复。浅色移动最终只有 actions 视图；top/actions 是分段证据，不是每张完整全页。浅色桌面、深色桌面与深色390px top 图可见补齐 public 后的品牌。初轮后台图只记录试用与正式开通的既有外观。不得据此声称全站、真实注册提交、发布门禁或部署验收通过。",
+      "notCanonized": "夹具右上主题按钮、虚构资料、旧代码图、缺失 logo 图和误名重复图不属于产品设计；没有新增位图资产。"
+    }
+  },
+  "components": [
+    {
+      "name": "注册主按钮",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "默认rose的静态浅深预览；生产按钮继承当前应用调色板，全宽44px，不执行注册。",
+      "html": "<button class=\"ds-register\">注册并开始试用</button>",
+      "css": ".ds-register{display:inline-flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,\"Noto Sans\",sans-serif;font-size:16px;font-weight:500;line-height:1.5;cursor:pointer;transition:background var(--fn-transition,.18s),border-color var(--fn-transition,.18s);width:100%;height:44px;border:1px solid transparent;border-radius:10px;background:#e85d75;color:#fff}.ds-register:hover{background:#d14a62}.ds-register:active{background:#b83a50}.ds-register:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:2px}.ds-register:disabled{cursor:not-allowed;color:var(--fn-text-disabled,#d1d5db);background:var(--fn-bg-tertiary,#f0f1f3);border-color:var(--fn-border-primary,#e5e7eb)}:host-context(html[data-theme=\"dark\"]) .ds-register{background:#f08b9a}:host-context(html[data-theme=\"dark\"]) .ds-register:hover{background:#f5a8b4}:host-context(html[data-theme=\"dark\"]) .ds-register:active{background:#e85d75}:host-context(html[data-theme=\"dark\"]) .ds-register:disabled{background:var(--fn-bg-tertiary,#222)}@media(max-width:767px){.ds-register{font-size:17px}}"
+    },
+    {
+      "name": "注册输入与占位文字",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "大号输入的简化预览；占位色绑定共享次级文字，生产覆盖只在注册模式。",
+      "html": "<input class=\"ds-registration-input\" placeholder=\"联系电话或邮箱（选填）\" aria-label=\"联系电话或邮箱（选填）\" />",
+      "css": ".ds-registration-input{width:100%;padding:7px 11px;border:1px solid #d9d9d9;border-radius:10px;background:#fff;color:var(--fn-text-primary,#111827);font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,\"Noto Sans\",sans-serif;font-size:16px;line-height:1.5;transition:border-color var(--fn-transition,.18s)}.ds-registration-input::placeholder{color:var(--fn-text-secondary,#4b5563);opacity:1}.ds-registration-input:hover{border-color:#d14a62}.ds-registration-input:focus-visible{border-color:var(--fn-color-brand,#e85d75);outline:2px solid color-mix(in srgb,var(--fn-color-brand,#e85d75) 10%,transparent);outline-offset:0}:host-context(html[data-theme=\"dark\"]) .ds-registration-input{background:#0f1117;border-color:rgba(255,255,255,.08)}:host-context(html[data-theme=\"dark\"]) .ds-registration-input:hover{border-color:#f5a8b4}:host-context(html[data-theme=\"dark\"]) .ds-registration-input:focus-visible{border-color:#f08b9a}@media(max-width:767px){.ds-registration-input{font-size:17px}}"
+    },
+    {
+      "name": "返回登录",
+      "kind": "nav",
+      "description": "注册卡片中的文字链接，允许换行；不执行导航。",
+      "html": "<button class=\"ds-back-login\" type=\"button\">已有账号？返回登录</button>",
+      "css": ".ds-back-login{display:inline-flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,\"Noto Sans\",sans-serif;font-size:14px;font-weight:500;line-height:1.5;cursor:pointer;transition:background var(--fn-transition,.18s),border-color var(--fn-transition,.18s);width:100%;height:auto;padding:8px 0;border:0;border-radius:10px;background:transparent;color:var(--fn-color-brand,#e85d75);font-weight:400;white-space:normal}.ds-back-login:hover{color:#d14a62}.ds-back-login:active{color:#b83a50}.ds-back-login:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:2px}:host-context(html[data-theme=\"dark\"]) .ds-back-login:hover{color:#f5a8b4}:host-context(html[data-theme=\"dark\"]) .ds-back-login:active{color:#e85d75}@media(max-width:767px){.ds-back-login{font-size:15px}}"
+    },
+    {
+      "name": "认证卡片",
+      "kind": "card",
+      "refersTo": "auth-panel",
+      "description": "继承现有居中认证卡片；不以内嵌位图复制公司品牌。",
+      "html": "<section class=\"ds-auth-card\"><h2 class=\"ds-auth-title\">注册财税管家</h2><p class=\"ds-trial-hint\">注册成功即开始 24 小时软件试用。请联系管理员开通正式使用期限；模型服务由您自行配置。</p></section>",
+      "css": ".ds-auth-card{display:flex;flex-direction:column;align-items:center;gap:20px;width:100%;max-width:424px;box-sizing:border-box;padding:48px 32px 40px;background:var(--fn-bg-elevated,#fff);color:var(--fn-text-primary,#111827);border:1px solid var(--fn-border-primary,#e5e7eb);border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,.08);font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Inter\",\"Noto Sans SC\",sans-serif}.ds-auth-title{margin:0;font-size:20px;font-weight:600;text-align:center}.ds-trial-hint{margin:0;color:var(--fn-text-secondary,#4b5563);line-height:1.6}"
+    },
+    {
+      "name": "试用说明",
+      "kind": "custom",
+      "description": "注册标题后的原有说明文字，期限与自备模型并列呈现。",
+      "html": "<p class=\"ds-trial-copy\">注册成功即开始 24 小时软件试用。请联系管理员开通正式使用期限；模型服务由您自行配置。</p>",
+      "css": ".ds-trial-copy{margin:0;color:var(--fn-text-secondary,#4b5563);font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Inter\",\"Noto Sans SC\",sans-serif;line-height:1.6}"
+    }
+  ],
+  "narrative": {
+    "northStar": "熟悉的品牌入口",
+    "overview": "登录与注册共用现有认证卡片、凯旋创智完整字标、蓝色地球和财税管家名称。中性底面、系统字体和 Ant Design 控件延续[共享设计](../../../../DESIGN.md)，注册作为现有入口的任务扩展，不另建视觉体系。\n\n单列表单先说明试用期限和自备模型，再提供账号、密码、验证与提交。注册完成返回登录，以成功提示说明 24 小时软件试用已开始并要求使用新账号登录；账号信息与动作保持连续可读。",
+    "keyCharacteristics": [
+      "现有蓝色地球字标与中性认证卡片。",
+      "浅深主题沿用共享变量和 Ant Design 状态。",
+      "注册字段占位文字清晰，说明先于提交。",
+      "注册内容溢出时可连续滚动到提交和返回登录。"
+    ],
+    "rules": [
+      {
+        "name": "The Scoped Readability Rule",
+        "body": "注册字段的占位文字使用共享次级文字色；局部覆盖同时处理浅深主题，不改变登录模式和其他页面的占位样式。",
+        "section": "colors"
+      },
+      {
+        "name": "The Reachable Actions Rule",
+        "body": "注册表单溢出时保留整段纵向滚动，不把提交或返回登录放在不可到达的视口外。",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do 复用公司完整字标、蓝色地球、现有主题与 Ant Design 控件。",
+      "Do 同时保持浅深主题中四个注册字段的占位文字可读。",
+      "Do 让注册内容在窄屏和较短桌面中连续滚动到完整动作区。",
+      "Do 说明 24 小时软件试用已开始并明确要求使用新账号登录。"
+    ],
+    "donts": [
+      "Don't 把注册局部占位色或滚动处理扩大为全站覆盖。",
+      "Don't 将试用描述为模型额度、自动正式开通或注册后自动登录。",
+      "Don't 把验收主题按钮、虚构资料或无效截图固化为产品设计。"
+    ]
+  }
+}

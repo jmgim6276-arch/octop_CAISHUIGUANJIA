@@ -93,6 +93,7 @@ export default function AccountForms({
           await companyAccountsApi.update(operation.account.account_id, {
             ...fields,
             enabled: Boolean(operation.account.enabled),
+            activate: operation.account.license_type === "trial",
           });
         } else {
           await companyAccountsApi.create({
@@ -113,7 +114,11 @@ export default function AccountForms({
   return (
     <Drawer
       open
-      title={t(`companyAccounts.form.${operation.kind}`)}
+      title={t(
+        operation.kind === "edit" && account?.license_type === "trial"
+          ? "companyAccounts.activate"
+          : `companyAccounts.form.${operation.kind}`,
+      )}
       onClose={busy ? undefined : onClose}
       width={480}
       destroyOnHidden
@@ -129,6 +134,11 @@ export default function AccountForms({
         </Space>
       }
     >
+      {operation.kind === "edit" && account?.license_type === "trial" && (
+        <p className={styles.formContext}>
+          {t("companyAccounts.activationHint")}
+        </p>
+      )}
       {account && (
         <p className={styles.formContext}>
           {account.name}

@@ -18,6 +18,9 @@ export interface CompanyAccount {
   active: boolean;
   seat_count: number;
   members: CompanyMember[];
+  license_type: "trial" | "licensed";
+  trial_expires_at: number | null;
+  activated_at: number | null;
 }
 export interface CompanyDevice {
   session_id: string;
@@ -39,6 +42,7 @@ export interface AccountUpdate {
   contact: string;
   expires_at: number;
   enabled: boolean;
+  activate?: boolean;
 }
 const path = (id: string) => `/company-accounts/${encodeURIComponent(id)}`;
 const json = (method: string, body: unknown) => ({

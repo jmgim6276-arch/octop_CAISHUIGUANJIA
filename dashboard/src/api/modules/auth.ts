@@ -150,6 +150,22 @@ function applySetupFlags(status: AuthStatus): AuthStatus {
 }
 
 export const authApi = {
+  getRegistration: () =>
+    request<{ trial_hours: number; captcha: PublicCaptcha }>(
+      "/auth/registration",
+    ),
+
+  register: (body: {
+    username: string;
+    password: string;
+    contact: string;
+    captcha_token?: string;
+  }) =>
+    request<{ username: string; expires_at: number }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   /** Probe whether the initial admin has been created. */
   getAuthStatus: async (): Promise<AuthStatus> => {
     if (statusInFlight) return statusInFlight;

@@ -111,7 +111,15 @@ export default function CompanyAccountsPage() {
     navigate("/login", { replace: true });
   };
   const status = (a: CompanyAccount) =>
-    !a.enabled ? "disabled" : a.active ? "active" : "expired";
+    !a.enabled
+      ? "disabled"
+      : !a.active
+      ? a.license_type === "trial"
+        ? "trialExpired"
+        : "expired"
+      : a.license_type === "trial"
+      ? "trial"
+      : "active";
   const rows = accounts.filter(
     (a) =>
       (filter === "all" || status(a) === filter) &&
@@ -302,12 +310,17 @@ export default function CompanyAccountsPage() {
                           aria-label={t("companyAccounts.statusFilter")}
                           value={filter}
                           onChange={setFilter}
-                          options={["all", "active", "expired", "disabled"].map(
-                            (value) => ({
-                              value,
-                              label: t(`companyAccounts.${value}`),
-                            }),
-                          )}
+                          options={[
+                            "all",
+                            "trial",
+                            "active",
+                            "trialExpired",
+                            "expired",
+                            "disabled",
+                          ].map((value) => ({
+                            value,
+                            label: t(`companyAccounts.${value}`),
+                          }))}
                         />
                         <Button
                           aria-label={t("companyAccounts.refresh")}
@@ -385,6 +398,16 @@ export default function CompanyAccountsPage() {
                           </div>
                           <dl className={styles.facts}>
                             <div>
+                              <dt>{t("companyAccounts.licenseType")}</dt>
+                              <dd>
+                                {t(
+                                  account.license_type === "trial"
+                                    ? "companyAccounts.trial"
+                                    : "companyAccounts.licensed",
+                                )}
+                              </dd>
+                            </div>
+                            <div>
                               <dt>{t("companyAccounts.sharedExpiry")}</dt>
                               <dd>
                                 {date(account.expires_at)}{" "}
@@ -413,7 +436,11 @@ export default function CompanyAccountsPage() {
                                   setOperation({ kind: "edit", account })
                                 }
                               >
-                                {t("companyAccounts.editRenew")}
+                                {t(
+                                  account.license_type === "trial"
+                                    ? "companyAccounts.activate"
+                                    : "companyAccounts.editRenew",
+                                )}
                               </Button>
                               <Popconfirm
                                 title={t(

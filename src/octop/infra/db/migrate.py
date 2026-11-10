@@ -1940,6 +1940,12 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
         with db.connect() as conn:
             conn.execute("UPDATE _schema_version SET version = ?", (version,))
         return
+    if version == 24:
+        _ensure_company_accounts_schema(db)
+        _ensure_company_trials_schema(db)
+        with db.connect() as conn:
+            conn.execute("UPDATE _schema_version SET version = ?", (version,))
+        return
     sql = path.read_text(encoding="utf-8")
     if version == 22 and not _table_exists(db, "usage_log"):
         # Some repaired pre-squash homes contain users but no usage ledger.
@@ -2085,6 +2091,11 @@ def _ensure_company_accounts_schema(db: DatabasePool) -> None:
             conn.executescript(sql)
 
 
+def _ensure_company_trials_schema(db: DatabasePool) -> None:
+    _ensure_column(db, "company_accounts", "trial_expires_at", "BIGINT")
+    _ensure_column(db, "company_accounts", "activated_at", "BIGINT")
+
+
 def run_migrations(db: DatabasePool) -> None:
     if db.dialect == "sqlite":
         _repair_legacy_schema(db)
@@ -2138,5 +2149,6 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_user_role_schema(db)
     _ensure_bridge_connections_schema(db)
     _ensure_company_accounts_schema(db)
+    _ensure_company_trials_schema(db)
     _grant_default_nav_permissions(db)
     _grant_personalization_tab_permissions(db)

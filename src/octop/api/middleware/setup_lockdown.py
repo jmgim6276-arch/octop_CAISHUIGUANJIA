@@ -34,6 +34,8 @@ def install(app: Any, server: Any) -> None:
             and path
             in {
                 "/api/auth/login",
+                "/api/auth/register",
+                "/api/auth/registration",
                 "/api/auth/captcha",
                 "/api/auth/oauth/status",
                 "/api/auth/ldap/status",

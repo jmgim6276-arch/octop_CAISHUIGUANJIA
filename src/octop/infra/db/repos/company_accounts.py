@@ -70,14 +70,23 @@ class CompanyAccountRepo:
         password_hash: str,
         display_name: str,
         owner: bool,
+        trial: bool = False,
     ) -> str:
         member_id = new_ulid()
         now = now_ts()
         with self.db.transaction() as c:
             if owner:
                 c.execute(
-                    "INSERT INTO company_accounts(account_id,name,contact,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?)",
-                    (account_id, name, contact, expires_at, now, now),
+                    "INSERT INTO company_accounts(account_id,name,contact,expires_at,created_at,updated_at,trial_expires_at) VALUES (?,?,?,?,?,?,?)",
+                    (
+                        account_id,
+                        name,
+                        contact,
+                        expires_at,
+                        now,
+                        now,
+                        expires_at if trial else None,
+                    ),
                 )
                 seat = 1
             else:
@@ -108,12 +117,20 @@ class CompanyAccountRepo:
         return member_id
 
     def update_account(
-        self, account_id: str, *, name: str, contact: str, expires_at: int, enabled: bool
+        self,
+        account_id: str,
+        *,
+        name: str,
+        contact: str,
+        expires_at: int,
+        enabled: bool,
+        activate: bool = False,
     ) -> None:
         with self.db.transaction() as c:
             c.execute(
-                "UPDATE company_accounts SET name=?,contact=?,expires_at=?,enabled=?,updated_at=? WHERE account_id=?",
-                (name, contact, expires_at, int(enabled), now_ts(), account_id),
+                "UPDATE company_accounts SET name=?,contact=?,expires_at=?,enabled=?,updated_at=?,"
+                "activated_at=CASE WHEN ? THEN ? ELSE activated_at END WHERE account_id=?",
+                (name, contact, expires_at, int(enabled), now_ts(), activate, now_ts(), account_id),
             )
             if not enabled:
                 c.execute(
