@@ -322,9 +322,8 @@ print("Company content and bundled runtime dependencies verified:", profile["con
 
   rm -f "$zip_path"
   echo "[package] ${plat}: zipping → ${zip_path}"
-  local zip_name zip_stem
+  local zip_name
   zip_name="$(basename "$zip_path")"
-  zip_stem="${zip_name%.zip}"
   (
     cd "$GREEN_RELEASE"
     if command -v zip >/dev/null 2>&1; then
@@ -337,8 +336,7 @@ print("Company content and bundled runtime dependencies verified:", profile["con
       else
         py="$(uv python find 3.12)"
       fi
-      "$py" -I -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", ".", sys.argv[2])' \
-        "$zip_stem" "KXCZ-${plat}"
+      "$py" -I "${REPO_ROOT}/desktop/portable/archive.py" "$zip_name" "KXCZ-${plat}"
     fi
   )
   echo "[package] wrote ${zip_path}"
