@@ -4,7 +4,7 @@
     "goToPackages": "Open skill package updates",
     "dismissReminder": "Dismiss for this session",
     "title": "Company content updates",
-    "explanation": "Update company skill packages and experts. Your edits, conversations, business files and model settings are preserved. Finish running tasks before installing. Installation may take several minutes; keep the app running.",
+    "explanation": "Update company skill packages and experts for all enrolled accounts on this device. Your edits, conversations, business files and model settings are preserved. Before updating, save these files, finish running tasks, close external editors working on them, and stop terminal commands writing to them. Installation may take several minutes; keep the app running.",
     "check": "Check for updates",
     "checking": "Checking version…",
     "install": "Install on this device",
