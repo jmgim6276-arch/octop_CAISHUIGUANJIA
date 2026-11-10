@@ -362,6 +362,7 @@ class ContentInstaller:
                     owner = next_state["users"].get(str(owner_id))
                     if owner is not None:
                         owner["version"] = release.catalog.version
+                        owner["default_skills_seeded"] = True
                 journal = {
                     "phase": "prepare",
                     "version": release.catalog.version,

@@ -43,7 +43,8 @@ class ContentUpdates:
             finally:
                 manager.end_content_edit()
             state = await asyncio.to_thread(self.installer.state)
-            if state["users"].get(str(user.id), {}).get("version"):
+            installed = state["users"].get(str(user.id), {})
+            if installed.get("version") and installed.get("default_skills_seeded"):
                 return user, session
             download = await self.download_service()
             active = await asyncio.to_thread(self.installer.packages.version)

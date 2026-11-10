@@ -3044,7 +3044,12 @@ class AgentManager:
         """
         from octop.infra.utils.frontmatter import parse_frontmatter
 
-        agent = self.get_agent(agent_id)
+        try:
+            agent = self.get_agent(agent_id)
+        except OctopError as exc:
+            if exc.code not in {ErrorCode.AGENT_FAILED, ErrorCode.AGENT_NOT_RUNNING}:
+                raise
+            return await self._list_inactive_skill_summaries(agent_id, locale=locale)
         cfg = self.get_config(agent_id)
         workspace_dir = self.resolve_workspace_dir(agent_id)
         repaired = repair_workspace_skill_manifests(workspace_dir)
@@ -3184,6 +3189,49 @@ class AgentManager:
         if locale is not None:
             return [localize_skill_summary(row, locale) for row in rows]
         return rows
+
+    async def _list_inactive_skill_summaries(
+        self, agent_id: str, *, locale: Locale | None = None
+    ) -> list[dict[str, Any]]:
+        """Installed content is readable before the customer supplies a model."""
+        from octop_harness.skills.catalog import list_skill_summaries
+
+        from octop.infra.utils.frontmatter import parse_frontmatter
+
+        workspace = self.workspace_for_agent(agent_id)
+        if workspace is None:
+            raise self._unavailable_error(agent_id)
+        cfg = self.get_config(agent_id)
+        disabled = skills_disabled_set(cfg)
+        roots = self._normalize_skills_dir_config(cfg.get("skills"))
+        rows = await list_skill_summaries(
+            workspace, skills_disabled=disabled, skills_dir=roots or None
+        )
+        merged = {str(row["slug"]): row for row in rows}
+        store = SkillPackageStore(
+            repo=self._repos.skill_package_repo, root=self._paths.skill_packages_dir
+        )
+        for package_id in skill_package_ids_list(cfg):
+            if store.get(package_id) is None:
+                continue
+            for row in store.list_skill_summaries(package_id):
+                slug = str(row["slug"])
+                manifest = await workspace.aread_text(f"skills/{slug}/SKILL.md")
+                if manifest is not None:
+                    meta, _body = parse_frontmatter(manifest)
+                    if not meta.get("removed"):
+                        continue
+                merged[slug] = {
+                    **row,
+                    "kind": "package",
+                    "package_id": package_id,
+                    "enabled": slug not in disabled and row["name"] not in disabled,
+                }
+        order = {"builtin": 0, "package": 1, "workspace": 2}
+        result = sorted(
+            merged.values(), key=lambda row: (order.get(str(row.get("kind")), 99), row["slug"])
+        )
+        return [localize_skill_summary(row, locale) for row in result] if locale else result
 
     async def list_subagent_summaries(self, agent_id: str) -> list[dict[str, Any]]:
         """Installed subagents for *agent_id* (delegates to octop-harness catalog)."""

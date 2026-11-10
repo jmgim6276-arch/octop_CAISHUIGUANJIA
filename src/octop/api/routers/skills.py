@@ -482,7 +482,11 @@ async def validate_chat_skills(
 # --- read endpoints ---------------------------------------------------------
 
 
-@router.get("/agents/{agent_id}/skills")
+@router.get(
+    "/agents/{agent_id}/skills",
+    summary="List installed agent skills",
+    description="Read installed skills even when the agent has no configured model or is stopped.",
+)
 async def list_skills(
     agent_id: str,
     request: Request,
@@ -490,7 +494,7 @@ async def list_skills(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
-    await _ctx(agent_id, user=user, as_user=as_user, server=server, owner_only=False)
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     assert server.app_runtime is not None
     return cast(
         list[dict[str, Any]],

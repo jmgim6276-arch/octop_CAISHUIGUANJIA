@@ -28,7 +28,13 @@ def expert_groups(release: VerifiedRelease, expert_id: str) -> dict[str, dict[st
     expert = next((e for e in catalog.experts if e.id == expert_id), None)
     if expert is None:
         raise ContentError("expert template not in release")
-    selected = set(expert.skills)
+    # The company starting workspace exposes every bundled company skill. Specialists
+    # retain their curated selection; all copies still follow the same signed source.
+    selected = (
+        {skill.id for skill in catalog.skills}
+        if expert.id == "kxcz-general-assistant"
+        else set(expert.skills)
+    )
     for package in catalog.packages:
         if package.id in expert.packages:
             selected.update(package.skills)
