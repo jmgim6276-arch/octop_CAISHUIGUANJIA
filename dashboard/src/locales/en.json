@@ -19,7 +19,22 @@
     "checkFailed": "Could not check for updates. Check your connection and retry.",
     "installFailed": "Installation did not finish. Check for updates and retry, or restart the app to recover.",
     "installed": "Version {{version}} installed. Preserved {{count}} groups of personal edits.",
-    "receiptPending": "The installation receipt is pending. The next update check will retry sending it."
+    "receiptPending": "The installation receipt is pending. The next update check will retry sending it.",
+    "restoreTitle": "Restore an older version",
+    "restoreExplanation": "Restoring changes company skill packages and experts for all enrolled accounts on this device. Personal edits, chats, business files and model settings are preserved. Experts and skills absent from the older release remain personal copies and stop following company updates. Finish running tasks and stop external editors or terminal commands that are modifying these files first.",
+    "openHistory": "Choose an older version",
+    "refreshHistory": "Reload older versions",
+    "restoreVersion": "Version to restore",
+    "chooseRestoreVersion": "Choose a version",
+    "restoreConfirm": "I confirm restoring company content for all accounts on this device from {{from}} to {{to}}.",
+    "restoreAction": "Confirm restore",
+    "olderHistory": "Load earlier versions",
+    "noHistory": "No older version is currently available. Test and withdrawn releases cannot be restored.",
+    "historyFailed": "Could not load older versions. Check your connection and reload.",
+    "versionChanged": "The installed version has changed. Check for updates before choosing a restore version again.",
+    "restoreFailed": "Restore did not finish. Select “Reload older versions”, confirm the target is still available, then tick the confirmation again. If this keeps failing, restart the app to recover.",
+    "restoring": "Downloading, verifying and restoring. This may take several minutes; keep the app running.",
+    "restored": "Restored {{version}}. Preserved {{count}} groups of personal content and retained {{experts}} newer experts as personal copies."
   },
   "app": {
     "pageTitle": "财税管家 · 凯旋创智"

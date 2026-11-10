@@ -19,7 +19,22 @@
     "checkFailed": "检查更新失败，请确认网络连接后重试。",
     "installFailed": "安装未完成。请重新检查更新后重试；若持续失败，请重启软件恢复。",
     "installed": "已安装版本 {{version}}，保留了 {{count}} 组个人修改。",
-    "receiptPending": "本机安装结果尚未同步到公司平台，下次检查更新时会重试。"
+    "receiptPending": "本机安装结果尚未同步到公司平台，下次检查更新时会重试。",
+    "restoreTitle": "恢复旧版本",
+    "restoreExplanation": "恢复会切换本机所有已接入账号的公司技能包和专家。个人修改、聊天、业务资料和模型设置会保留；旧版本中没有的新增专家和技能保留为个人副本，后续不再自动覆盖。请先结束任务，并关闭正在修改这些文件的外部编辑器或终端命令。",
+    "openHistory": "选择旧版本",
+    "refreshHistory": "重新加载旧版本",
+    "restoreVersion": "恢复目标版本",
+    "chooseRestoreVersion": "请选择要恢复的版本",
+    "restoreConfirm": "我确认将本机所有账号的公司内容从 {{from}} 恢复到 {{to}}。",
+    "restoreAction": "确认恢复",
+    "olderHistory": "加载更早版本",
+    "noHistory": "暂无仍可使用的旧版本。测试版和已撤回的版本不能恢复。",
+    "historyFailed": "旧版本列表加载失败，请确认网络后重新加载。",
+    "versionChanged": "本机版本已变化，请重新检查更新后再选择恢复版本。",
+    "restoreFailed": "恢复未完成。请点击“重新加载旧版本”，确认目标版本仍可使用后重新勾选确认；若持续失败，请重启软件恢复。",
+    "restoring": "正在下载、校验并恢复旧版本，可能需要几分钟，请保持软件运行。",
+    "restored": "已恢复到 {{version}}，保留了 {{count}} 组个人内容；{{experts}} 位新增专家保留为个人副本。"
   },
   "app": {
     "pageTitle": "财税管家 · 凯旋创智"

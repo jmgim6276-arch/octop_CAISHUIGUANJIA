@@ -19,6 +19,9 @@ from .catalog import ContentError, sha256
 from .release import VerifiedRelease, version_tuple
 from .storage import atomic_bytes, atomic_json, content_lock, store_path
 
+_EXPERT_MANIFEST = ".kxcz/manifest.json"
+_EXPERT_METADATA_GROUP = "expert-metadata"
+
 
 def expert_groups(release: VerifiedRelease, expert_id: str) -> dict[str, dict[str, bytes]]:
     catalog = release.catalog
@@ -29,7 +32,11 @@ def expert_groups(release: VerifiedRelease, expert_id: str) -> dict[str, dict[st
     for package in catalog.packages:
         if package.id in expert.packages:
             selected.update(package.skills)
-    groups = {"expert": {a.target: release.files[a.source] for a in expert.assets}}
+    assets = {a.target: release.files[a.source] for a in expert.assets}
+    metadata = assets.pop(_EXPERT_MANIFEST, None)
+    groups = {"expert": assets}
+    if metadata is not None:
+        groups[_EXPERT_METADATA_GROUP] = {_EXPERT_MANIFEST: metadata}
     groups.update(skill_groups(release, selected))
     return groups
 
@@ -166,6 +173,7 @@ class WorkspaceContent:
         skill_ids: set[str] | None = None,
         baseline_release: VerifiedRelease | None = None,
         allow_downgrade: bool = False,
+        personal_skill_ids: set[str] | None = None,
         defer_commit: bool = False,
     ) -> dict[str, Any]:
         with content_lock(self.root):
@@ -179,13 +187,26 @@ class WorkspaceContent:
                 and not allow_downgrade
             ):
                 raise ContentError("explicit restore is required for an older version")
+            retained_expert = expert_id is not None and not any(
+                expert.id == expert_id for expert in release.catalog.experts
+            )
+            if retained_expert and not allow_downgrade:
+                raise ContentError("expert template not in release")
             incoming = (
                 await asyncio.to_thread(expert_groups, release, expert_id)
-                if expert_id is not None
+                if expert_id is not None and not retained_expert
                 else {}
             )
-            if skill_ids:
+            if skill_ids and not retained_expert:
                 incoming.update(await asyncio.to_thread(skill_groups, release, skill_ids))
+            personal = {}
+            if personal_skill_ids:
+                if not allow_downgrade or baseline_release is None:
+                    raise ContentError("personal restore copies require a verified baseline")
+                personal = await asyncio.to_thread(
+                    skill_groups, baseline_release, personal_skill_ids
+                )
+                incoming.update(personal)
             reference = {}
             if baseline_release:
                 if expert_id and any(e.id == expert_id for e in baseline_release.catalog.experts):
@@ -194,7 +215,22 @@ class WorkspaceContent:
                     await asyncio.to_thread(skill_groups, baseline_release, skill_ids or set())
                 )
             detached = set(previous["detached"])
-            ownership = dict(previous["groups"])
+            ownership = {group: dict(files) for group, files in previous["groups"].items()}
+            # Older clients recorded instructions and presentation metadata together.
+            # Split their baseline without reclaiming a previously detached group.
+            if _EXPERT_MANIFEST in ownership.get("expert", {}):
+                ownership[_EXPERT_METADATA_GROUP] = {
+                    _EXPERT_MANIFEST: ownership["expert"].pop(_EXPERT_MANIFEST)
+                }
+            if (
+                "expert" in detached
+                and _EXPERT_METADATA_GROUP in incoming.keys() | ownership.keys()
+            ):
+                detached.add(_EXPERT_METADATA_GROUP)
+            if allow_downgrade:
+                # Content introduced after the target release remains a personal copy.
+                # Never erase a newer-only expert or a separately installed newer skill.
+                detached.update(ownership.keys() - incoming.keys())
             changes: list[tuple[str, bytes | None, bytes | None]] = []
             for group in sorted(incoming.keys() | ownership.keys()):
                 if group in detached:
@@ -219,6 +255,9 @@ class WorkspaceContent:
                     if data != target.get(path)
                 )
                 ownership[group] = {path: sha256(data) for path, data in target.items()}
+            # Mark newly materialized package skills personal only after preparing their
+            # writes; marking them earlier would skip the initial copy altogether.
+            detached.update(personal.keys())
             transaction = uuid.uuid4().hex
             entries = []
             for path, before, after in changes:

@@ -12,13 +12,13 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 from octop.infra.agents.experts.catalog import read_workspace_manifest_data
-from octop.infra.agents.manager import AgentCreateSpec
+from octop.infra.agents.manager import AgentCreateSpec, skill_package_ids_list
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.utils.ulid import new_short_id
 
 from .catalog import ContentError, parse_json
-from .packages import OfficialPackages
+from .packages import OfficialPackages, package_id
 from .release import VerifiedRelease, version_tuple
 from .storage import atomic_json, content_lock, store_path
 from .workspace_update import WorkspaceContent
@@ -82,12 +82,45 @@ class ContentInstaller:
                 selected.add(skill.id)
         return selected
 
+    def _restore_linked_skills(
+        self,
+        agent_id: str,
+        release: VerifiedRelease,
+        baseline: VerifiedRelease | None,
+        *,
+        retain_all: bool = False,
+        expert_id: str | None = None,
+        skill_ids: set[str] | None = None,
+    ) -> set[str]:
+        """Materialize disappearing package skills before changing the shared projection."""
+        if baseline is None or self.manager.get_row(agent_id) is None:
+            return set()
+        attached = set(skill_package_ids_list(self.manager.get_config(agent_id)))
+        offered = {skill.id for skill in release.catalog.skills}
+        available = (skill_ids or set()) & offered
+        expert = next((item for item in release.catalog.experts if item.id == expert_id), None)
+        if expert:
+            available.update(expert.skills)
+        for package in release.catalog.packages:
+            if package_id(package.id) in attached or (expert and package.id in expert.packages):
+                available.update(package.skills)
+        return {
+            identifier
+            for package in baseline.catalog.packages
+            if package_id(package.id) in attached
+            for identifier in package.skills
+            if retain_all or identifier not in available
+        }
+
     async def _plan_user(
         self,
         release: VerifiedRelease,
         user_id: int,
         user: dict[str, Any] | None,
         reserved_ids: set[str],
+        *,
+        restoring: bool = False,
+        baseline_release: VerifiedRelease | None = None,
     ) -> list[dict[str, Any]]:
         """Plan one owner's files without mixing identities or exposing their results."""
         entries: list[dict[str, Any]] = []
@@ -98,6 +131,8 @@ class ContentInstaller:
         names = {row.name for row in rows}
         for expert in release.catalog.experts if user is not None else []:
             binding = bindings.get(expert.id)
+            if binding and binding.get("personal_copy"):
+                continue
             if binding and binding["installed"] and not self.manager.get_row(binding["agent_id"]):
                 # A customer deliberately removed this expert; do not resurrect it.
                 continue
@@ -129,6 +164,7 @@ class ContentInstaller:
                 suffix += 1
                 name = f"{expert.name} · {suffix}"
             names.add(name)
+            selected = await self.installed_skills(binding["agent_id"], release, expert.id)
             entries.append(
                 {
                     "agent_id": binding["agent_id"],
@@ -136,16 +172,55 @@ class ContentInstaller:
                     "expert_id": expert.id,
                     "new": not binding["installed"],
                     "name": name,
-                    "skills": sorted(
-                        await self.installed_skills(binding["agent_id"], release, expert.id)
+                    "skills": sorted(selected),
+                    "personal_skills": sorted(
+                        self._restore_linked_skills(
+                            binding["agent_id"],
+                            release,
+                            baseline_release,
+                            expert_id=expert.id,
+                            skill_ids=selected,
+                        )
                     ),
                 }
             )
+        if restoring:
+            offered = {expert.id for expert in release.catalog.experts}
+            for expert_id, binding in bindings.items():
+                if expert_id in offered or binding.get("personal_copy"):
+                    continue
+                row = self.manager.get_row(binding["agent_id"])
+                if row is None or not binding["installed"]:
+                    continue
+                if row.user_id != user_id:
+                    raise ContentError("managed expert ownership changed")
+                # Keep newer-only experts and their files as personal copies. Persist
+                # the choice so a later upgrade cannot silently take ownership again.
+                binding["personal_copy"] = True
+                entries.append(
+                    {
+                        "agent_id": row.agent_id,
+                        "user_id": user_id,
+                        "expert_id": expert_id,
+                        "new": False,
+                        "name": row.name,
+                        "skills": [],
+                        "retained_expert": True,
+                        "personal_skills": sorted(
+                            self._restore_linked_skills(
+                                row.agent_id, release, baseline_release, retain_all=True
+                            )
+                        ),
+                    }
+                )
         for row in rows:
             if row.agent_id in bound_ids:
                 continue
             selected = await self.installed_skills(row.agent_id, release)
-            if selected:
+            personal = self._restore_linked_skills(
+                row.agent_id, release, baseline_release, skill_ids=selected
+            )
+            if selected or personal:
                 entries.append(
                     {
                         "agent_id": row.agent_id,
@@ -154,6 +229,7 @@ class ContentInstaller:
                         "new": False,
                         "name": row.name,
                         "skills": sorted(selected),
+                        "personal_skills": sorted(personal),
                     }
                 )
         return entries
@@ -186,7 +262,11 @@ class ContentInstaller:
                     await asyncio.to_thread(
                         atomic_json,
                         self.root / "receipts" / f"{owner}.json",
-                        {"version": journal["version"], "status": "installed", "error_code": ""},
+                        {
+                            "version": journal["version"],
+                            "status": journal.get("receipt_status", "installed"),
+                            "error_code": "",
+                        },
                     )
         else:
             # Retain disabled prepared rows for a safe retry, without deleting any workspace.
@@ -220,6 +300,7 @@ class ContentInstaller:
         user_id: int,
         *,
         baseline_release: VerifiedRelease | None = None,
+        restore_from: str | None = None,
     ) -> dict[str, Any]:
         if not self.manager.try_begin_content_update():
             raise OctopError(ErrorCode.COMPANY_CONTENT_BUSY, "content update requires an idle host")
@@ -232,7 +313,16 @@ class ContentInstaller:
                         parse_json(await asyncio.to_thread(pending.read_bytes)), reload=True
                     )
                 active = await asyncio.to_thread(self.packages.version)
-                if active and version_tuple(release.catalog.version) < version_tuple(active):
+                if restore_from is not None:
+                    if active != restore_from:
+                        raise ContentError(
+                            "installed version changed; check again before restoring"
+                        )
+                    if version_tuple(release.catalog.version) >= version_tuple(restore_from):
+                        raise ContentError("restore requires an older version")
+                    if baseline_release is None or baseline_release.catalog.version != restore_from:
+                        raise ContentError("restore requires the verified current baseline")
+                elif active and version_tuple(release.catalog.version) < version_tuple(active):
                     raise ContentError("automatic content downgrade refused")
                 await asyncio.to_thread(self.packages.prepare, release)
                 original = await asyncio.to_thread(self.state)
@@ -252,9 +342,18 @@ class ContentInstaller:
                             owner_id,
                             next_state["users"].get(str(owner_id)),
                             reserved_ids,
+                            restoring=restore_from is not None,
+                            baseline_release=baseline_release if restore_from is not None else None,
                         )
                     )
                 rollback_state = copy.deepcopy(next_state)
+                # Adoption of a newer-only expert is committed with the files, not during
+                # preparation. Failed restores must leave it following its original version.
+                for owner_id, owner in rollback_state["users"].items():
+                    old_bindings = original["users"].get(owner_id, {}).get("experts", {})
+                    for identifier, binding in owner["experts"].items():
+                        if not old_bindings.get(identifier, {}).get("personal_copy"):
+                            binding.pop("personal_copy", None)
                 for entry in entries:
                     if entry["expert_id"] is not None:
                         owner = next_state["users"][str(entry["user_id"])]
@@ -269,6 +368,7 @@ class ContentInstaller:
                     "entries": entries,
                     "next_state": next_state,
                     "rollback_state": rollback_state,
+                    "receipt_status": "restored" if restore_from is not None else "installed",
                 }
                 await asyncio.to_thread(atomic_json, pending, journal)
                 results: list[tuple[int, dict[str, Any]]] = []
@@ -317,6 +417,8 @@ class ContentInstaller:
                                         expert_id,
                                         skill_ids=set(entry["skills"]),
                                         baseline_release=baseline_release,
+                                        allow_downgrade=restore_from is not None,
+                                        personal_skill_ids=set(entry.get("personal_skills", [])),
                                         defer_commit=True,
                                     ),
                                 )
@@ -332,10 +434,13 @@ class ContentInstaller:
                     raise
                 await self._settle(journal, reload=True)
                 settled = True
-                return {
+                result = {
                     "version": release.catalog.version,
                     "experts": sum(
-                        e["expert_id"] is not None and e["user_id"] == user_id for e in entries
+                        e["expert_id"] is not None
+                        and e["user_id"] == user_id
+                        and not e.get("retained_expert")
+                        for e in entries
                     ),
                     "personal_copies": sum(
                         len(result["personal_copies"])
@@ -343,6 +448,11 @@ class ContentInstaller:
                         if owner == user_id
                     ),
                 }
+                if restore_from is not None:
+                    result["retained_experts"] = sum(
+                        bool(e.get("retained_expert")) and e["user_id"] == user_id for e in entries
+                    )
+                return result
         finally:
             # A failed recovery stays closed until restart/recovery; admitting tasks could
             # expose a mixture of versions. Ordinary preflight failures release immediately.

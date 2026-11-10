@@ -15,6 +15,7 @@ import {
   type UpdateStatus,
 } from "../../api/modules/contentUpdates";
 import { parseApiError } from "../../utils/apiError";
+import ContentRestoreForm from "./ContentRestoreForm";
 
 export default function ContentUpdateDrawer({
   onInstalled,
@@ -24,7 +25,9 @@ export default function ContentUpdateDrawer({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [busy, setBusy] = useState<"check" | "install" | null>(null);
+  const [busy, setBusy] = useState<
+    "check" | "install" | "history" | "restore" | null
+  >(null);
   const [error, setError] = useState("");
   const [result, setResult] = useState<string | null>(null);
   const showError = (cause: unknown, fallback: string) => {
@@ -114,7 +117,9 @@ export default function ContentUpdateDrawer({
             >
               <Button
                 type="primary"
-                disabled={!canInstall || busy === "check" || !!error}
+                disabled={
+                  !canInstall || (!!busy && busy !== "install") || !!error
+                }
                 loading={busy === "install"}
                 onClick={() => void install()}
               >
@@ -191,6 +196,30 @@ export default function ContentUpdateDrawer({
                 />
               )}
             </div>
+          )}
+          {status?.installed_version && (
+            <ContentRestoreForm
+              key={status.installed_version}
+              currentVersion={status.installed_version}
+              disabled={!!busy || !!error}
+              onBusy={setBusy}
+              onRestored={(restored) => {
+                setStatus({
+                  ...status,
+                  installed_version: restored.version,
+                  receipt_pending: restored.receipt_pending,
+                });
+                setResult(
+                  t("contentUpdates.restored", {
+                    version: restored.version,
+                    count: restored.personal_copies,
+                    experts: restored.retained_experts,
+                  }),
+                );
+                window.dispatchEvent(new Event("company-content:installed"));
+                onInstalled();
+              }}
+            />
           )}
         </Space>
       </Drawer>

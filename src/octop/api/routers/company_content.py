@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
 from octop.infra.content.authority import ContentAuthority
-from octop.infra.content.catalog import ContentCatalog, ContentError
+from octop.infra.content.catalog import ContentCatalog, ContentError, Version
 from octop.infra.content.publisher import ContentPublisher
 from octop.infra.content.release import MAX_ARCHIVE_BYTES, SignedRelease
 from octop.infra.errors import ErrorCode, OctopError
@@ -150,6 +150,11 @@ class LatestOut(BaseModel):
     sequence: int
     channel: str
     release: ReleaseOut | None
+
+
+class ReleaseHistoryOut(BaseModel):
+    releases: list[ReleaseOut]
+    next_before: Version | None
 
 
 @router.get(
@@ -299,6 +304,38 @@ async def latest(
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
     return await run(service.publisher.latest)
+
+
+@router.get(
+    "/company-content/releases",
+    response_model=ReleaseHistoryOut,
+    summary="List older stable releases available to this licensed device",
+    description="Revalidates entitlement on each request. Excludes test and withdrawn releases; use next_before to continue the bounded history.",
+)
+async def release_history(
+    response: Response,
+    before: Version,
+    identity: dict[str, Any] = Depends(licensed_identity),
+    service: ContentAuthority = Depends(authority),
+) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    return await run(service.publisher.stable_releases, before)
+
+
+@router.get(
+    "/company-content/release",
+    response_model=ReleaseOut,
+    summary="Read signed metadata for an available stable release",
+    description="Requires a valid company device session. A cached or previously selected withdrawn release is not available for restore.",
+)
+async def stable_release(
+    version: Version,
+    response: Response,
+    identity: dict[str, Any] = Depends(licensed_identity),
+    service: ContentAuthority = Depends(authority),
+) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    return await run(service.publisher.stable_release, version)
 
 
 @router.get(

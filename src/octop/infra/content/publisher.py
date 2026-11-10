@@ -295,6 +295,32 @@ class ContentPublisher:
             "release": state["releases"].get(version),
         }
 
+    def stable_releases(self, before: str, *, limit: int = 50) -> dict[str, Any]:
+        """Bounded customer history; never include drafts, receipts or test releases."""
+        boundary = version_tuple(before)
+        if not 1 <= limit <= 50:
+            raise ContentError("invalid release history limit")
+        rows = sorted(
+            (
+                row
+                for row in self._state()["releases"].values()
+                if row["status"] == "stable" and version_tuple(row["version"]) < boundary
+            ),
+            key=lambda row: version_tuple(row["version"]),
+            reverse=True,
+        )
+        return {
+            "releases": rows[:limit],
+            "next_before": rows[limit - 1]["version"] if len(rows) > limit else None,
+        }
+
+    def stable_release(self, version: str) -> dict[str, Any]:
+        version_tuple(version)
+        row = self._state()["releases"].get(version)
+        if row is None or row["status"] != "stable":
+            raise ContentError("release unavailable")
+        return dict(row)
+
     def download(self, version: str, *, test_access: bool = False) -> tuple[bytes, bytes]:
         with content_lock(self.root):
             row = self._state()["releases"].get(version)

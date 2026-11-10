@@ -18,7 +18,7 @@ from .catalog import ContentError, parse_json
 from .client import ReleaseCache
 from .download import ContentDownload
 from .install import ContentInstaller
-from .release import MAX_ARCHIVE_BYTES
+from .release import MAX_ARCHIVE_BYTES, version_tuple
 from .runtime import capabilities, trusted_keys
 
 logger = logging.getLogger(__name__)
@@ -115,6 +115,46 @@ class ContentUpdates:
                 "latest": latest,
                 "receipt_pending": not acknowledged,
             }
+
+    async def history(
+        self, user_id: int, session: str, before: str | None = None
+    ) -> dict[str, Any]:
+        async with self.lock:
+            download = await self.download_service()
+            state = await asyncio.to_thread(self.installer.state)
+            installed = state["users"].get(str(user_id), {}).get("version")
+            if not installed:
+                return {"installed_version": None, "releases": [], "next_before": None}
+            if before is not None and version_tuple(before) > version_tuple(installed):
+                raise ContentError("release history starts after installed version")
+            history = await download.history(user_id, session, before or installed)
+            return {"installed_version": installed, **history}
+
+    async def restore(
+        self, user_id: int, session: str, version: str, expected_current_version: str
+    ) -> dict[str, Any]:
+        if self.lock.locked():
+            raise OctopError(ErrorCode.COMPANY_CONTENT_BUSY, "content operation in progress")
+        async with self.lock:
+            state = await asyncio.to_thread(self.installer.state)
+            active = await asyncio.to_thread(self.installer.packages.version)
+            installed = state["users"].get(str(user_id), {}).get("version")
+            if active != expected_current_version or installed != expected_current_version:
+                raise ContentError("installed version changed; check again before restoring")
+            if version_tuple(version) >= version_tuple(expected_current_version):
+                raise ContentError("restore requires an older version")
+            download = await self.download_service()
+            verified = await download.restore(user_id, session, version)
+            await download.accounts.verify(session, user_id, force=True)
+            baseline = await asyncio.to_thread(download.cache.load, expected_current_version)
+            result = await self.installer.apply(
+                verified,
+                user_id,
+                baseline_release=baseline,
+                restore_from=expected_current_version,
+            )
+            acknowledged = await self.flush_receipt(download, user_id, session)
+            return {**result, "receipt_pending": not acknowledged}
 
     async def install(self, user_id: int, session: str, version: str) -> dict[str, Any]:
         if self.lock.locked():

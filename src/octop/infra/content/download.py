@@ -12,7 +12,7 @@ from octop.infra.errors import ErrorCode, OctopError
 
 from .catalog import ContentError, canonical_json, parse_json
 from .client import ReleaseCache
-from .release import VerifiedRelease, verify_descriptor
+from .release import VerifiedRelease, verify_descriptor, version_tuple
 
 
 class ContentDownload:
@@ -50,6 +50,8 @@ class ContentDownload:
                     raise OctopError(
                         ErrorCode.COMPANY_SESSION_REVOKED, "company content access denied"
                     )
+                if response.status_code == 400:
+                    raise ContentError("content request rejected; refresh available versions")
                 if not response.is_success:
                     raise OctopError(
                         ErrorCode.COMPANY_AUTH_UNAVAILABLE, "company content unavailable"
@@ -75,6 +77,9 @@ class ContentDownload:
         release = response.get("release")
         if release is None:
             return None
+        return self._metadata(release)
+
+    def _metadata(self, release: Any) -> dict[str, Any]:
         if not isinstance(release, dict):
             raise ContentError("invalid latest release response")
         signed = verify_descriptor(
@@ -100,6 +105,55 @@ class ContentDownload:
         )
         return await asyncio.to_thread(
             self.cache.stage, payload, canonical_json(release["signature"])
+        )
+
+    async def history(self, user_id: int, session: str, before: str) -> dict[str, Any]:
+        boundary = version_tuple(before)
+        response = parse_json(
+            await self._request(user_id, session, "releases?before=" + before, limit=1_048_576)
+        )
+        if not isinstance(response, dict) or not isinstance(response.get("releases"), list):
+            raise ContentError("invalid release history response")
+        if len(response["releases"]) > 50:
+            raise ContentError("release history exceeds page limit")
+        releases = [self._metadata(row) for row in response["releases"]]
+        previous = boundary
+        for row in releases:
+            current = version_tuple(row["version"])
+            if current >= previous:
+                raise ContentError("invalid release history ordering")
+            previous = current
+        cursor = response.get("next_before")
+        if cursor is not None and (not releases or cursor != releases[-1]["version"]):
+            raise ContentError("invalid release history cursor")
+        return {"releases": releases, "next_before": cursor}
+
+    async def restore(self, user_id: int, session: str, version: str) -> VerifiedRelease:
+        """Explicit old-version selection still requires live authority and pinned trust."""
+        version_tuple(version)
+
+        async def metadata() -> dict[str, Any]:
+            release = self._metadata(
+                parse_json(
+                    await self._request(
+                        user_id, session, "release?version=" + version, limit=65_536
+                    )
+                )
+            )
+            if release["version"] != version:
+                raise ContentError("restoration release identity changed")
+            return release
+
+        release = await metadata()
+        payload = await self._request(
+            user_id, session, "download?version=" + version, limit=release["size"]
+        )
+        # A large download may outlive withdrawal. Recheck before admitting its bytes.
+        current = await metadata()
+        if current["signature"] != release["signature"]:
+            raise ContentError("restoration release identity changed")
+        return await asyncio.to_thread(
+            self.cache.stage, payload, canonical_json(release["signature"]), allow_downgrade=True
         )
 
     async def receipt(

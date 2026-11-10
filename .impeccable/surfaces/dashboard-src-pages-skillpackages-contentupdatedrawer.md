@@ -2,7 +2,7 @@
 version: 1
 slug: "dashboard-src-pages-skillpackages-contentupdatedrawer"
 primary_target: "dashboard/src/pages/SkillPackages/ContentUpdateDrawer.tsx"
-related_targets: ["dashboard/src/pages/SkillPackages/index.tsx"]
+related_targets: ["dashboard/src/pages/SkillPackages/index.tsx", "dashboard/src/pages/SkillPackages/ContentRestoreForm.tsx"]
 ---
 
 # Customer content update
@@ -38,3 +38,16 @@ No new type ramp, raster asset, visual identity or page composition was introduc
 Review date: 2026-11-09. Round one captures are in `../review/content-client-20261109/round1/`; round two captures are in `../review/content-client-20261109/round2/`. Round one identified the duration disclosure and contrast findings; round two resolved those two findings and returned the limited ship disposition above. The two automatic rounds are exhausted.
 
 The captures used clearly labelled mock fixture data and establish component appearance only. The fixture was removed from the dashboard after capture and browser state was reset. The documenter made no additional capture or runtime change. Actual application/API integration remains separate in `docs/company-content-updates.md`; this visual verdict does not establish real-account installation, backend delivery, deployment, or a platform-wide accessibility audit.
+
+## Explicit restoration extension
+
+`ContentRestoreForm.tsx` adds a subordinate restore section within the existing drawer. Load the available history, select an older version, read its notes and size, then explicitly confirm the source version, target version and whole-device account scope. Long notes wrap. The explanation preserves personal work and tells users to stop tasks and external writes. While loading or restoring, the parent prevents concurrent updates and dismissal. An empty history explains why no target is available; failed restoration clears consent and requires reloading the history before confirmation can be enabled again. The success state reports the restored version, personal copies and pending receipt separately.
+
+The user approved two additional desktop/mobile review rounds for this extension; **2/2 are used**. Evidence is in `../review/content-restore-20261110/round1/` (11 viewport captures) and `../review/content-restore-20261110/round2/` (six correction captures). Coverage includes 1280px desktop, 390px mobile, 768px intermediate dark theme, Chinese/English, long notes, consent, loading, empty, error, restoring and success states. Intentionally scrolled drawer captures do not claim full-page coverage. The fixture copies the real App theme and uses `prefixCls="octop"` with the actual shared styles.
+
+Round one returned `fix`: the restore action's red text lacked contrast and the failure copy directed users to the wrong retry action. Round two returned **`ship` for these two scored fixes only**, with no material regressions observed:
+
+- Chinese and English failures explicitly name “重新加载旧版本 / Reload older versions”, followed by renewed confirmation. Actual fixture interaction confirmed that reload clears the error and restores the unchecked consent control, while restore remains disabled until confirmation.
+- Only the restore button receives a local ConfigProvider Button error-color override: light default/hover/active `#b42318` / `#9f2018` / `#861b14`; dark `#ff9c99` / `#ffb3b0` / `#ff7875`. Computed foreground/background values match the default colors. Contrast against the actual light `#ffffff` and dark `#0f1117` button surfaces is respectively 6.57/7.80/9.63 and 9.41/11.08/7.36 for these three states. The existing install action and global palette are unchanged.
+
+The detector ran once before round one with no findings. The six targeted component tests, TypeScript and changed-file ESLint passed. Screenshots and browser interactions use labelled synthetic data, not live customer accounts or content services. The temporary viewport was reset and the isolated preview stopped. Backend restore transactions, real-page integration and release readiness have separate evidence and gates in the content-delivery document; this review does not establish those outcomes.
