@@ -534,6 +534,7 @@
     "SKILL_PACKAGE_LOCKED": "This skill was copied from a locked skill package and cannot be edited in the workspace.",
     "CUSTOMER_INVALID": "Invalid customer operation. Check the input or refresh and retry.",
     "COMPANY_ACCOUNT_INVALID": "Enter the customer, login name and valid software expiry.",
+    "COMPANY_OPERATOR_REQUIRED": "This console is for the administrator only. Sign in using the KXCZ client.",
     "COMPANY_LICENSE_INACTIVE": "Software access has expired or been disabled. Contact your administrator.",
     "COMPANY_AUTH_UNAVAILABLE": "Cannot reach the company account service. Check your network and retry; startup requires online verification.",
     "COMPANY_SESSION_REVOKED": "This login is no longer active. Sign in to your company account again.",

@@ -133,6 +133,10 @@ def resolve_user_from_token(server: OctopServer, token: str) -> User:
     user = server.user_manager.get_by_id(int(payload["sub"]))
     if user is None:
         raise OctopError(ErrorCode.USER_DISABLED, "user not active")
+    if getattr(server.services.config, "company_auth_mode", "local") == "authority":
+        from octop.infra.company_accounts.service import CompanyAccounts
+
+        CompanyAccounts(server.services, server.user_manager).require_operator(user)
     return user
 
 
@@ -145,14 +149,6 @@ async def ensure_company_access(
     if client is not None:
         claims = _decode(server, token)
         await client.verify(str(claims.get("company_session") or ""), user.id, force=force)
-    elif getattr(
-        server.services.config, "company_auth_mode", "local"
-    ) == "authority" and server.services.company_account_repo.member(user.id):
-        from octop.infra.company_accounts.service import CompanyAccounts
-
-        CompanyAccounts(server.services, server.user_manager).inspect_portal(
-            company_session_reference(server, token), user.id
-        )
 
 
 def company_session_reference(server: Any, token: str) -> str:

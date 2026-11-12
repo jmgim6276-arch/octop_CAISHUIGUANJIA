@@ -31,6 +31,12 @@ class CompanyAccounts:
         if self.services.config.company_auth_mode != "authority":
             raise OctopError(ErrorCode.NOT_FOUND, "company authority disabled")
 
+    def require_operator(self, actor: User) -> None:
+        """The company web console belongs to the operator, not customer seats."""
+        self.require_authority()
+        if not actor.is_admin:
+            raise OctopError(ErrorCode.COMPANY_OPERATOR_REQUIRED, "company operator required")
+
     def authorize(
         self, actor: User, account_id: str | None = None, *, admin_only: bool = False
     ) -> None:
