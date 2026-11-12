@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import time
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -87,7 +88,14 @@ def atomic_new_tree(root: Path, files: dict[str, bytes]) -> None:
     parent = root.parent.resolve()
     parent.mkdir(parents=True, exist_ok=True)
     destination = parent / root.name
-    temporary_parent = Path(tempfile.mkdtemp(prefix=".staging-", dir=parent))
+    if sys.platform == "win32":
+        # mkdtemp uses a protected 0700 ACL. An elevated install's OWNER RIGHTS
+        # then means Administrators; the moved tree stays unreadable to normal
+        # users. Inherit this store's ACL, without granting any additional access.
+        temporary_parent = parent / f".staging-{uuid.uuid4().hex}"
+        temporary_parent.mkdir()
+    else:
+        temporary_parent = Path(tempfile.mkdtemp(prefix=".staging-", dir=parent))
     temporary = temporary_parent / "content"
     if not temporary.resolve().is_relative_to(parent) or destination.parent != parent:
         raise ContentError("content staging escaped its store")
