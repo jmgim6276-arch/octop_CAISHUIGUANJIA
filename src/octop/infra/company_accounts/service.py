@@ -31,6 +31,12 @@ class CompanyAccounts:
         if self.services.config.company_auth_mode != "authority":
             raise OctopError(ErrorCode.NOT_FOUND, "company authority disabled")
 
+    def require_operator(self, actor: User) -> None:
+        """The company web console belongs to the operator, not customer seats."""
+        self.require_authority()
+        if not actor.is_admin:
+            raise OctopError(ErrorCode.COMPANY_OPERATOR_REQUIRED, "company operator required")
+
     def authorize(
         self, actor: User, account_id: str | None = None, *, admin_only: bool = False
     ) -> None:
@@ -177,21 +183,23 @@ class CompanyAccounts:
         actor: User,
         account_id: str,
         *,
-        name: str,
-        contact: str,
+        name: str | None = None,
+        contact: str | None = None,
         expires_at: int,
         enabled: bool,
         activate: bool = False,
     ) -> None:
         self.authorize(actor, account_id, admin_only=True)
-        if not self.repo.account(account_id):
+        account = self.repo.account(account_id)
+        if not account:
             raise OctopError(ErrorCode.NOT_FOUND, "company account not found")
-        if not name.strip() or expires_at <= 0:
+        account_name = account["name"] if name is None else name.strip()
+        if not account_name or expires_at <= 0:
             raise OctopError(ErrorCode.COMPANY_ACCOUNT_INVALID, "invalid account settings")
         self.repo.update_account(
             account_id,
-            name=name.strip(),
-            contact=contact,
+            name=account_name,
+            contact=account["contact"] if contact is None else contact,
             expires_at=expires_at,
             enabled=enabled,
             activate=activate,

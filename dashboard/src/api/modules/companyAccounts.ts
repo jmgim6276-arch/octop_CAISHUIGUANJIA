@@ -38,8 +38,8 @@ export interface MemberDraft {
   password: string;
 }
 export interface AccountUpdate {
-  name: string;
-  contact: string;
+  name?: string;
+  contact?: string;
   expires_at: number;
   enabled: boolean;
   activate?: boolean;
@@ -51,8 +51,9 @@ const json = (method: string, body: unknown) => ({
 });
 export const companyAccountsApi = {
   list: () => request<CompanyAccount[]>("/company-accounts"),
-  create: (body: MemberDraft & Omit<AccountUpdate, "enabled">) =>
-    request<CompanyAccount>("/company-accounts", json("POST", body)),
+  create: (
+    body: MemberDraft & { name: string; contact?: string; expires_at: number },
+  ) => request<CompanyAccount>("/company-accounts", json("POST", body)),
   update: (id: string, body: AccountUpdate) =>
     request<void>(path(id), json("PATCH", body)),
   addMember: (id: string, body: MemberDraft) =>

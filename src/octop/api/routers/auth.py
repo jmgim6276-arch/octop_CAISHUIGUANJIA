@@ -269,17 +269,10 @@ async def login(
             user = await _authenticate_ldap(server, body.username, body.password, client_ip)
     if user is None:
         raise OctopError(ErrorCode.AUTH_FAILED, "invalid credentials")
-    if getattr(
-        server.services.config, "company_auth_mode", "local"
-    ) == "authority" and server.services.company_account_repo.member(user.id):
+    if getattr(server.services.config, "company_auth_mode", "local") == "authority":
         from octop.infra.company_accounts.service import CompanyAccounts
 
-        if not body.device_id:
-            raise OctopError(ErrorCode.COMPANY_ACCOUNT_INVALID, "portal device identity required")
-        portal = CompanyAccounts(server.services, server.user_manager).issue_member_session(
-            user, body.device_id, "Account portal"
-        )
-        company_ref = portal["session_id"]
+        CompanyAccounts(server.services, server.user_manager).require_operator(user)
     secret = server.services.secret_repo.get("jwt")
     ttl = server.services.config.access_token_ttl_seconds
     token = sign_token(
@@ -313,13 +306,6 @@ async def logout(
     if client:
         raw = extract_raw_token(authorization=request.headers.get("authorization")) or ""
         await client.logout(company_session_reference(server, raw), user.id)
-    elif getattr(server.services.config, "company_auth_mode", "local") == "authority":
-        from octop.infra.company_accounts.service import CompanyAccounts
-
-        raw = extract_raw_token(authorization=request.headers.get("authorization")) or ""
-        CompanyAccounts(server.services, server.user_manager).logout_portal(
-            company_session_reference(server, raw), user.id
-        )
     return Response(status_code=204)
 
 

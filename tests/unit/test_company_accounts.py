@@ -146,6 +146,61 @@ async def test_trial_expiry_survives_restart_and_can_be_activated_later(authorit
         )
 
 
+async def test_operator_activates_registered_username_without_customer_details(authority):
+    svc, admin, server = authority
+    await svc.register(username="self-registered", password="FictionalSecure617!")
+    account = svc.list_accounts(admin)[0]
+    owner = svc.users.get_by_id(account["members"][0]["user_id"])
+    expires_at = int(time.time()) + 365 * 86400
+    payload = {"expires_at": expires_at, "enabled": True, "activate": True}
+    headers = {
+        "Authorization": "Bearer "
+        + sign_token(b"a" * 32, sub=admin.id, uname=admin.username, role=admin.role)
+    }
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://qa"
+    ) as client:
+        response = await client.patch(
+            f"/api/company-accounts/{account['account_id']}", json=payload, headers=headers
+        )
+        assert response.status_code == 204, response.text
+        updated = svc.list_accounts(admin)[0]
+        assert updated["name"] == "self-registered"
+        assert updated["contact"] == ""
+        assert updated["license_type"] == "licensed"
+        assert updated["expires_at"] == expires_at
+        assert updated["members"] == account["members"]
+        assert len(svc.users.list()) == 2
+        login = await client.post(
+            "/api/auth/login",
+            json={
+                "username": owner.username,
+                "password": "FictionalSecure617!",
+                "device_id": "qa-approval-device-12345",
+                "device_name": "QA approval",
+            },
+        )
+        assert login.status_code == 403, login.text
+        assert login.json()["error"]["code"] == "COMPANY_OPERATOR_REQUIRED"
+        headers["Authorization"] = "Bearer " + sign_token(
+            b"a" * 32, sub=owner.id, uname=owner.username, role=owner.role
+        )
+        denied = await client.patch(
+            f"/api/company-accounts/{account['account_id']}", json=payload, headers=headers
+        )
+        assert denied.status_code == 403
+
+
+async def test_entitlement_only_update_preserves_existing_customer_metadata(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    svc.update(admin, account["account_id"], expires_at=account["expires_at"], enabled=False)
+    updated = svc.list_accounts(admin)[0]
+    assert updated["name"] == account["name"]
+    assert updated["contact"] == account["contact"]
+    assert not updated["active"]
+
+
 async def test_public_registration_is_rate_limited_and_local_mode_stays_closed(authority):
     svc, admin, server = authority
     async with httpx.AsyncClient(
@@ -448,39 +503,61 @@ def test_client_url_is_pinned_and_https_except_loopback():
     assert OctopConfig(company_auth_mode="local").company_auth_mode == "local"
 
 
-async def test_portal_session_is_revocable_and_cannot_bypass_license(authority):
+async def test_web_console_is_operator_only_but_client_sessions_still_work(authority):
     svc, admin, server = authority
     account = await provision(svc, admin)
+    await provision(svc, admin, "fiction-member", account["account_id"])
+    unrelated = await svc.users.create(
+        username="unrelated-user", password="FictionalSecure617!", role="user"
+    )
+    session = await svc.login(
+        "fiction-owner", "FictionalSecure617!", "fictional-client-device", "QA client"
+    )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app_for(server)), base_url="http://authority"
     ) as http:
+        for username in ("fiction-owner", "fiction-member", unrelated.username):
+            denied = await http.post(
+                "/api/auth/login",
+                json={
+                    "username": username,
+                    "password": "FictionalSecure617!",
+                    "device_id": "fictional-portal-device",
+                },
+            )
+            assert denied.status_code == 403, denied.text
+            assert denied.json()["error"]["code"] == "COMPANY_OPERATOR_REQUIRED"
+            assert "access_token" not in denied.json()
+            # Old portal tokens and misleading JWT role claims grant no web access.
+            user = svc.services.user_repo.get_by_username(username)
+            token = sign_token(
+                b"a" * 32,
+                sub=user.id,
+                uname=username,
+                role="admin",
+                company_session=session["session_id"],
+            )
+            headers = {"Authorization": "Bearer " + token}
+            for path in ("/api/auth/me", "/api/company-accounts", "/api/probe"):
+                blocked = await http.get(path, headers=headers)
+                assert blocked.status_code == 403, blocked.text
+                assert blocked.json()["error"]["code"] == "COMPANY_OPERATOR_REQUIRED"
         login = await http.post(
             "/api/auth/login",
-            json={
-                "username": "fiction-owner",
-                "password": "FictionalSecure617!",
-                "device_id": "fictional-portal-device",
-            },
+            json={"username": admin.username, "password": "FictionalSecure617!"},
         )
         assert login.status_code == 200, login.text
         headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+        assert (await http.get("/api/auth/me", headers=headers)).json()["role"] == "admin"
         assert (await http.get("/api/company-accounts", headers=headers)).status_code == 200
+        client_headers = {"Authorization": "Bearer " + session["session_token"]}
         assert (
-            await http.post(
-                "/api/company-accounts",
-                headers=headers,
-                json={
-                    "name": "illegal",
-                    "contact": "",
-                    "expires_at": int(time.time()) + 9000,
-                    "username": "illegal",
-                    "password": "FictionalSecure617!",
-                },
-            )
-        ).status_code == 403
-        devices = svc.sessions(admin, account["account_id"])
-        svc.revoke(admin, account["account_id"], devices[0]["session_id"])
-        assert (await http.get("/api/auth/me", headers=headers)).status_code == 401
+            await http.post("/api/company-auth/inspect", headers=client_headers)
+        ).status_code == 200
+        svc.revoke(admin, account["account_id"], session["session_id"])
+        assert (
+            await http.post("/api/company-auth/inspect", headers=client_headers)
+        ).status_code == 401
 
 
 async def test_device_rotation_and_password_reset_scope(authority):

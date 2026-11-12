@@ -60,16 +60,20 @@ export default function CompanyAccountsPage() {
   const account = accounts.find((a) => a.account_id === selected);
   const ownSeat = account?.members.find((m) => m.user_id === user?.id);
   const canManage = operator || ownSeat?.kind === "owner";
+  const loginName = (a: CompanyAccount) =>
+    a.members.find((m) => m.kind === "owner")?.username || a.name;
   const load = useCallback(async () => {
     setError("");
     try {
-      setAccounts(await companyAccountsApi.list());
+      const result = await companyAccountsApi.list();
+      setAccounts(result);
+      if (!operator && result.length === 1) setSelected(result[0].account_id);
     } catch (err) {
       setError(apiErrorMessage(err, t("companyAccounts.loadFailed"), t));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, operator]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -241,20 +245,21 @@ export default function CompanyAccountsPage() {
             <>
               <div className={styles.titleRow}>
                 <div>
-                  <h1>{t("companyAccounts.title")}</h1>
+                  <h1>
+                    {t(
+                      operator
+                        ? "companyAccounts.consoleTitle"
+                        : "companyAccounts.myAccount",
+                    )}
+                  </h1>
                   <p className={styles.muted}>
-                    {t("companyAccounts.subtitle")}
+                    {t(
+                      operator
+                        ? "companyAccounts.approvalHint"
+                        : "companyAccounts.customerHint",
+                    )}
                   </p>
                 </div>
-                {operator && (
-                  <Button
-                    type="primary"
-                    icon={<Plus size={16} />}
-                    onClick={() => setOperation({ kind: "create" })}
-                  >
-                    {t("companyAccounts.newCustomer")}
-                  </Button>
-                )}
               </div>
               {error && (
                 <Alert
@@ -299,8 +304,12 @@ export default function CompanyAccountsPage() {
                   )}
                 </div>
               ) : (
-                <div className={styles.workspace}>
-                  {(!mobile || !account) && (
+                <div
+                  className={`${styles.workspace} ${
+                    !operator ? styles.ownAccount : ""
+                  }`}
+                >
+                  {operator && (!mobile || !account) && (
                     <section
                       className={styles.ledger}
                       aria-label={t("companyAccounts.customerList")}
@@ -361,7 +370,7 @@ export default function CompanyAccountsPage() {
                             onClick={() => setSelected(a.account_id)}
                           >
                             <span className={styles.rowHeading}>
-                              <strong>{a.name}</strong>
+                              <strong>{loginName(a)}</strong>
                               {badge(a)}
                             </span>
                             <span className={styles.muted}>
@@ -379,7 +388,7 @@ export default function CompanyAccountsPage() {
                       )}
                     </section>
                   )}
-                  {(!mobile || account) && (
+                  {(!operator || !mobile || account) && (
                     <section
                       className={styles.detail}
                       aria-label={t("companyAccounts.accountDetail")}
@@ -391,7 +400,7 @@ export default function CompanyAccountsPage() {
                         />
                       ) : (
                         <>
-                          {mobile && (
+                          {operator && mobile && (
                             <Button
                               icon={<ArrowLeft size={16} />}
                               onClick={() => setSelected(null)}
@@ -401,7 +410,7 @@ export default function CompanyAccountsPage() {
                             </Button>
                           )}
                           <div className={styles.detailHeading}>
-                            <h2>{account.name}</h2>
+                            <h2>{loginName(account)}</h2>
                             {badge(account)}
                           </div>
                           <dl className={styles.facts}>
@@ -423,10 +432,8 @@ export default function CompanyAccountsPage() {
                               </dd>
                             </div>
                             <div>
-                              <dt>{t("companyAccounts.contact")}</dt>
-                              <dd>
-                                {account.contact || t("companyAccounts.notSet")}
-                              </dd>
+                              <dt>{t("companyAccounts.ownerUsername")}</dt>
+                              <dd>{loginName(account)}</dd>
                             </div>
                             <div>
                               <dt>{t("companyAccounts.seatUsage")}</dt>
@@ -440,6 +447,8 @@ export default function CompanyAccountsPage() {
                           {operator && (
                             <div className={styles.actions}>
                               <Button
+                                type="primary"
+                                disabled={busy}
                                 onClick={() =>
                                   setOperation({ kind: "edit", account })
                                 }
@@ -462,8 +471,6 @@ export default function CompanyAccountsPage() {
                                       companyAccountsApi.update(
                                         account.account_id,
                                         {
-                                          name: account.name,
-                                          contact: account.contact,
                                           expires_at: account.expires_at,
                                           enabled: !account.enabled,
                                         },
