@@ -146,6 +146,58 @@ async def test_trial_expiry_survives_restart_and_can_be_activated_later(authorit
         )
 
 
+async def test_operator_activates_registered_username_without_customer_details(authority):
+    svc, admin, server = authority
+    await svc.register(username="self-registered", password="FictionalSecure617!")
+    account = svc.list_accounts(admin)[0]
+    owner = svc.users.get_by_id(account["members"][0]["user_id"])
+    expires_at = int(time.time()) + 365 * 86400
+    payload = {"expires_at": expires_at, "enabled": True, "activate": True}
+    headers = {
+        "Authorization": "Bearer "
+        + sign_token(b"a" * 32, sub=admin.id, uname=admin.username, role=admin.role)
+    }
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://qa"
+    ) as client:
+        response = await client.patch(
+            f"/api/company-accounts/{account['account_id']}", json=payload, headers=headers
+        )
+        assert response.status_code == 204, response.text
+        updated = svc.list_accounts(admin)[0]
+        assert updated["name"] == "self-registered"
+        assert updated["contact"] == ""
+        assert updated["license_type"] == "licensed"
+        assert updated["expires_at"] == expires_at
+        assert updated["members"] == account["members"]
+        assert len(svc.users.list()) == 2
+        login = await client.post(
+            "/api/auth/login",
+            json={
+                "username": owner.username,
+                "password": "FictionalSecure617!",
+                "device_id": "qa-approval-device-12345",
+                "device_name": "QA approval",
+            },
+        )
+        assert login.status_code == 200, login.text
+        headers["Authorization"] = "Bearer " + login.json()["access_token"]
+        denied = await client.patch(
+            f"/api/company-accounts/{account['account_id']}", json=payload, headers=headers
+        )
+        assert denied.status_code == 403
+
+
+async def test_entitlement_only_update_preserves_existing_customer_metadata(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    svc.update(admin, account["account_id"], expires_at=account["expires_at"], enabled=False)
+    updated = svc.list_accounts(admin)[0]
+    assert updated["name"] == account["name"]
+    assert updated["contact"] == account["contact"]
+    assert not updated["active"]
+
+
 async def test_public_registration_is_rate_limited_and_local_mode_stays_closed(authority):
     svc, admin, server = authority
     async with httpx.AsyncClient(
