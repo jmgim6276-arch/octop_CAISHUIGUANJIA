@@ -5,13 +5,31 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 )
+
+func lockCompanyInstaller(home string) (func(), error) {
+	file, err := os.OpenFile(filepath.Join(home, "program-updates", "installer.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	overlap := &windows.Overlapped{}
+	if err := windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, overlap); err != nil {
+		file.Close()
+		return nil, fmt.Errorf("another installer owns this profile: %w", err)
+	}
+	return func() {
+		_ = windows.UnlockFileEx(windows.Handle(file.Fd()), 0, 1, 0, overlap)
+		_ = file.Close()
+	}, nil
+}
 
 func waitUpdateParent(pid int, timeout time.Duration) error {
 	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))

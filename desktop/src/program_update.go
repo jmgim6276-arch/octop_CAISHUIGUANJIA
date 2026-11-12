@@ -192,15 +192,21 @@ func applyCompanyUpdate(home, target string, parent int) error {
 	if runtime.GOOS != "windows" {
 		return fmt.Errorf("Windows updater required")
 	}
+	release, err := lockCompanyInstaller(home)
+	if err != nil {
+		return err // Another helper owns the request; leave its marker intact.
+	}
+	defer release()
 	manifest, installer, err := readProgramUpdate(home)
 	if err != nil {
+		_ = os.Remove(filepath.Join(home, "program-updates", "apply.json"))
 		return err
 	}
 	if err := waitUpdateParent(parent, 45*time.Second); err != nil {
+		_ = os.Remove(filepath.Join(home, "program-updates", "apply.json"))
 		return err
 	}
 	_ = os.Setenv("OCTOP_HOME", home)
-	_ = os.Remove(filepath.Join(home, "program-updates", "apply.json"))
 	status := "failed"
 	restart := true
 	defer func() {
@@ -208,17 +214,22 @@ func applyCompanyUpdate(home, target string, parent int) error {
 		_ = os.WriteFile(filepath.Join(home, "program-updates", "result.json"), data, 0o600)
 		// Restart a usable installed version on both success and rollback.
 		if restart {
+			_ = os.Remove(filepath.Join(home, "program-updates", "apply.json"))
 			cmd := exec.Command(filepath.Join(target, "KXCZ.exe"))
 			configureProcGroup(cmd)
 			_ = cmd.Start()
 		}
 	}()
 	oldRoot := filepath.Join(target, "portable")
-	backup, err := backupSQLiteBeforeUpgrade(oldRoot, portableVersion(oldRoot), manifest.Version)
+	previousVersion := portableVersion(oldRoot)
+	backup, err := backupSQLiteBeforeUpgrade(oldRoot, previousVersion, manifest.Version)
 	if err != nil {
 		return err
 	}
 	if err := runProgramInstaller(installer, target, false); err != nil {
+		if !launchReady(oldRoot) || compareVersions(portableVersion(oldRoot), previousVersion) != 0 {
+			restart = false
+		}
 		return err
 	}
 	validate := func() error {
@@ -261,4 +272,31 @@ func applyCompanyUpdate(home, target string, parent int) error {
 	status = "installed"
 	_ = os.Remove(filepath.Join(home, "program-updates", "ready.json"))
 	return nil
+}
+
+func waitForCompanyInstallation(ctx context.Context, home string, waiting func()) (bool, error) {
+	if runtime.GOOS != "windows" {
+		return false, nil
+	}
+	deadline, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	announced := false
+	for {
+		_, err := os.Stat(filepath.Join(home, "program-updates", "apply.json"))
+		if os.IsNotExist(err) {
+			return announced, nil
+		}
+		if err != nil {
+			return announced, err
+		}
+		if !announced {
+			waiting()
+			announced = true
+		}
+		select {
+		case <-deadline.Done():
+			return announced, fmt.Errorf("program update has not finished; complete installation before opening: %w", deadline.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }

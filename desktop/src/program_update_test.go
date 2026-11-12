@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,7 +16,72 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestCompanyInstallationBlocksStartupUntilItsRequestFinishes(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows program installation")
+	}
+	home := t.TempDir()
+	root := filepath.Join(home, "program-updates")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, "apply.json")
+	if err := os.WriteFile(marker, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	waiting := false
+	waited, err := waitForCompanyInstallation(ctx, home, func() { waiting = true })
+	if !waiting || !waited || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("pending update did not block startup: %v %v", waiting, err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if waited, err := waitForCompanyInstallation(context.Background(), home, func() { t.Fatal("completed installer blocked startup") }); err != nil || waited {
+		t.Fatal(err)
+	}
+}
+
+func TestCompanyInstallerHasOneOwnerPerProfile(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows installer lock")
+	}
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "program-updates"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	release, err := lockCompanyInstaller(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := lockCompanyInstaller(home)
+	if err == nil {
+		other()
+		release()
+		t.Fatal("two installers acquired the same profile")
+	}
+	release()
+	newOwner, err := lockCompanyInstaller(home)
+	if err != nil {
+		t.Fatalf("closed owner retained lock: %v", err)
+	}
+	newOwner()
+	marker := filepath.Join(home, "program-updates", "apply.json")
+	if err := os.WriteFile(marker, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyCompanyUpdate(home, t.TempDir(), os.Getpid()); err == nil {
+		t.Fatal("invalid installer request accepted")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("rejected request still blocked startup")
+	}
+}
 
 func TestHiddenChildOutputCanBeCaptured(t *testing.T) {
 	if os.Getenv("KXCZ_TEST_CAPTURE") == "1" {

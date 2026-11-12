@@ -224,6 +224,21 @@ func (a *App) boot() {
 		a.showDashboard(url)
 		return
 	}
+	waited, err := waitForCompanyInstallation(ctx, octopHome(), func() {
+		a.setStatus(desktopText(locale, copyStatusUpdatingRuntime))
+	})
+	if err != nil {
+		if ctx.Err() == nil {
+			a.setStatus(err.Error())
+		}
+		return
+	}
+	if waited {
+		// The owning helper starts the verified/restored app. This waiting
+		// shortcut must not race it by opening another backend on the same DB.
+		a.requestQuit()
+		return
+	}
 	a.setStatus(desktopText(locale, copyStatusCheckingRuntime))
 	if err := ensurePortable(locale, a.setStatus); err != nil {
 		a.setStatus(err.Error())
