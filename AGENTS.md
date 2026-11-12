@@ -4,6 +4,8 @@ Navigation guide for AI coding agents working in this repository.
 
 This fork is 凯旋创智 · 财税管家. Before company development, read [README.windows-dev.md](README.windows-dev.md) for isolated startup and current status, and [PRODUCT.md](PRODUCT.md) for confirmed scope. Before model delivery work, read [docs/company-models.md](docs/company-models.md). Keep the original installed instance isolated; use `dev.cmd` on Windows.
 
+**Production deployment:** Build and test locally, including Linux verification in a local Linux environment. Upload only verified release artifacts and required runtime dependencies. Retain the current production runtime, release identity, business data and data backups on the server; keep candidate sources, test workspaces and build caches locally. Before deploying or cleaning the server, read [the deployment retention policy](docs/software-accounts.md#正式发布与服务器保留规则).
+
 ## 1. Collaboration principles
 
 > Favor caution over speed; trivial tasks may relax these rules. These principles complement [§10 Change workflow](#10-change-workflow) and [§11 Communication](#11-communication).
