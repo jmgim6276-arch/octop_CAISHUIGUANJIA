@@ -35,6 +35,16 @@ func pythonExe(root string) string {
 }
 
 func ensurePortable(locale Locale, status func(string)) error {
+	if root := desktopRuntimeDir(); root != portableDir() {
+		status(desktopText(locale, copyStatusUsingRuntime))
+		return nil
+	}
+	if requiredRuntimeBuild != "" && os.Getenv("OCTOP_DESKTOP_PORTABLE_ZIP") == "" {
+		if locale == LocaleEN {
+			return fmt.Errorf("installed runtime is incomplete; please run the installer again")
+		}
+		return fmt.Errorf("运行环境尚未准备完成，请重新运行安装程序")
+	}
 	root := portableDir()
 	if launchReady(root) {
 		currentVersion := portableVersion(root)

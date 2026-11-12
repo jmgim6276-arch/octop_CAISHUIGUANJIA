@@ -103,6 +103,15 @@ def _fresh_client_home(home: Path, bundle: Path) -> bool:
     for item in home.iterdir():
         if item.name in {".write.lock", TRUST_FILE}:
             continue
+        # A machine-level installer can now prepare the verified public bundle
+        # outside the profile. Only ordinary shell metadata is safe to retain.
+        if (
+            item.name in {"desktop-settings.json", "desktop-port"}
+            and item.is_file()
+            and not item.is_symlink()
+            and not item.is_junction()
+        ):
+            continue
         if desktop and not item.is_symlink() and not item.is_junction():
             if item.name == "portable" and item.is_dir():
                 continue

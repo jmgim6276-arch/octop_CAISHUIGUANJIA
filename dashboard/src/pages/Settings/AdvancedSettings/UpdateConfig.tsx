@@ -24,6 +24,8 @@ import {
 } from "../../../utils/updateStatusCache";
 import { TabPanelHeader } from "./TabPanelHeader";
 import styles from "./UpdateConfig.module.less";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import CompanyProgramUpdatePanel from "../../../components/CompanyProgramUpdate";
 
 /** Shell snippets shown in the manual upgrade guide (commands are locale-agnostic). */
 const UPGRADE_GUIDE_CODE = {
@@ -148,6 +150,15 @@ function UpgradeGuide() {
 }
 
 export default function UpdateConfig() {
+  const user = useCurrentUser();
+  return user?.company_auth_mode === "client" ? (
+    <CompanyProgramUpdatePanel />
+  ) : (
+    <LegacyUpdateConfig />
+  );
+}
+
+function LegacyUpdateConfig() {
   const { t } = useTranslation();
   const { modal } = App.useApp();
   const [status, setStatus] = useState<UpdateStatus | null>(null);

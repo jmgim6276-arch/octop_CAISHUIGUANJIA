@@ -181,6 +181,7 @@ class WorkspaceContent:
         allow_downgrade: bool = False,
         personal_skill_ids: set[str] | None = None,
         defer_commit: bool = False,
+        shared_source: Path | None = None,
     ) -> dict[str, Any]:
         with content_lock(self.root):
             await self._recover(workspace)
@@ -238,11 +239,34 @@ class WorkspaceContent:
                 # Never erase a newer-only expert or a separately installed newer skill.
                 detached.update(ownership.keys() - incoming.keys())
             changes: list[tuple[str, bytes | None, bytes | None]] = []
+            shared_files: dict[str, dict[str, str]] = {}
+            from .shared_workspace import SharedWorkspace
+
             for group in sorted(incoming.keys() | ownership.keys()):
                 if group in detached:
                     continue
                 baseline = ownership.get(group, {})
                 target = incoming.get(group, {})
+                if (
+                    shared_source is not None
+                    and isinstance(workspace, SharedWorkspace)
+                    and not previous["version"]
+                    and group.startswith("skill:")
+                ):
+                    skill_id = group.removeprefix("skill:")
+                    skill = next(s for s in release.catalog.skills if s.id == skill_id)
+                    prefixes = [
+                        f"skills/{skill.runtime_slug}/",
+                        *(f"{m}/" for m in skill.resource_mounts),
+                    ]
+                    for path, data in target.items():
+                        prefix = next(p for p in prefixes if path.startswith(p))
+                        shared_files[workspace.system_rel(path)] = {
+                            "path": f"skills/{skill_id}/{path[len(prefix) :]}",
+                            "sha256": sha256(data),
+                        }
+                    ownership[group] = {path: sha256(data) for path, data in target.items()}
+                    continue
                 prior = reference.get(group, {}) if group not in ownership else {}
                 current = await _read_files(
                     workspace, sorted(baseline.keys() | target.keys() | prior.keys())
@@ -288,6 +312,9 @@ class WorkspaceContent:
                 self.root / "pending.json",
                 {"id": transaction, "entries": entries, "state": state},
             )
+            if shared_files and isinstance(workspace, SharedWorkspace):
+                assert shared_source is not None
+                await asyncio.to_thread(workspace.resources.prepare, shared_source, shared_files)
 
             async def change_batch(batch: list[tuple[str, bytes | None, bytes | None]]) -> None:
                 paths = [path for path, _, _ in batch]

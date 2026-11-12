@@ -24,8 +24,21 @@ def is_official(identifier: str) -> bool:
 
 
 class OfficialPackages:
-    def __init__(self, packages_root: Path) -> None:
+    def __init__(self, packages_root: Path, public_versions: Path | None = None) -> None:
         self.root = store_path(packages_root / ".company-content")
+        self.public_versions = store_path(public_versions) if public_versions else None
+
+    def version_root(self, version: str) -> Path:
+        public_versions = self.public_versions
+        pointer = self.root / "active.json"
+        if public_versions is None and pointer.is_file():
+            saved = parse_json(pointer.read_bytes()).get("public_versions")
+            public_versions = Path(saved) if isinstance(saved, str) else None
+        if public_versions is not None:
+            public = public_versions / version
+            if public.is_dir():
+                return public
+        return self.root / "versions" / version
 
     def version(self) -> str | None:
         path = self.root / "active.json"
@@ -60,7 +73,7 @@ class OfficialPackages:
                             data
                         )
         files["packages.json"] = canonical_json(rows)
-        destination = self.root / "versions" / release.catalog.version
+        destination = self.version_root(release.catalog.version)
         if destination.exists():
             # Re-entry after an interrupted activation must not trust a corrupted view.
             observed = set()
@@ -80,15 +93,18 @@ class OfficialPackages:
     def activate(self, version: str | None) -> None:
         if version is not None:
             version_tuple(version)
-            if not (self.root / "versions" / version / "packages.json").is_file():
+            if not (self.version_root(version) / "packages.json").is_file():
                 raise ContentError("official package version is not prepared")
-        atomic_json(self.root / "active.json", {"version": version})
+        pointer: dict[str, object] = {"version": version}
+        if self.public_versions is not None:
+            pointer["public_versions"] = str(self.public_versions)
+        atomic_json(self.root / "active.json", pointer)
 
     def rows(self) -> list[SkillPackageRow]:
         version = self.version()
         if version is None:
             return []
-        rows = parse_json((self.root / "versions" / version / "packages.json").read_bytes())
+        rows = parse_json((self.version_root(version) / "packages.json").read_bytes())
         return [
             SkillPackageRow(
                 pk=0,
@@ -111,4 +127,4 @@ class OfficialPackages:
         version = self.version()
         if version is None or not any(row.id == identifier for row in self.rows()):
             raise ContentError("official package is not installed")
-        return self.root / "versions" / version / identifier / "skills"
+        return self.version_root(version) / identifier / "skills"

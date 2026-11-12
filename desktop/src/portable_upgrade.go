@@ -14,7 +14,7 @@ const sqliteBackupScript = "import sqlite3,sys; src=sqlite3.connect(sys.argv[1])
 
 var runSQLiteBackup = func(python, source, destination string) error {
 	cmd := exec.Command(python, "-c", sqliteBackupScript, source, destination)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	if output, err := captureProcessOutput(cmd); err != nil {
 		return fmt.Errorf("SQLite backup failed: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil

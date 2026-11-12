@@ -57,6 +57,65 @@ OutFile "${INSTALLER_OUTFILE}"
     InstallDir "$PROGRAMFILES64\${INFO_PRODUCTNAME}"
 !endif
 ShowInstDetails show
+Var UpdateBackup
+
+Function RestoreProgram
+    IfFileExists "$INSTDIR\.kxcz-rollback" 0 restore_done
+    FileOpen $0 "$INSTDIR\.kxcz-rollback" r
+    FileRead $0 $UpdateBackup
+    FileClose $0
+    ${GetFileName} $UpdateBackup $1
+    StrCmp $UpdateBackup $1 0 restore_invalid
+    StrCpy $2 $UpdateBackup 15
+    StrCmp $2 ".kxcz-previous-" 0 restore_invalid
+    IfFileExists "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" 0 restore_done
+    SetOutPath "$TEMP"
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 +2
+    Rename "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\$UpdateBackup\failed-${PRODUCT_EXECUTABLE}"
+    IfFileExists "$INSTDIR\$UpdateBackup\portable\*" 0 restore_exe
+    IfFileExists "$INSTDIR\portable\*" 0 +2
+    Rename "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\failed-portable"
+    Rename "$INSTDIR\$UpdateBackup\portable" "$INSTDIR\portable"
+    restore_exe:
+    ClearErrors
+    Rename "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    IfErrors restore_invalid
+    restore_done:
+    Return
+    restore_invalid:
+    SetErrorLevel 1
+    Abort "旧版本恢复失败，请保留安装目录并联系公司管理员。"
+FunctionEnd
+
+Function BackupProgram
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 backup_done
+    StrCpy $R2 0
+    backup_name:
+    IntOp $R2 $R2 + 1
+    StrCpy $UpdateBackup ".kxcz-previous-$R2"
+    IfFileExists "$INSTDIR\$UpdateBackup\*" backup_name
+    CreateDirectory "$INSTDIR\$UpdateBackup"
+    FileOpen $0 "$INSTDIR\.kxcz-rollback" w
+    FileWrite $0 $UpdateBackup
+    FileClose $0
+    SetOutPath "$TEMP"
+    IfFileExists "$INSTDIR\portable\*" 0 backup_exe
+    ClearErrors
+    Rename "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\portable"
+    IfErrors backup_busy
+    backup_exe:
+    ClearErrors
+    Rename "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}"
+    IfErrors backup_restore
+    backup_done:
+    Return
+    backup_restore:
+    IfFileExists "$INSTDIR\$UpdateBackup\portable\*" 0 backup_busy
+    Rename "$INSTDIR\$UpdateBackup\portable" "$INSTDIR\portable"
+    backup_busy:
+    SetErrorLevel 1
+    Abort "请先完全退出财税管家，再重新安装更新。"
+FunctionEnd
 
 Function .onInit
     IfSilent skipLang
@@ -68,11 +127,36 @@ FunctionEnd
 Section
     !insertmacro wails.setShellContext
 
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/ROLLBACK" $R1
+    IfErrors normal_install
+    Call RestoreProgram
+    SetErrorLevel 0
+    Quit
+    normal_install:
+
     !insertmacro wails.webview2runtime
+
+    !ifdef ARG_PORTABLE_ZIP
+    Call BackupProgram
+    !endif
 
     SetOutPath $INSTDIR
 
     !insertmacro wails.files
+
+    !ifdef ARG_PORTABLE_ZIP
+    File /oname=KXCZ-runtime.zip "${ARG_PORTABLE_ZIP}"
+    DetailPrint "正在准备财税管家运行环境，请稍候…"
+    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --prepare-runtime "$INSTDIR\KXCZ-runtime.zip"' $0
+    ${If} $0 != 0
+        Call RestoreProgram
+        SetErrorLevel 1
+        Abort "运行环境准备失败，请重试安装。"
+    ${EndIf}
+    Delete "$INSTDIR\KXCZ-runtime.zip"
+    !endif
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortcut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
@@ -88,6 +172,7 @@ Section "uninstall"
 
     # Remove only installer-owned files. Keep personal files and application data.
     SetOutPath "$TEMP"
+    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --remove-installed-runtime' $0
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"

@@ -294,6 +294,7 @@ class AppRuntime:
     history_archive: Any | None = None
     bridge_manager: Any | None = None
     content_updates: ContentUpdates | None = None
+    program_updates: Any | None = None
 
     def replace_services(self, services: SharedServices, config: OctopConfig) -> None:
         """Retarget all runtime singletons onto a new SharedServices / config.
@@ -770,6 +771,8 @@ class OctopServer:
             await agently_auth.close()
             if self.app_runtime is not None:
                 rt = self.app_runtime
+                if rt.program_updates is not None:
+                    await rt.program_updates.close()
                 await rt.proactive_scheduler.shutdown()
                 await rt.cron_manager.shutdown()
                 await rt.gateway.shutdown()

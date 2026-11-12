@@ -31,6 +31,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import AccountForms, { type AccountForm } from "./AccountForms";
 import CompanyContentPanel from "../CompanyContent";
+import CompanyProgramPanel from "../CompanyProgram";
 import styles from "./index.module.less";
 
 export default function CompanyAccountsPage() {
@@ -224,10 +225,17 @@ export default function CompanyAccountsPage() {
                   label: t("companyContent.title"),
                   disabled: contentDirty,
                 },
+                {
+                  key: "program",
+                  label: t("programUpdates.adminTitle"),
+                  disabled: contentDirty,
+                },
               ]}
             />
           )}
-          {operator && section === "content" ? (
+          {operator && section === "program" ? (
+            <CompanyProgramPanel onDirty={setContentDirty} />
+          ) : operator && section === "content" ? (
             <CompanyContentPanel onDirty={setContentDirty} />
           ) : (
             <>

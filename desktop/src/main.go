@@ -9,7 +9,9 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -227,7 +229,7 @@ func (a *App) boot() {
 		a.setStatus(err.Error())
 		return
 	}
-	root := portableDir()
+	root := desktopRuntimeDir()
 	a.mu.Lock()
 	if a.quitting {
 		a.mu.Unlock()
@@ -303,6 +305,9 @@ func (a *App) showDashboard(base string) {
 		return
 	}
 	a.window.SetURL(base)
+	if ctx := a.startupContext(); ctx != nil {
+		go a.watchProgramUpdate(ctx)
+	}
 	a.scheduleDragOverlay()
 	s := a.store.get()
 	go func() {
@@ -420,6 +425,39 @@ func desktopOptions(api *App) application.Options {
 }
 
 func main() {
+	if len(os.Args) == 5 && os.Args[1] == "--apply-company-update" {
+		parent, err := strconv.Atoi(os.Args[4])
+		if err != nil || parent <= 0 {
+			os.Exit(1)
+		}
+		if err := applyCompanyUpdate(os.Args[2], os.Args[3], parent); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if (len(os.Args) == 2 || len(os.Args) == 3) && os.Args[1] == "--prepare-runtime" {
+		if len(os.Args) == 3 {
+			_ = os.Setenv("OCTOP_DESKTOP_PORTABLE_ZIP", os.Args[2])
+		}
+		if err := prepareInstalledRuntime(); err != nil {
+			if exe, pathErr := os.Executable(); pathErr == nil {
+				_ = os.WriteFile(filepath.Join(filepath.Dir(exe), "runtime-prepare-error.log"), []byte(err.Error()), 0o600)
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if exe, err := os.Executable(); err == nil {
+			_ = os.Remove(filepath.Join(filepath.Dir(exe), "runtime-prepare-error.log"))
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--remove-installed-runtime" {
+		exe, err := os.Executable()
+		if err != nil || removeInstalledRuntime(filepath.Join(filepath.Dir(exe), "portable")) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	store := &settingsStore{cur: loadSettings()}
 	api := &App{
 		store: store,

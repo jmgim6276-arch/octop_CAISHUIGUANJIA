@@ -130,6 +130,16 @@ def test_external_bundle_cannot_claim_an_existing_portable_directory(tmp_path, s
     assert not (home / "company-content-trust.json").exists()
 
 
+def test_installed_public_runtime_accepts_only_shell_metadata_in_fresh_profile(tmp_path, source):
+    bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
+    home = tmp_path / "new-windows-user"
+    home.mkdir()
+    (home / "desktop-settings.json").write_text('{"locale":"zh"}', encoding="utf-8")
+    prepare_client_profile(bundle, home)
+    assert load_config(home / "config.json").company_auth_mode == "client"
+    assert not (home / "kxcz.db").exists()
+
+
 def test_bundle_rejects_corruption_before_creating_customer_home(tmp_path, source):
     bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
     (bundle / "content.zip").write_bytes(b"corrupted archive")

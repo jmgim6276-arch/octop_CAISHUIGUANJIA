@@ -19,11 +19,20 @@ class ReleaseCache:
         *,
         app_version: str,
         capabilities: set[str],
+        public_root: Path | None = None,
     ) -> None:
         self.root = store_path(root)
         self.trusted_keys = trusted_keys
         self.app_version = app_version
         self.capabilities = capabilities
+        self.public_root = store_path(public_root) if public_root else None
+
+    def release_root(self, version: str) -> Path:
+        if self.public_root is not None:
+            public = self.public_root / "releases" / version
+            if public.is_dir():
+                return public
+        return self.root / "releases" / version
 
     def stage(
         self, payload: bytes, envelope: bytes, *, allow_downgrade: bool = False
@@ -49,7 +58,7 @@ class ReleaseCache:
                 and not allow_downgrade
             ):
                 raise ContentError("automatic content downgrade refused")
-            destination = self.root / "releases" / verified.catalog.version
+            destination = self.release_root(verified.catalog.version)
             if destination.exists():
                 current = validate_source(destination / "source")
                 if (
@@ -67,7 +76,7 @@ class ReleaseCache:
 
     def load(self, version: str) -> VerifiedRelease:
         version_tuple(version)
-        destination = self.root / "releases" / version
+        destination = self.release_root(version)
         return verify_release(
             (destination / "content.zip").read_bytes(),
             (destination / "release.json").read_bytes(),

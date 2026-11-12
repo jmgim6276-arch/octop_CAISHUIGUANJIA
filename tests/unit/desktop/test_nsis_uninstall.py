@@ -81,7 +81,9 @@ def test_uninstall_removes_only_installed_files(tmp_path: Path, personal_files: 
     for line in commands.splitlines():
         instruction = line.strip().split(maxsplit=1)
         if instruction and not instruction[0].startswith(("#", ";")):
-            assert instruction[0] in {"Delete", "RMDir", "SetOutPath", "!insertmacro"}
+            assert instruction[0] in {"Delete", "RMDir", "SetOutPath", "!insertmacro", "ExecWait"}
+            if instruction[0] == "ExecWait":
+                assert "--remove-installed-runtime" in line
     executable = fixture / "run-uninstall-commands.exe"
     script = fixture / "uninstall-regression.nsi"
     script.write_text(

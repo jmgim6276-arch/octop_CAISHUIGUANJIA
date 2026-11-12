@@ -19,7 +19,7 @@ from .client import ReleaseCache
 from .download import ContentDownload
 from .install import ContentInstaller
 from .release import MAX_ARCHIVE_BYTES, version_tuple
-from .runtime import capabilities, trusted_keys
+from .runtime import bundle_capabilities, capabilities, trusted_keys
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +84,20 @@ class ContentUpdates:
         if not path.is_absolute():
             path = self.services.paths.root / path
         keys = await asyncio.to_thread(trusted_keys, path)
-        supported = await asyncio.to_thread(capabilities)
+        bundle = self.services.config.company_content_bundle_dir
+        supported = (
+            await asyncio.to_thread(bundle_capabilities, Path(bundle), capabilities)
+            if bundle
+            else await asyncio.to_thread(capabilities)
+        )
         cache = ReleaseCache(
-            self.installer.root / "cache", keys, app_version=__version__, capabilities=supported
+            self.installer.root / "cache",
+            keys,
+            app_version=__version__,
+            capabilities=supported,
+            public_root=(
+                self.installer.public_root / "cache" if self.installer.public_root else None
+            ),
         )
         return ContentDownload(accounts, cache)
 

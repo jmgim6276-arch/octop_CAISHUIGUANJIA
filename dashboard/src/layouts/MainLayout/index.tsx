@@ -9,6 +9,7 @@ import { ServiceRestartProvider } from "../../context/ServiceRestartContext";
 import { BackupOperationProvider } from "../../context/BackupOperationContext";
 import PwaUpdatePrompt from "../../components/PwaUpdatePrompt";
 import CompanyContentUpdatePrompt from "../../components/CompanyContentUpdatePrompt";
+import { CompanyProgramUpdatePrompt } from "../../components/CompanyProgramUpdate";
 import { PwaAutoPrompt } from "../../components/PwaInstallPrompt";
 import {
   routeConfigs,
@@ -307,6 +308,7 @@ export default function MainLayout() {
                 <PwaUpdatePrompt />
                 <PwaAutoPrompt />
                 <CompanyContentUpdatePrompt />
+                <CompanyProgramUpdatePrompt />
 
                 {workbenchMounted && (
                   <div

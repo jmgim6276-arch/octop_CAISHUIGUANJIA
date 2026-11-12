@@ -3586,8 +3586,23 @@ class AgentManager:
             ensure_opensandbox_deps(allow_install=True)
         from octop.infra.backend.compat import adapt_backend_protocol  # noqa: PLC0415
 
+        resolved = adapt_backend_protocol(resolve_backend(backend, workspace_dir=workspace_dir))
+        shared_state = self._paths.root / "company-content-client" / "workspaces" / row.agent_id
+        if (
+            isinstance(backend, dict)
+            and backend.get("type") in {"local_shell", "filesystem"}
+            and (shared_state / "shared.json").is_file()
+        ):
+            from octop.infra.content.shared_workspace import shared_workspace
+
+            return shared_workspace(
+                resolved,
+                workspace_dir,
+                shared_state,
+                system_files_path_from_config(cfg),
+            )
         return BackendWorkspace(
-            adapt_backend_protocol(resolve_backend(backend, workspace_dir=workspace_dir)),
+            resolved,
             workspace_dir,
             system_files_path=system_files_path_from_config(cfg),
         )
@@ -4195,9 +4210,20 @@ class AgentManager:
                 self._spec_is_opensandbox(backend)
                 or is_adapted_backend(ws.backend)
                 or is_remote_backend_spec(backend)
+                or getattr(ws.backend, "resources", None) is not None
             )
             else backend
         )
+        if getattr(ws.backend, "resources", None) is not None:
+            from octop_harness.backends import resolve_backend
+
+            from octop.infra.content.shared_workspace import shared_backend
+
+            # Keep the execute-time env injection above; the stopped-workspace
+            # adapter deliberately has no runtime/auth environment attached.
+            harness_backend = shared_backend(
+                resolve_backend(backend, workspace_dir=workspace_dir), ws.backend.resources
+            )
 
         harness_fields: dict[str, Any] = {}
         if "decision" in _HARNESS_AGENT_CONFIG_FIELDS:

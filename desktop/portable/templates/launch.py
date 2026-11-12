@@ -58,6 +58,16 @@ def _bootstrap() -> Path:
 
 def main() -> None:
     root = _bootstrap()
+    if len(sys.argv) in {2, 3} and sys.argv[1] == "prepare-company-content":
+        from octop.infra.content.preinstall import prepare_public_content
+
+        prepare_public_content(root, Path(sys.argv[2]) if len(sys.argv) == 3 else None)
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "validate-installation":
+        from octop.infra.content.preinstall import validate_database_copy
+
+        validate_database_copy(Path(sys.argv[2]) if sys.argv[2] else None)
+        return
     bundle = root / "company-content"
     if len(sys.argv) > 1 and sys.argv[1] == "run" and bundle.is_dir():
         from octop.infra.content.bundle import prepare_client_profile

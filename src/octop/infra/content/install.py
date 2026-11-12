@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from octop.infra.agents.experts.catalog import read_workspace_manifest_data
@@ -20,7 +21,7 @@ from octop.infra.utils.ulid import new_short_id
 from .catalog import ContentError, parse_json
 from .packages import OfficialPackages, package_id
 from .release import VerifiedRelease, version_tuple
-from .storage import atomic_json, content_lock, store_path
+from .storage import atomic_json, atomic_new_tree, content_lock, store_path
 from .workspace_update import WorkspaceContent
 
 if TYPE_CHECKING:
@@ -32,7 +33,17 @@ class ContentInstaller:
         self.services = services
         self.manager = manager
         self.root = store_path(services.paths.root / "company-content-client")
-        self.packages = OfficialPackages(services.paths.skill_packages_dir)
+        bundle = services.config.company_content_bundle_dir
+        bundle_path = Path(bundle) if bundle else None
+        if bundle_path is not None and not bundle_path.is_absolute():
+            bundle_path = services.paths.root / bundle_path
+        self.public_root = bundle_path.parent / "public-content" if bundle_path else None
+        public_versions = (
+            self.public_root / "packages" / ".company-content" / "versions"
+            if self.public_root
+            else None
+        )
+        self.packages = OfficialPackages(services.paths.skill_packages_dir, public_versions)
 
     def state(self) -> dict[str, Any]:
         path = self.root / "state.json"
@@ -41,6 +52,19 @@ class ContentInstaller:
     def workspace_content(self, agent_id: str) -> WorkspaceContent:
         # Agent IDs originate exclusively from the registry, never a manifest path.
         return WorkspaceContent(self.root / "workspaces" / agent_id)
+
+    def shared_source(self, release: VerifiedRelease) -> Path:
+        if self.public_root:
+            public = self.public_root / "cache" / "releases" / release.catalog.version / "source"
+            if public.is_dir():
+                return public
+        cached = self.root / "cache" / "releases" / release.catalog.version / "source"
+        if cached.is_dir():
+            return cached
+        root = self.root / "resources" / release.catalog.version
+        if not root.exists():
+            atomic_new_tree(root, release.files)
+        return root
 
     async def existing_templates(self, user_id: int) -> dict[str, list[str]]:
         """An explicit persisted template ID can identify a renamed legacy expert."""
@@ -325,6 +349,7 @@ class ContentInstaller:
                 elif active and version_tuple(release.catalog.version) < version_tuple(active):
                     raise ContentError("automatic content downgrade refused")
                 await asyncio.to_thread(self.packages.prepare, release)
+                shared_source = await asyncio.to_thread(self.shared_source, release)
                 original = await asyncio.to_thread(self.state)
                 next_state = copy.deepcopy(original)
                 next_state["users"].setdefault(str(user_id), {"version": None, "experts": {}})
@@ -383,11 +408,24 @@ class ContentInstaller:
                             async def initialize(
                                 row: Any, workspace: Any, template_id: str = expert_id
                             ) -> None:
+                                from .shared_workspace import shared_workspace
+
+                                if callable(getattr(workspace.backend, "_resolve_path", None)):
+                                    workspace = shared_workspace(
+                                        workspace.backend,
+                                        workspace.workspace_dir,
+                                        self.workspace_content(row.agent_id).root,
+                                        workspace.system_files_path,
+                                    )
                                 results.append(
                                     (
                                         row.user_id,
                                         await self.workspace_content(row.agent_id).apply(
-                                            workspace, release, template_id, defer_commit=True
+                                            workspace,
+                                            release,
+                                            template_id,
+                                            defer_commit=True,
+                                            shared_source=shared_source,
                                         ),
                                     )
                                 )

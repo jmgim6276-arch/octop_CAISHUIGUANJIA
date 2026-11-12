@@ -42,6 +42,14 @@ func mustEnv(cmd *exec.Cmd, extra map[string]string) {
 	cmd.Env = overlayEnv(os.Environ(), extra)
 }
 
+func captureProcessOutput(cmd *exec.Cmd) ([]byte, error) {
+	configureProcGroup(cmd)
+	// Windows background commands default to discarded streams. CombinedOutput
+	// must own these pipes itself while retaining the hidden process flags.
+	cmd.Stdout, cmd.Stderr = nil, nil
+	return cmd.CombinedOutput()
+}
+
 func overlayEnv(base []string, extra map[string]string) []string {
 	out := make([]string, 0, len(base)+len(extra))
 	for _, entry := range base {
@@ -60,18 +68,30 @@ func overlayEnv(base []string, extra map[string]string) []string {
 }
 
 func startOctop(root string, port int) (*exec.Cmd, error) {
+	return startOctopWithHome(root, port, octopHome())
+}
+
+func startOctopWithHome(root string, port int, home string) (*exec.Cmd, error) {
 	py := pythonExe(root)
 	launch := filepath.Join(root, "launch.py")
 	// Omit --host/--port. `octop run` writes those flags back to config.json.
 	// OCTOP_PORT selects the free port for this process and is not saved.
 	cmd := exec.Command(py, launch, "run")
 	cmd.Dir = root
-	mustEnv(cmd, companyAccountEnv(map[string]string{
-		"OCTOP_HOME":           octopHome(),
-		"OCTOP_GREEN_PACKAGES": filepath.Join(root, "packages"),
-		"OCTOP_PORT":           strconv.Itoa(port),
-		"PYTHONNOUSERSITE":     "1",
-		"PYTHONPATH":           "",
+	exe, _ := os.Executable()
+	base := os.Environ()
+	if home != octopHome() {
+		// Candidate health checks use an empty profile. Parent database, model
+		// and workspace overrides must never redirect them to customer data.
+		base = isolatedBackendEnv(base)
+	}
+	cmd.Env = overlayEnv(base, companyAccountEnv(map[string]string{
+		"OCTOP_HOME":               home,
+		"OCTOP_GREEN_PACKAGES":     filepath.Join(root, "packages"),
+		"OCTOP_PORT":               strconv.Itoa(port),
+		"PYTHONNOUSERSITE":         "1",
+		"PYTHONPATH":               "",
+		"OCTOP_DESKTOP_EXECUTABLE": exe,
 	}))
 	configureProcGroup(cmd)
 	if runtime.GOOS == "linux" {
@@ -87,6 +107,17 @@ func startOctop(root string, port int) (*exec.Cmd, error) {
 		return nil, err
 	}
 	return cmd, nil
+}
+
+func isolatedBackendEnv(base []string) []string {
+	result := make([]string, 0, len(base))
+	for _, entry := range base {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(strings.ToUpper(key), "OCTOP_") {
+			result = append(result, entry)
+		}
+	}
+	return result
 }
 
 func stopOctop(cmd *exec.Cmd) {

@@ -25,7 +25,8 @@ class ContentUpdateMiddleware:
             and path.startswith("/api/")
             and not path.startswith("/api/content-updates")
             # These operations reserve the whole idle client through the backup service.
-            and path not in {"/api/backup/create", "/api/backup/auto/run"}
+            and path
+            not in {"/api/backup/create", "/api/backup/auto/run", "/api/program-updates/apply"}
             # Bundled login guards account creation, then reserves the whole host to seed.
             and not (
                 path == "/api/auth/login" and getattr(config, "company_content_bundle_dir", "")
