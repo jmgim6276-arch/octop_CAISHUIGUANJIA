@@ -1,4 +1,4 @@
-> 财税管家 Windows 开发请先阅读 [独立开发指南](README.windows-dev.md)，使用 `setup-dev.cmd` 和 `dev.cmd`，保留 Windows 提交钩子。以下为上游通用贡献流程；本分支 PR 目标为公司仓库 `develop`。
+> 财税管家 Windows 开发请先阅读 [独立开发指南](README.windows-dev.md)，使用 `setup-dev.cmd` 和 `dev.cmd`，保留 Windows 提交钩子。公司任务按 [独立目标、依赖 PR 与收尾规则](docs/development-delivery.md) 提交；以下保留上游通用贡献流程。公司文档整理验证链接和事实，UI 改动才需要截图，行为变更按风险补测试。
 
 # Contributing to Octop
 
@@ -42,7 +42,7 @@ make check-all        # full stack quality gate
 |--------|------|
 | `main` | Production source of truth; GitHub default branch; only release / hotfix merges |
 | `develop` | Daily integration; **open feature PRs against `develop`** |
-| `release/x.y.z` | Temporary release snapshot; deleted after the version ships |
+| `release/x.y.z` | Temporary release snapshot; retain through verification and follow company cleanup gates |
 | `hotfix/*` | Emergency fix from `main`; merge to `main` and back to `develop` |
 
 ```
@@ -76,7 +76,7 @@ To ensure code quality and collaboration efficiency, please observe the followin
 
 #### 1. 📸 Provide visual proof (screenshots / recordings)
 
-Always attach screenshots, whether in the PR description or a comment.
+Attach screenshots for UI changes in the PR description or a comment. Documentation-only changes report link and factual checks instead.
 
 - Let reviewers **see the "human"** — prove the code was manually reviewed and crafted with care.
 - UI changes must include interface screenshots.
@@ -87,7 +87,7 @@ Always attach screenshots, whether in the PR description or a comment.
 
 #### 2. 🧪 Complete test cases & passing CI
 
-**Every PR must include test cases, and they must be complete.**
+**Behavior changes require appropriate tests; documentation-only changes require link and factual validation.**
 
 - ✅ New feature → add the corresponding unit / integration tests.
 - ✅ Bug fix → add a regression test to prevent recurrence.
@@ -154,7 +154,7 @@ When using AI-assisted coding, **make sure both sides understand the same thing*
 1. Cut `release/x.y.z` from latest `develop` (version bump + CHANGELOG on that branch)
 2. Open PR: `release/x.y.z` → `main` and merge when green
 3. Tag `v<version>` on **main tip** and push — GitHub Actions builds, publishes to PyPI, and creates the GitHub Release
-4. Delete `release/x.y.z`; Actions syncs `main` → `develop` (or opens `chore/sync-develop-after-*` if merge conflicts / branch protection)
+4. Actions syncs `main` → `develop` (or opens `chore/sync-develop-after-*` if merge conflicts / branch protection). Clean release branches only after the company cleanup gates are satisfied.
 
 Agent-assisted publish: `.cursor/skills/publish` (`/publish <version>`).
 

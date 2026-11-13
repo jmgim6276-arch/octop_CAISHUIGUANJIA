@@ -8,39 +8,14 @@ This fork is 凯旋创智 · 财税管家. Before company development, read [REA
 
 ## 1. Collaboration principles
 
-> Favor caution over speed; trivial tasks may relax these rules. These principles complement [§10 Change workflow](#10-change-workflow) and [§11 Communication](#11-communication).
-
-### Think before writing
-
-- State assumptions up front; ask when unsure — do not guess.
-- When multiple interpretations exist, list them and let the user choose — do not pick silently.
-- Suggest simpler approaches when they exist; push back when appropriate.
-- Stop when blocked; name exactly what is unclear.
-
-### Simplicity first
-
-- Write the minimum code that solves the problem; no unrequested features, abstractions, or config knobs.
-- Do not add defensive error handling for scenarios that cannot realistically happen.
-- Trim the diff when it grows unnecessarily large.
-
-### Surgical edits
-
-- Touch only lines directly related to the task; do not opportunistically "clean up" nearby code, comments, or formatting.
-- Do not refactor working code or unify style just because it differs from yours.
-- Unrelated dead code: mention it, do not delete it proactively.
-- Remove orphan imports, variables, and functions **you** introduced.
-
-### Verifiable outcomes
-
-- Turn tasks into verifiable goals (what to test, which command proves success).
-- For multi-step work, sketch a short plan: `step → verify: …`
-- Before saying "done", provide verification evidence; the default ship bar is **`make all` green** (see [§6 Run commands](#6-run-commands), [§10 Change workflow](#10-change-workflow)).
+- Use existing user authorization. Resolve routine implementation choices from code and task context; ask only for missing decisions that materially change scope, risk or behavior, while continuing independent work.
+- Keep edits within the task. Preserve unrelated WIP and working behavior; remove only orphan symbols introduced by this change. Report unrelated cleanup candidates separately.
+- Define observable acceptance criteria before implementation and provide evidence before declaring completion. For multi-step work, give a short `step → verification` plan.
+- Run the required platform gate in [§6](#6-run-commands), and follow [§10](#10-change-workflow) for submission and release. Report failed, skipped and unverified checks distinctly.
 
 ## 2. What this is
 
-**Octop** — self-hosted AI assistant platform (multi-user, multi-agent).
-One Python wheel: FastAPI backend + React dashboard + Click CLI.
-No external queue. No required services beyond an LLM provider.
+**财税管家 / Octop** — multi-user, multi-agent assistant: FastAPI backend, React dashboard and Click CLI in one Python wheel. No external queue. Company customer builds additionally require the company account authority for online software authorization; model requests use the customer's configured provider.
 
 ## 3. Tech stack
 
@@ -77,114 +52,9 @@ tests/                        pytest (`unit/`, `integration/`)
 
 ## 5. Module boundaries
 
-**Rule of thumb:** dependencies flow **inward** — transport layers call domain; domain never calls HTTP/CLI. Within `infra/`, leaf modules (`utils/`, `db/repos/`, `errors.py`) stay free of higher-level orchestration.
+Before changing backend imports, CLI transports, workspace I/O or dashboard module placement, read [module boundaries](docs/agent-module-boundaries.md). That reference owns the layer tables, import bans and directory responsibilities.
 
-### Layer overview
-
-```
-dashboard/ ──HTTP──► api/ ──► infra/ ──► infra/utils/, octop.config
-cli/ ──► launch.py ──► api/ + infra/
-```
-
-| Layer | Role | May import | Must NOT import |
-|-------|------|------------|-----------------|
-| `octop.config` | Env-based `OctopConfig` | stdlib, pydantic | `infra/`, `api/`, `cli/`, `launch.py` |
-| `octop.i18n` | Locale JSON + `tr()` + per-namespace helpers | `infra/utils/locale`, stdlib | `api/`, `cli/`, `dashboard/` |
-| `octop.launch` | Wire `OctopServer`, `build_app`, uvicorn for `octop run` | `infra/`, `api/` | business logic; must not be imported by `infra/` |
-| `infra/utils/` | Pure helpers (paths, ulid, env files, Ollama) | stdlib, third-party | any other `infra/*` domain code |
-| `infra/db/repos/` | One repo per table — SQL only | `infra/db/_base`, `infra/utils/` | `agents/`, `gateway/`, `api/`, orchestration |
-| `infra/` (domain) | Business logic & orchestration | `infra/utils/`, `infra/db/`, `octop.config`, peer `infra/*` subpackages, `infra/errors`, `infra/metrics` | `api/`, `cli/`, `launch.py`, `dashboard/` |
-| `api/` | HTTP: routing, auth, SSE, OpenAPI | `infra/`, `octop.config`, sibling `api/*` | `cli/`, `launch.py`; no business rules that belong in `infra/` |
-| `cli/` | Terminal UX | `infra/`, `octop.config`, `launch.py`, sibling `cli/*` | `api/`; domain logic duplicated from `infra/` |
-| `dashboard/` | React UI | `dashboard/src/api` → backend over HTTP | Python packages; no direct DB or `infra/` access |
-
-**Hard bans**
-
-- `infra/` → `api/`, `cli/`, or `launch.py`.
-- `api/` → `cli/` or `launch.py`.
-- `cli/` → `api/` (use `launch.py` for `octop run` instead).
-- `infra/db/repos/` → any non-DB `infra` package.
-- `infra/utils/` → any non-utils `infra` package.
-- Routers/helpers in `api/routers/` must stay thin: validate HTTP, call `infra/`, map errors — not new domain rules.
-
-### `infra/` subpackages
-
-| Path | Owns | Typical importers |
-|------|------|-------------------|
-| `infra/agents/` | Agent registry (`manager.py`), harness runtime, providers, settings (`settings/`), workspace paths (`workspace/`), threads helpers (`threads/`), security, persona/MBTI, experts, plugins, teams, memory | `server.py`, `gateway/`, `api/routers/agents.py` |
-| `infra/backend/` | Workspace storage adapter, resolver, remote probe (COS/S3/…) | `agents/`, `api/routers/workspace*.py` |
-| `infra/connectors/` | Connector catalog, OAuth, MCP gateway, credential crypto | `api/routers/connectors.py`, `internal_mcp.py`, `agents/manager.py` (MCP assembly) |
-| `infra/cron/` | Cron jobs, triggers, agent tool hooks | `server.py`, `api/routers/cron.py` |
-| `infra/db/` | `SqlitePool`, migrations, `RepoBundle` / `SharedServices` in `services.py` | all domain code needing persistence |
-| `infra/gateway/` | IM ingress (`processor.py`), threads, slash commands (`slash/`), bot setup (`bot_creators/`) | `server.py`, `api/routers/chat.py`, `channels.py` |
-| `infra/history/` | Versioned message archive, trajectory, turn projection (`projection.py`) | `gateway/`, `api/routers/chat`, `cron/`, `agents/teams` |
-| `infra/setup/` | First-run wizard, system service install, TLS / Let's Encrypt | `server.py`, `launch.py`, `api/routers/setup.py`, `api/routers/tls.py` |
-| `infra/skills/` | Skill packages, SkillHub HTTP client (`skillhub_market`, `skillhub_common`) | `api/routers/skills.py`, `agents/experts` |
-| `infra/users/` | Users, roles, password hashing, `UserManager` | `server.py`, `api/routers/auth.py`, `users.py` |
-| `infra/errors.py` | `OctopError`, `ErrorCode` — shared exception types | everywhere in `infra/` and `api/` |
-| `infra/metrics.py` | In-process counters (`METRICS`) | lazy-import inside hot paths |
-| `infra/server.py` | `OctopServer.start()` — wires infra singletons | `launch.py`, `api/app.py` |
-
-### `launch.py`
-
-| Path | Owns | Must NOT |
-|------|------|----------|
-| `launch.py` | `run_foreground` / `run_foreground_blocking` — boot `OctopServer`, serve via uvicorn + `build_app`, clean shutdown | HTTP routes, SQL, CLI argument parsing |
-
-Only `launch.py` may import both `infra/server` and `api/app` in the same module.
-
-### `api/` layout
-
-| Path | Owns | Must NOT own |
-|------|------|--------------|
-| `api/app.py` | FastAPI factory, router registration, static dashboard mount | domain rules, SQL |
-| `api/deps.py` | JWT extraction, `current_user`, `get_server` | agent lifecycle, cron logic |
-| `api/middleware/` | JWT gate, setup lockdown | business validation beyond auth/setup |
-| `api/openapi_meta.py` | Scalar tags, API intro text | route handlers |
-| `api/errors.py` | Map `OctopError` → HTTP status + JSON | new error semantics (add to `infra/errors.py`) |
-| `api/routers/` | One resource per module; Pydantic request/response models | persistence, harness calls — delegate to `infra/` |
-| `api/routers/browser/` | Browser session/stream/harness HTTP surface | Playwright logic (stays in harness or helpers here only as glue) |
-
-### `cli/` layout
-
-| Path | Owns |
-|------|------|
-| `cli/main.py` | Click entry, command registration |
-| `cli/*_cmd.py` | User-facing subcommands |
-| `cli/support/db.py` | Offline DB (`open_cli_services`) |
-| `cli/support/offline_ops.py` | Local CRUD via repos (thin wrappers) |
-| `cli/support/embedded_ops.py` | Short-lived `OctopServer` for runtime ops |
-| `cli/support/acting.py` | Resolve `--user` / pinned defaults / agent owner |
-| `cli/support/ctx.py` | Root `--user` / `--agent` / `--json` resolution |
-| `cli/support/state.py` | Pinned `default_user` / `default_agent` in `cli_state.json` |
-| `cli/run_cmd.py` | `octop run` — delegates to `launch.run_foreground_blocking` |
-| `cli/init_cmd.py`, `cli/backup_cmd.py` | Local DB bootstrap / backup via `infra/db` |
-
-**CLI transport layers** (pick one per command; domain rules live in `infra/`, not duplicated in `cli/`):
-
-| Layer | When | Examples |
-|-------|------|----------|
-| **Offline** | Read/write local `~/.kxcz` SQLite only | `user *`, `provider *`, `cron` list/create/delete, `agent list/delete`, `chats` CRUD, `models` presets/list/active, `channel` CRUD, `admin`, `skills` enable/disable, `bridge` list/get |
-| **Embedded** | Needs harness/gateway runtime; boots in-process `OctopServer` | `chats send/repl`, `chats get` (history), `cron run-now`, `agent` create/start/stop/reload, `provider test`, `channel test`, `skills list`, `acp` |
-| **Embedded (bridge)** | In-process `BridgeManager` (no full server); CLI cannot keep Bridge WS after exit | `bridge` probe/create/patch/delete/connect/disconnect/agents |
-| **External** | Talks to OS/daemon directly, no Octop HTTP | `models ollama-*`, channel QR bind (WeCom/WeChat), Feishu bot-creator subprocess |
-
-No `octop user login` — CLI trusts local filesystem access to `~/.kxcz`. Pin acting user with `octop config set-user` or root `--user`; pin agent with `octop agent use` or root `--agent`. If `octop run` is already running, config CLI writes take effect after server restart (cron, channels loaded at boot).
-
-### `dashboard/src/` layout
-
-| Path | Owns | Must NOT |
-|------|------|----------|
-| `api/` | Typed fetch wrappers (`request.ts`, `modules/*`) | UI components, page state |
-| `pages/` | Route-level screens and page-local hooks | generic reusable widgets (move to `components/`) |
-| `components/` | Shared UI building blocks | direct `fetch` (use `api/` modules) |
-| `hooks/` | Reusable React hooks | page-specific one-off logic |
-| `context/` | App-wide React context (agent, auth, …) | API calls without going through `api/` |
-| `layouts/`, `routes/` | Shell, sidebar, route table | business logic |
-| `locales/` | i18n strings | — |
-| `utils/` | Frontend pure helpers | API or server knowledge |
-
-Frontend talks to Octop **only** via `/api` HTTP — never import or assume Python module layout.
+Dependencies flow inward: HTTP/CLI call domain services; domain code stays independent of transport. Only `launch.py` wires both `infra/server` and `api/app`. Keep routers thin, SQL in repositories, and workspace content I/O on `BackendWorkspace` (see §7).
 
 ## 6. Run commands
 
@@ -227,7 +97,7 @@ New agents additionally keep system-scoped files under `{workspace}/.kxcz/` (e.g
 
 **Database:** SQLite and PostgreSQL share one schema. Add or change tables via a numbered pair
 `infra/db/migrations/00N_description.sql` **and** `00N_description.pg.sql`, then bump the
-version assertion in `tests/unit/db/test_db_pool.py` (currently `v == 23`). Rebuilds that SQLite
+version assertion in `tests/unit/db/test_db_pool.py` to match the applied migration watermark. Rebuilds that SQLite
 cannot express as `ALTER` live in `infra/db/migrate.py` helpers and must stay idempotent.
 
 Unreleased schema work on `develop` **folds into the current unreleased `00N`**, not a new
@@ -390,9 +260,11 @@ Boundary rules are in [§5](#5-module-boundaries). Additionally:
 4. **Verify** — backend/ship bar: `make all` (`format-all` + `lint` + `typecheck` + `test`). After `dashboard/` changes, also run `cd dashboard && npx tsc -b` (and `npm run lint` when appropriate). After API route changes, glance at `/api/docs` for readable summaries and schemas. After i18n JSON changes, run `uv run pytest tests/unit/i18n -q`. Treat Windows CI as part of the bar: follow [§7 Cross-platform tests](#7-key-patterns).
 5. **Wrap up** — remove orphan symbols introduced in this change; follow the company development delivery authorization below.
 
-**Company development delivery (user authorization, 2026-11-09):** After completing authorized work and passing the required checks, proactively commit coherent changes, push to this company's `origin` development feature branch, and create or update its PR targeting `develop`. This standing authorization removes the need to ask again for those development submissions. Preserve the Windows hooks, validate staged content and dependencies, and leave unfinished work outside the commit. Merging, release tags and deployment require their own task authorization.
+**Company delivery:** One independently reviewable goal gets one branch and PR; continue an existing PR only for that same goal. Before branching, submitting, splitting an existing PR or cleaning a workspace, read [company delivery rules](docs/development-delivery.md) for dependency PRs, standing submission authorization and cleanup gates. Preserve unrelated WIP and the platform hooks. Merging, release tags, deployment and customer distribution need their respective task authorization.
 
 ### Branching & release
+
+The following is the target release flow. The company deployment marker and [current status](README.windows-dev.md#当前源码运行与发布状态) identify the actual production source; an open PR can already have been deployed under explicit authorization. Dependency PRs follow the company delivery rules above.
 
 ```
 feature/* ──PR──► develop ──► release/x.y.z ──PR──► main ──tag v*──► publish
@@ -403,17 +275,17 @@ hotfix/* ──PR──► main (+ tag) and ──PR──► develop
 |--------|------|
 | `main` | Production source of truth; **default branch**; only release / hotfix merges; **only `v*` tags on `main` are production** |
 | `develop` | Daily integration; **base for feature PRs** |
-| `release/x.y.z` | Temporary freeze (version bump / CHANGELOG / bugfixes); **delete after ship** |
+| `release/x.y.z` | Temporary freeze (version bump / CHANGELOG / bugfixes); retain through verification, then follow company cleanup gates |
 
 **Rules**
 
 - Never push `develop` directly onto `main` — ship via `release/*` → `main` (or hotfix → `main`) only. Do **not** bulk-merge `develop` → `main`; it forks history and breaks post-release sync.
 - Merge `release/*` → `main` with a **merge commit** (not squash) so `main` stays reconcilable with `develop`.
-- Release sequence: cut `release/*` from latest `develop` → PR into `main` → **tag `v*` on main tip only after merge** → delete `release/*` → Actions syncs `main` → `develop` (`sync-main-to-develop.yml`; opens `chore/sync-develop-after-*` on conflict / branch protection).
+- Release sequence: cut `release/*` from latest `develop` → PR into `main` → **tag `v*` on main tip only after merge** → Actions syncs `main` → `develop` (`sync-main-to-develop.yml`; opens `chore/sync-develop-after-*` on conflict / branch protection). Release-branch cleanup follows the company cleanup gates.
 - Keep **`main` an ancestor of `develop`** after every release. Do not use legacy `head=main` → `develop` sync PRs.
 - Do **not** push a production tag from a release/feature branch before it is on `main`.
 - Hotfix: branch from `main`, PR to `main` (and tag if shipping), then PR into `develop`.
-- Day-to-day feature work: branch from `develop`, open PR **into `develop`** (not `main`).
+- Independent feature work starts from `develop` and targets `develop`; dependent work follows the explicit dependency-PR procedure above.
 - Human detail: `CONTRIBUTING.md`. Agent publish flow: `.cursor/skills/publish`.
 
 ## 11. Communication
