@@ -14,8 +14,12 @@ All desktop-client code lives here. This is **not** `src/octop/infra/desktop`
 Same as the Octop CLI/server default:
 
 - `OCTOP_HOME` → `~/.kxcz` (or the existing `OCTOP_HOME` env)
-- Green runtime extract → `~/.kxcz/portable/`
-- Shell prefs → `~/.kxcz/desktop-settings.json`
+- Company desktop profile → `~/.kxcz/customer-client/` (separate from an existing local-mode profile)
+- Windows installer runtime → prepared inside the installation directory; reuse requires the matching bundle hash
+- Embedded/portable fallback → `<profile>/portable/`
+- Shell prefs → `<profile>/desktop-settings.json`
+
+Company release status and validation boundaries: [Windows development guide](../README.windows-dev.md#当前源码运行与发布状态).
 
 ## Build green zip
 
@@ -69,10 +73,7 @@ cd desktop/src
 OCTOP_DESKTOP_URL=http://127.0.0.1:8088 wails3 dev
 ```
 
-Without `OCTOP_DESKTOP_URL`, first launch uses `~/.kxcz/portable/` if valid,
-otherwise extracts the matching zip shipped with the desktop package (embedded
-in the Windows and Linux binaries, under `Contents/Resources` on macOS). The
-Wails shell never downloads Octop. For local runtime debugging, set
+Without `OCTOP_DESKTOP_URL`, the Windows installer build first uses its prepared, hash-matched runtime. Installation prepares that runtime before creating shortcuts. Embedded/portable fallback builds reuse `<profile>/portable/` or extract their bundled zip; macOS bundles it under `Contents/Resources`. Company program updates download a separately signed installer after login and require confirmation before installation; see [program updates](../docs/software-accounts.md#程序安装包更新). For local runtime debugging, set
 `OCTOP_DESKTOP_PORTABLE_ZIP=/absolute/path/KXCZ-portable-<plat>-<version>.zip`.
 On later launches, a newer bundled portable version replaces the extracted
 runtime after creating a consistent SQLite backup under `~/.kxcz/backups/`.
@@ -80,11 +81,11 @@ The upgraded Octop process then applies the normal database migrations during
 startup. Newer extracted runtimes are never downgraded; PostgreSQL remains
 externally managed and is not copied by the desktop shell.
 
-GitHub Release names follow `Octop-<kind>-<os>-<arch>-<version>.<ext>`:
+Company release names follow `KXCZ-<kind>-<os>-<arch>-<version>.<ext>`:
 
 - Desktop GUI: `KXCZ-desktop-<plat>-<version>.dmg` (macOS; open and drag
   `Octop.app` into Applications), `.exe` (Windows NSIS installer — copies
-  into `Program Files\Octop` and creates Start Menu + desktop shortcuts),
+  into the selected installation directory (machine-wide default `Program Files\财税管家`) and creates Start Menu + desktop shortcuts after runtime preparation),
   `.tar.gz` (Linux)
 - Green runtime zip: `KXCZ-portable-<plat>-<version>.zip`
 - PyPI wheels stay `octop-<version>-py3-none-any.whl` (PEP 427)
