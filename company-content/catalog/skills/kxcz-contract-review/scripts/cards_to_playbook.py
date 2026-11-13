@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """卡片层 → 合同审查工作台 playbook YAML 编译器。
 
-设计对齐（合同审查-wuwen-design.md §6.6/§9.2）：playbook 只是编译缓存，源在 skill 卡片层。
+设计对齐（合同审查-design.md §6.6/§9.2）：playbook 只是编译缓存，源在 skill 卡片层。
 本脚本把 references/cards/*.md 的每张风险卡编译为工作台 DSL 规则：
 
   卡片字段          → YAML 字段
@@ -113,7 +113,7 @@ def parse_laws():
         if am and law:
             articles.append({"law": f"《{law}》", "article": am.group(1).strip(),
                              "title": am.group(2).strip(), "status": "current",
-                             "source": "合同审查-wuwen/references/laws.md"})
+                             "source": "合同审查/references/laws.md"})
     return articles
 
 
@@ -153,8 +153,8 @@ def main():
     cards = parse_cards()
     rules = [card_to_rule(c) for c in cards]
     playbook = {
-        "playbook": "合同审查-wuwen-cards-v1",
-        "source": "合同审查/.claude/skills/合同审查-wuwen/references/cards",
+        "playbook": "合同审查-cards-v1",
+        "source": "合同审查/.claude/skills/合同审查/references/cards",
         "version": "2026.10.01",
         "compile_note": "本文件是编译缓存，源在卡片层——修改规则请改卡片后重编译，勿直接编辑",
         "rules": rules,

@@ -44,7 +44,7 @@ class RiskKuzuClient:
         if not self.db_path.exists():
             raise FileNotFoundError(
                 f"风险图数据库不存在: {self.db_path}——请确认安装完整"
-                "（知识库缺失时可通过知识星球获取最新卡包覆盖安装）"
+                "（知识库资源缺失，请在财税管家中检查公司内容更新或联系管理员）"
             )
         # 只读打开：允许多进程并发查询；写操作由 tax-risk-injector 离线维护
         self._db = kuzu.Database(str(self.db_path), read_only=True, buffer_pool_size=128 * 1024 * 1024)

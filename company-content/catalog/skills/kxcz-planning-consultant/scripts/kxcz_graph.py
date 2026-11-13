@@ -11,7 +11,7 @@ def graph_path(original):
         return original
     archive = original.with_suffix(original.suffix + ".gz")
     expected = archive.with_suffix(archive.suffix + ".sha256").read_text("ascii").strip()
-    cache = Path.cwd() / ".kxcz" / "cache" / "wuwen-graphs"
+    cache = Path.cwd() / ".kxcz" / "cache" / "company-graphs"
     cache.mkdir(parents=True, exist_ok=True)
     target = cache / (expected + ".db")
     if target.is_file():

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""税费计算-wuwen 计算引擎——数值唯一出口（铁律 1）。
+"""税费计算 计算引擎——数值唯一出口（铁律 1）。
 
 用法：tax_calc.py <command> < input.json > output.json
 命令：

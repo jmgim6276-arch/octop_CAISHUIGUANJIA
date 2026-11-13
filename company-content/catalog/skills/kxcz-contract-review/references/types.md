@@ -32,7 +32,7 @@
 | 股权代持 | capital+exit+compliance | 显名程序/名义股东风险 |
 | 医疗机构合作 | compliance+capital+exit+ip | 穿透三要件/牌照三链/广告四禁——CMP-001~005 主源 |
 | 仓储/运输 | breach+payment+dispute | 赔偿限额/免责事由/留置 |
-| 涉税纵深 | compliance+payment | 合同涉税审核-wuwen/（条款→税种映射/跨境/关联/发票） |
+| 涉税纵深 | compliance+payment | 合同涉税审核/（条款→税种映射/跨境/关联/发票） |
 
 ## 复合/无名合同定性：分解-判定-映射-调和四阶模型（对应卡组）
 

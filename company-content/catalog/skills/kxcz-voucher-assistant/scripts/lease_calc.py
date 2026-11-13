@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lease_calc.py — 租赁现值/摊销引擎（记账凭证-wuwen 计算层数值唯一出口）。
+"""lease_calc.py — 租赁现值/摊销引擎（记账凭证 计算层数值唯一出口）。
 
 用法：lease_calc.py <command> < input.json > output.json
 命令：

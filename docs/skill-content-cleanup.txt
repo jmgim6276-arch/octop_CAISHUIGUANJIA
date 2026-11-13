@@ -1,0 +1,66 @@
+供应商技能上架前清理
+更新日期：2026-11-13
+
+适用范围
+本轮处理用户指定的“吴问”目录内 11 个 ZIP，以及公司目录中对应的 8 项技能、专家引用、报告品牌和 Office 作者属性。
+用户已明确表示作者授予了使用及清理授权，本轮据此删除指定供应商的推广、署名和会员个人使用/转售/分发限制段落。
+原始压缩包和来源回执保留在维护目录，不随客户内容包交付。独立第三方 LICENSE/NOTICE、法规依据、案例事实和 AI 来源标记不作批量删除。
+当前正式内容仍为 2026.11.11；本轮源码内容是 2026.11.13 待发布候选，源码 PR 不表示服务器或客户安装包已更新。
+
+工具
+scripts/content/clean_supplier_skills.py
+工具用独立 Python 依赖环境运行，拒绝覆盖输入和已有输出，不执行技能内脚本、不安装供应商平台、不上传、不签名、不发布。
+
+每次收到更新包
+1. 原样保留新 ZIP，记录版本、授权范围与 SHA-256。不要直接覆盖客户内容源。
+2. 在项目根目录的 PowerShell 运行下列命令，路径换成本次的新目录；每轮使用不同输出和回执路径。
+
+uv run scripts/content/clean_supplier_skills.py archives "C:\供应商更新" "C:\清理候选" --report "C:\维护记录\本轮清理.json"
+
+3. 查看回执 status。incomplete-do-not-publish 表示中途失败，不能使用该输出。cleaned-awaiting-review 表示完成自动处理，仍需复核。
+4. 逐项核对 residuals（残留）、environment_dependencies（环境依赖）、uninspected（未完整解析的二进制/图片）。零文本命中不等于图片、运行时或法律适用性已经验收。
+5. 对照 changes 和 renames 核对原位置、原文、前后哈希。新作者名称、新推广格式、新的属性格式需补充规则及回归测试，不能依赖旧词表自动识别所有内容。
+6. 将验收后的新版业务内容合并到 company-content/catalog 对应的稳定技能 ID。保留公司已经完成的脚本修复、专家路由及 Windows 适配，不用供应商原包覆盖公司版本。
+7. 生成新的公司候选（新版本必须与当前内容源版本不同）：
+
+uv run scripts/content/clean_supplier_skills.py catalog company-content/catalog .dev-state/content-clean-next --version 2026.11.14 --report .dev-state/content-clean-next.json
+
+8. 验证清单哈希、技能/专家引用、生成的报告、全新安装和已有客户升级；用户自己的修改必须保留。按项目门禁提交独立 PR。签名发布、正式服务器切换和安装包发放分别执行正式发布流程。
+
+重点位置
+- SKILL.md、AGENTS.md、CLAUDE.md、GEMINI.md：frontmatter 作者字段、正文尾部、作者工具名与安装路径。
+- README.md、知识卡片 knowledge_base/cards 和 knowledge_base/risk_cards：推广、来源脚注、会员限制。
+- assets/report_template.html：固定报告页脚；scripts/*client.py：资源缺失时的推广报错。
+- frontend-web/src/auth/Auth.tsx、public/planet-qr.png：原工作台营销区及二维码。
+- .claude-plugin/*.json：作者、主页、仓库入口；README 中的公众号、下载图表、上游安装指令。
+- DOCX/XLSX（含错误扩展名 .dox/.xlx）：docProps/core.xml 的 creator/lastModifiedBy、app.xml 的 Company/Manager、自定义身份属性、批注/修订的作者字段。
+- DOC/XLS/ET：SummaryInformation、DocumentSummaryInformation；旧 Excel 的 WriteAccess；旧 Word 的 SttbfAssoc、SttbfRMark、SttbSavedBy、GrpXstAtnOwners。
+- PDF：Info/XMP 的作者与机构；页面内容、标题及 AI 来源标记保留。
+- ZIP：文件名、内部目录、注释、Mac ._ 与 .DS_Store。内部文档别名转成普通文件，不创建文件系统链接。
+- 二进制数据库、图片、嵌入对象及生成器运行时：另做检查；字符串扫描只能作为线索。
+
+环境依赖如何处理
+这些确实存在于技能正文和引用文档，不能当成署名一删了之：
+- 筹划/风险/经责技能的法律 MCP：接入实际配置的法规核验工具；当前公司版本已有缺失时的替代入口及“未核验”状态。
+- 合同工作台 backend/app/mcp/registry.py：原作者的日池/月池检索预算；实际采用该工作台时才需要重配。
+- finagent-accounting/SKILL.md 与 references/install.md：localhost:9243、默认示例令牌、私有镜像和 SSO。它是独立平台集成，清理包不等于已适配或已上架到财税管家。
+- 浏览器技能：CDP、本地代理、浏览器登录状态、Jina、历史和书签能力。当前清理仅处理作者信息与上游推广安装入口，不等于启用了这些能力。
+
+公司兼容关系
+技能稳定 ID、专家 ID 和 catalog.json 中 legacy_ids 保留，防止升级新建重复专家。
+对应技能的 runtime_slug 去掉供应商后缀，执行挂载从 tools/wuwen/... 迁到 tools/company/...；图谱缓存使用 company-graphs。
+升级回归覆盖未修改官方文件的路径迁移，以及个人修改副本、业务文件的保留。旧个人副本不会被强制清除作者字样。
+KXCZ-ADAPTATION.json 中含原包身份及旧授权说明，仅保留在原始来源资料和维护回执中，从交付候选移除。
+
+范围之外
+公司其他来源包中的 WorkBuddy 旧发布指南、许可校验、QQ 身份和平台路径另列在 catalog 清理回执 residuals 中；不以这批供应商的授权推断其他来源的许可，也不自动改写其完整性校验。
+95 份独立课程/图书资料不属于这 11 个技能 ZIP，本轮未清理并未新增上架。
+业务样例中的公司、金额、地区和政策适用条件保留，不能将品牌清理当作通用化或法规有效性验收。
+
+文件格式实现依据
+Microsoft MS-XLS WriteAccess：
+https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/231de348-d93c-4be3-a12b-a19173a45d69
+Microsoft MS-DOC FibRgFcLcb97：
+https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/0c9df81f-98d0-454e-ad84-b612cd05b1a4
+Microsoft MS-DOC SttbfAssoc：
+https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/f6f1030e-2e5e-46ff-92f0-b228c5585308

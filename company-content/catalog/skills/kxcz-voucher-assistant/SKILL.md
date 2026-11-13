@@ -7,11 +7,11 @@ description: 凭证分录生成：业务描述或原始单据→借贷分录（�
 
 本专家运行于 Windows 财税管家。开始任务先读取工作区 `COMMON.md` 和 `资料清单.md`；本节适用于本机，原包中的 Claude/Mac 安装指令仅为原环境说明。
 
-- 技能完整执行副本：`tools/wuwen/记账凭证-wuwen/`。读写工具使用其工作区路径；执行命令使用不带前导斜线的相对路径。Python 使用当前已配置的 `python`，无需运行原包 install.sh。
+- 技能完整执行副本：`tools/company/记账凭证/`。读写工具使用其工作区路径；执行命令使用不带前导斜线的相对路径。Python 使用当前已配置的 `python`，无需运行原包 install.sh。
 - 运行脚本先用 `--help` 核对参数，保留工作区默认目录，把输出明确写入 `outputs/`。不能直接照搬原包中的 `/Users/`、`~/.claude/`、Bash heredoc 或 MCP 工具名。
-- 风险卡在 `tools/wuwen/税务风险自查-wuwen/knowledge_base/risk_cards/`；筹划卡在 `tools/wuwen/tax-planning-consultant/knowledge_base/cards/`。仅在本专家已挂载该技能时使用。实际目录以列目录结果为准。
-- 图谱仅随风险、筹划两包提供；其他技能无需查找或调用图谱脚本。查询入口分别是 `python tools/wuwen/税务风险自查-wuwen/scripts/query_local.py "具体问题" --output outputs/风险查询.json` 与 `python tools/wuwen/tax-planning-consultant/scripts/query_local.py "具体问题" --output outputs/筹划查询.json`。仅在对应技能已挂载且任务需要时调用，并继续读取候选卡全文。
-- 图谱为随包压缩的原数据库，查询客户端会校验并解压到当前工作区 `.kxcz/cache/wuwen-graphs/`，只读查询；不能把图谱错误或检索无结果解释为没有风险。
+- 风险卡在 `tools/company/税务风险自查/knowledge_base/risk_cards/`；筹划卡在 `tools/company/tax-planning-consultant/knowledge_base/cards/`。仅在本专家已挂载该技能时使用。实际目录以列目录结果为准。
+- 图谱仅随风险、筹划两包提供；其他技能无需查找或调用图谱脚本。查询入口分别是 `python tools/company/税务风险自查/scripts/query_local.py "具体问题" --output outputs/风险查询.json` 与 `python tools/company/tax-planning-consultant/scripts/query_local.py "具体问题" --output outputs/筹划查询.json`。仅在对应技能已挂载且任务需要时调用，并继续读取候选卡全文。
+- 图谱为随包压缩的原数据库，查询客户端会校验并解压到当前工作区 `.kxcz/cache/company-graphs/`，只读查询；不能把图谱错误或检索无结果解释为没有风险。
 - 所有法规、税率、阈值及风险判定须按业务期间核对官方来源。本地卡片和条款映射是线索，未经核对不能作为现行依据；资料缺失单独列示，不能自动判违法、拒签或最高风险。
 - 缺少原包专用检索 MCP 时，使用当前可用检索工具或 `tools/official_reference.py --help`。查不到要说明，不能捏造检索结果。
 - 模板属于参考材料，复制到 outputs 后再填写；不得将样例企业、金额、签名和案例事实当作用户数据。成果实际保存并复读后再交付。
@@ -59,7 +59,7 @@ description: 凭证分录生成：业务描述或原始单据→借贷分录（�
 价税分离、销项/进项税额一律调同仓引擎，禁心算定稿：
 
 ```bash
-echo '{"amount": 1130000, "tax_included": true, "category": "goods"}' | python3 ../税费计算-wuwen/scripts/tax_calc.py vat-output
+echo '{"amount": 1130000, "tax_included": true, "category": "goods"}' | python3 ../税费计算/scripts/tax_calc.py vat-output
 ```
 
 **银行入账额 = `result.amount_given`**——引擎保证该字段即为银行存款借方金额，对应**实际收到的含税价款**：
@@ -93,7 +93,7 @@ echo '{"amount": 1130000, "tax_included": true, "category": "goods"}' | python3 
 2. **矩阵未覆盖不编造**——标 `[新业务·需人工定科目]`（科目级兜底不豁免标注）
 3. **分录必附锚点**——`[核验·文号·条款·claim-id]`；查不到标 `[无来源·需人工核实]`
 4. **附件核查三态分流**——补齐/暂缓/拒收，禁静默跳过
-5. **税额只引用不复算**——调 税费计算-wuwen 引擎，禁自带税率快照
+5. **税额只引用不复算**——调 税费计算 引擎，禁自带税率快照
 6. **借贷不平衡禁输出**——balance_check 不过禁出凭证
 7. **操作者档位自适应**——非财务必须附白话翻译层，禁只出科目语言
 

@@ -130,6 +130,7 @@ Vite 自动更新前端；Python 后端修改后重启开发实例。开发服�
 
 ## 文件、品牌与专家
 
+- 2026-11-13 供应商技能清理候选：已处理本次 11 个来源 ZIP 的署名、推广及作者属性，并同步对应技能、专家路径与内容清单。候选内容版本 `2026.11.13` 尚未发布，正式内容仍为 `2026.11.11`。以后接收新包的清理命令、位置及验收边界见 [上架前清理说明](docs/skill-content-cleanup.txt)。
 - 品牌常量：`dashboard/src/config/brand.ts`；共用组件：`dashboard/src/components/ProductBrand/`。
 - 原始完整 Logo：`dashboard/public/branding/company-logo.jpg`；地球图标：`dashboard/public/branding/app-icon.png`；桌面图标：`desktop/src/assets/brand-icon.png`。
 - 开发预览：<http://127.0.0.1:5174/branding-preview.html>，支持 `?view=states` 和 `?view=models`。只用于展示，不代表真实模型可用，也不进入生产构建。

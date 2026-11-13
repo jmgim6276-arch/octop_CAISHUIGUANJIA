@@ -84,6 +84,35 @@ async def test_two_instances_share_official_version_but_keep_personal_copies(
             assert await fresh.adownload_bytes(path) == await a.adownload_bytes(path)
 
 
+async def test_supplier_slug_and_mount_cleanup_preserves_personal_copy(tmp_path, source, cache):
+    key, cached = cache
+    doc = json.loads((source / "catalog.json").read_bytes())
+    doc["skills"][0]["runtime_slug"] = "测试技能-wuwen"
+    doc["skills"][0]["resource_mounts"] = ["tools/wuwen/测试技能-wuwen"]
+    (source / "catalog.json").write_bytes(canonical_json(doc))
+    first = release(source, key, cached)
+    a, b = workspace(tmp_path / "official"), workspace(tmp_path / "personal")
+    ua, ub = WorkspaceContent(tmp_path / "sa"), WorkspaceContent(tmp_path / "sb")
+    for updater, ws in ((ua, a), (ub, b)):
+        await updater.apply(ws, first, "tax-expert")
+        await ws.aupload_bytes("inbound/customer.txt", b"business evidence")
+    old = "skills/测试技能-wuwen/SKILL.md"
+    await b.aupload_bytes(old, b"user customized skill")
+    doc["skills"][0]["runtime_slug"] = "测试技能"
+    doc["skills"][0]["resource_mounts"] = ["tools/company/测试技能"]
+    (source / "catalog.json").write_bytes(canonical_json(doc))
+    second = release(source, key, cached, "1.0.1", b"clean official skill")
+    assert (await ua.apply(a, second, "tax-expert"))["personal_copies"] == []
+    assert (await ub.apply(b, second, "tax-expert"))["personal_copies"] == ["skill:test-skill"]
+    assert await a.adownload_bytes(old) is None
+    assert await a.adownload_bytes("tools/wuwen/测试技能-wuwen/SKILL.md") is None
+    for path in ("skills/测试技能/SKILL.md", "tools/company/测试技能/SKILL.md"):
+        assert await a.adownload_bytes(path) == b"---\nname: test\n---\nclean official skill"
+    assert await b.adownload_bytes(old) == b"user customized skill"
+    for ws in (a, b):
+        assert await ws.adownload_bytes("inbound/customer.txt") == b"business evidence"
+
+
 async def test_failed_write_restores_previous_release(tmp_path, source, cache, monkeypatch):
     key, cached = cache
     first = release(source, key, cached)
