@@ -282,6 +282,10 @@ async def create_user(
     actor: Any = Depends(require_permission("users")),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
+    if server.services.config.company_auth_mode == "client":
+        raise OctopError(
+            ErrorCode.FORBIDDEN, "create company members through company member management"
+        )
     role_id, template_name, template_perms, template_policies = _resolve_role_template(
         server, body.role
     )

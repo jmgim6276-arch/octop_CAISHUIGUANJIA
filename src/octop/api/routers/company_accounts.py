@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from octop.api.common.client_ip import resolve_client_ip
-from octop.api.deps import current_user, get_server
+from octop.api.deps import company_session_reference, current_user, extract_raw_token, get_server
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.errors import ErrorCode, OctopError
 
@@ -66,6 +66,7 @@ class AccountOut(BaseModel):
 
 
 class MemberDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=8, max_length=200)
     display_name: str = Field(default="", max_length=120)
@@ -75,7 +76,7 @@ class AccountDraft(MemberDraft):
     name: str = Field(min_length=1, max_length=160)
     contact: str = Field(default="", max_length=200)
     expires_at: int = Field(
-        gt=0, description="Software expiry as UTC Unix seconds; shared by all four seats."
+        gt=0, description="Software expiry as UTC Unix seconds; shared by all customer members."
     )
 
 
@@ -92,7 +93,28 @@ class RegistrationDraft(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=8, max_length=200)
     contact: str = Field(default="", max_length=200)
+    phone: str = Field(min_length=1, max_length=32)
+    challenge_id: str = Field(min_length=1, max_length=128)
+    sms_code: str = Field(min_length=6, max_length=6)
+
+
+class PhoneCodeDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    phone: str = Field(min_length=1, max_length=32)
     captcha_token: str | None = Field(default=None, max_length=4096)
+
+
+class PhoneCodeOut(BaseModel):
+    challenge_id: str
+    expires_in: int
+    retry_after: int
+
+
+class RegistrationSession(BaseModel):
+    access_token: str
+    token_type: str
+    expires_in: int
+    user: dict[str, Any]
 
 
 class RegistrationOut(BaseModel):
@@ -100,11 +122,30 @@ class RegistrationOut(BaseModel):
     expires_at: int = Field(
         description="Fixed trial expiry in UTC Unix seconds, set by the authority."
     )
+    login: RegistrationSession | None = None
+    login_error: str | None = None
 
 
 class RegistrationConfig(BaseModel):
     trial_hours: int
     captcha: dict[str, Any]
+    phone_required: bool
+    sms_available: bool
+
+
+@router.post(
+    "/company-auth/phone-code",
+    response_model=PhoneCodeOut,
+    summary="Send a single-use registration SMS after captcha verification",
+)
+async def phone_code(
+    body: PhoneCodeDraft, request: Request, svc: CompanyAccounts = Depends(service)
+) -> Any:
+    from octop.infra.company_accounts.registration import issue_phone_code
+
+    return await issue_phone_code(
+        svc.services, svc.users, source=resolve_client_ip(request), **body.model_dump()
+    )
 
 
 @router.get(
@@ -222,7 +263,7 @@ async def update(
     "/company-accounts/{account_id}/members",
     response_model=AccountOut,
     status_code=201,
-    summary="Add one of three member seats",
+    summary="Add a customer member sharing the account entitlement",
 )
 async def add_member(
     account_id: str,
@@ -332,4 +373,122 @@ async def reset_password(
     svc: CompanyAccounts = Depends(service),
 ) -> Response:
     await svc.reset_password(actor, account_id, member_id, body.new_password)
+    return Response(status_code=204)
+
+
+class MemberToggle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    member_id: str = Field(min_length=1, max_length=128)
+    enabled: bool
+
+
+class MemberPassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    member_id: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+@router.post(
+    "/company-auth/members/list",
+    response_model=AccountOut,
+    summary="List the live device owner's company members",
+)
+async def device_members(
+    token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)
+) -> Any:
+    return svc.device_members(token)
+
+
+@router.post(
+    "/company-auth/members/create",
+    response_model=AccountOut,
+    summary="Create a company member who can sign in on another computer",
+)
+async def device_create_member(
+    body: MemberDraft, token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)
+) -> Any:
+    return await svc.device_add_member(token, **body.model_dump())
+
+
+@router.post(
+    "/company-auth/members/update",
+    status_code=204,
+    summary="Enable or disable a member of the device owner's customer",
+)
+async def device_update_member(
+    body: MemberToggle, token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)
+) -> Response:
+    svc.device_set_member(token, **body.model_dump())
+    return Response(status_code=204)
+
+
+@router.post(
+    "/company-auth/members/password",
+    status_code=204,
+    summary="Reset a member password and invalidate its old sessions",
+)
+async def device_member_password(
+    body: MemberPassword, token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)
+) -> Response:
+    await svc.device_reset_member(token, **body.model_dump())
+    return Response(status_code=204)
+
+
+async def _member_bridge(
+    request: Request,
+    server: Any,
+    actor: Any,
+    action: Literal["list", "create", "update", "password"],
+    body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from octop.infra.company_accounts.client import client_for
+
+    client = client_for(server)
+    if client is None:
+        raise OctopError(ErrorCode.NOT_FOUND, "company client required")
+    raw = extract_raw_token(authorization=request.headers.get("authorization")) or ""
+    ref = company_session_reference(server, raw)
+    return await client.manage_members(ref, actor.id, action, body)
+
+
+@router.get("/company-members", response_model=AccountOut, summary="This customer's online members")
+async def client_members(
+    request: Request, actor: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> Any:
+    return await _member_bridge(request, server, actor, "list")
+
+
+@router.post(
+    "/company-members", response_model=AccountOut, summary="Create a company account member"
+)
+async def client_add_member(
+    body: MemberDraft,
+    request: Request,
+    actor: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Any:
+    return await _member_bridge(request, server, actor, "create", body.model_dump())
+
+
+@router.patch("/company-members", status_code=204, summary="Change company member availability")
+async def client_update_member(
+    body: MemberToggle,
+    request: Request,
+    actor: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    await _member_bridge(request, server, actor, "update", body.model_dump())
+    return Response(status_code=204)
+
+
+@router.post(
+    "/company-members/password", status_code=204, summary="Reset a company member password"
+)
+async def client_reset_member(
+    body: MemberPassword,
+    request: Request,
+    actor: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    await _member_bridge(request, server, actor, "password", body.model_dump())
     return Response(status_code=204)

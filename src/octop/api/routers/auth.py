@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 from octop.api.common.client_ip import resolve_client_ip
 from octop.api.deps import current_user, get_server, sign_token
 from octop.api.routers.company_accounts import (
+    PhoneCodeDraft,
+    PhoneCodeOut,
     RegistrationConfig,
     RegistrationDraft,
     RegistrationOut,
@@ -22,9 +24,32 @@ from octop.infra.users.email import normalize_email
 from octop.infra.users.permissions import effective_permissions
 from octop.infra.utils.locale import normalize_locale
 
+if TYPE_CHECKING:
+    from octop.infra.company_accounts.client import CompanyClient
+    from octop.infra.users.identity import User
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.post(
+    "/phone-code",
+    response_model=PhoneCodeOut,
+    summary="Request a company registration SMS verification code",
+)
+async def phone_code(
+    body: PhoneCodeDraft, request: Request, server: Any = Depends(get_server)
+) -> Any:
+    from octop.infra.company_accounts.client import client_for
+    from octop.infra.company_accounts.registration import issue_phone_code
+
+    client = client_for(server)
+    if client:
+        return await client.request("phone-code", body=body.model_dump(), timeout=20)
+    return await issue_phone_code(
+        server.services, server.user_manager, source=_client_ip(request), **body.model_dump()
+    )
 
 
 @router.get(
@@ -58,7 +83,17 @@ async def register(
 
     client = client_for(server)
     if client:
-        return await client.request("register", body=body.model_dump())
+        result = await client.request("register", body=body.model_dump())
+        # Registration already proved possession of the phone. Bootstrap this
+        # client's session without requiring another interactive captcha.
+        try:
+            user, company_ref = await _company_login(server, client, body.username, body.password)
+            result["login"] = _login_payload(server, user, company_ref)
+        except OctopError as exc:
+            # The account exists even if content/model preparation is unavailable.
+            # Keep registration successful so the customer retries login, not signup.
+            result["login_error"] = exc.code.value
+        return result
     return await register_trial(
         server.services, server.user_manager, source=_client_ip(request), **body.model_dump()
     )
@@ -224,6 +259,45 @@ def _raise_if_throttled(retry_after: int) -> None:
     )
 
 
+async def _company_login(
+    server: Any, client: CompanyClient, username: str, password: str
+) -> tuple[User, str]:
+    if server.services.config.company_content_bundle_dir:
+        from octop.infra.content.catalog import ContentError
+        from octop.infra.content.service import client_error, updates_for
+
+        try:
+            return await updates_for(server).login(username, password)
+        except (ContentError, ValueError, OSError) as exc:
+            raise client_error(exc) from exc
+    return await client.login(username, password)
+
+
+def _login_payload(server: Any, user: Any, company_ref: str | None) -> dict[str, Any]:
+    if (
+        company_ref
+        and server.services.settings_repo.get("company:model:status:" + str(user.id)) == "ready"
+        and server.app_runtime
+    ):
+        server.app_runtime.agent_registry.sync_company_model_catalog()
+    secret = server.services.secret_repo.get("jwt")
+    ttl = server.services.config.access_token_ttl_seconds
+    token = sign_token(
+        secret,
+        sub=user.id,
+        uname=user.username,
+        role=user.role,
+        ttl_seconds=ttl,
+        company_session=company_ref,
+    )
+    return {
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": ttl,
+        "user": me_payload(user, server) if company_ref else _user_json(user, locale=user.locale),
+    }
+
+
 @router.post("/login", summary="Sign in")
 async def login(
     body: LoginBody, request: Request, server: Any = Depends(get_server)
@@ -251,16 +325,9 @@ async def login(
     await ensure_captcha(effective, body.captcha_token, client_ip)
     company_ref = None
     if company_client is not None:
-        if server.services.config.company_content_bundle_dir:
-            from octop.infra.content.catalog import ContentError
-            from octop.infra.content.service import client_error, updates_for
-
-            try:
-                user, company_ref = await updates_for(server).login(body.username, body.password)
-            except (ContentError, ValueError, OSError) as exc:
-                raise client_error(exc) from exc
-        else:
-            user, company_ref = await company_client.login(body.username, body.password)
+        user, company_ref = await _company_login(
+            server, company_client, body.username, body.password
+        )
     else:
         user = await server.user_manager.authenticate(body.username, body.password)
     if user is None and company_client is None:
@@ -273,24 +340,7 @@ async def login(
         from octop.infra.company_accounts.service import CompanyAccounts
 
         CompanyAccounts(server.services, server.user_manager).require_operator(user)
-    secret = server.services.secret_repo.get("jwt")
-    ttl = server.services.config.access_token_ttl_seconds
-    token = sign_token(
-        secret,
-        sub=user.id,
-        uname=user.username,
-        role=user.role,
-        ttl_seconds=ttl,
-        company_session=company_ref,
-    )
-    return {
-        "access_token": token,
-        "token_type": "Bearer",
-        "expires_in": ttl,
-        "user": me_payload(user, server)
-        if company_client
-        else _user_json(user, locale=user.locale),
-    }
+    return _login_payload(server, user, company_ref)
 
 
 @router.post("/logout", status_code=204, summary="Sign out")

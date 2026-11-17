@@ -40,6 +40,7 @@ import PageShell from "../../../layouts/PageShell";
 import { useIsMobile } from "../../../hooks/useIsMobile";
 import { UsageStats, type UsageStatItem } from "./UsageStats";
 import { useUserRole } from "../../../hooks/useUserRole";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import { request, requestBlob } from "../../../api/request";
 import { useAgent } from "../../../context/AgentContext";
 import { useTheme } from "../../../context/ThemeContext";
@@ -829,6 +830,7 @@ function DimensionView({
 
 export default function TokenUsagePage() {
   const { t } = useTranslation();
+  const user = useCurrentUser();
   const { agents } = useAgent();
   const role = useUserRole();
   const isAdmin = role === "admin";
@@ -1025,6 +1027,11 @@ export default function TokenUsagePage() {
           type="info"
           showIcon
           message={t("tokenUsage.dataDisclaimer")}
+          description={
+            user?.company_auth_mode === "client"
+              ? t("tokenUsage.companyLocalScope")
+              : undefined
+          }
           className={styles.disclaimer}
         />
         <div className={styles.toolbar}>

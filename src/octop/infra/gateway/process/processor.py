@@ -33,7 +33,7 @@ from octop.infra.agents.teams.team_manager import (
     stamp_team_host_chunk as _maybe_stamp_team_host,
 )
 from octop.infra.db.services import SharedServices
-from octop.infra.errors import OctopError
+from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.cli.events import message_event_to_cli_chunks
 from octop.infra.gateway.hitl.coordinator import (
     HitlAnswerOutcome,
@@ -570,10 +570,27 @@ class GlobalProcessor:
         )
         automatic = False
         if model_ref and not providers.is_model_ref_usable(model_ref):
+            if model_ref.startswith("kxcz-company/"):
+                raise OctopError(
+                    ErrorCode.COMPANY_MODEL_RETIRED,
+                    "confirm a replacement model before sending",
+                    details={"model": model_ref},
+                )
             model_ref = None
         if not model_ref:
             row = self._agent_repo.get(agent_id)
             if row is not None:
+                explicit = row.default_model
+                if (
+                    isinstance(explicit, str)
+                    and explicit.startswith("kxcz-company/")
+                    and not providers.is_model_ref_usable(explicit)
+                ):
+                    raise OctopError(
+                        ErrorCode.COMPANY_MODEL_RETIRED,
+                        "confirm a replacement model before sending",
+                        details={"model": explicit},
+                    )
                 model_ref = providers.resolve_explicit_default_model(
                     row,
                     self._agent_manager.get_config(agent_id),
@@ -583,6 +600,16 @@ class GlobalProcessor:
             preferred = get_preferred_model_from_json(
                 user_row.preferences_json if user_row is not None else None
             )
+            if (
+                preferred
+                and preferred.startswith("kxcz-company/")
+                and not providers.is_model_ref_usable(preferred)
+            ):
+                raise OctopError(
+                    ErrorCode.COMPANY_MODEL_RETIRED,
+                    "confirm a replacement model before sending",
+                    details={"model": preferred},
+                )
             if preferred and self._agent_manager.is_auto_route_model_available(preferred):
                 model_ref = preferred
                 automatic = True

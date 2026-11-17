@@ -573,8 +573,12 @@ func main() {
 		log.Printf("enable sleep prevention: %v", err)
 	}
 
-	api.scheduleDragOverlay()
-	go api.boot()
+	// Navigation can complete before WebView2 has created its controller on a
+	// fast backend reconnect. Start boot only after the shell runtime is ready.
+	var bootOnce sync.Once
+	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		bootOnce.Do(func() { go api.boot() })
+	})
 
 	err := app.Run()
 	// preRun failures can happen before Wails registers service cleanup.

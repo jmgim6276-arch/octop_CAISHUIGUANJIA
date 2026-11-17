@@ -392,7 +392,7 @@ export function useChatComposerResources(
       cancelled = true;
       window.removeEventListener("focus", onFocus);
     };
-  }, [resolvedAgentId]);
+  }, [resolvedAgentId, isNewSession]);
 
   useEffect(() => {
     let cancelled = false;
@@ -428,7 +428,7 @@ export function useChatComposerResources(
       cancelled = true;
       window.removeEventListener("focus", onFocus);
     };
-  }, [resolvedAgentId]);
+  }, [resolvedAgentId, isNewSession]);
 
   const handleConnectorsChange = useCallback(
     (names: string[]) => {

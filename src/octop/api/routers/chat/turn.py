@@ -268,6 +268,12 @@ async def prepare_dashboard_turn(
         model_ref is not None
         and not server.app_runtime.agent_registry.providers.is_model_ref_usable(model_ref)
     ):
+        if model_ref.startswith("kxcz-company/"):
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_RETIRED,
+                "confirm a replacement model before sending",
+                details={"model": model_ref},
+            )
         raise OctopError(
             ErrorCode.SLASH_BAD_ARGS,
             "default_model must reference an enabled model",

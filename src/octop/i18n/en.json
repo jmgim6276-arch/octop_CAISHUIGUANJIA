@@ -533,6 +533,11 @@
     "SKILL_PACKAGE_DOWNLOAD_DENIED": "Downloading this skill package is disabled.",
     "SKILL_PACKAGE_LOCKED": "This skill was copied from a locked skill package and cannot be edited in the workspace.",
     "CUSTOMER_INVALID": "Invalid customer operation. Check the input or refresh and retry.",
+    "COMPANY_PHONE_INVALID": "Enter a valid mainland China mobile number.",
+    "COMPANY_PHONE_CODE_INVALID": "The verification code is invalid or expired. Request a new code.",
+    "COMPANY_PHONE_TRIAL_USED": "This phone number has already claimed a trial. Sign in to the existing account or contact the administrator.",
+    "COMPANY_SMS_UNAVAILABLE": "SMS verification is unavailable. Try again later or contact the administrator.",
+    "COMPANY_SMS_LIMIT": "Too many verification requests. Try again later.",
     "COMPANY_ACCOUNT_INVALID": "Enter the customer, login name and valid software expiry.",
     "COMPANY_OPERATOR_REQUIRED": "This console is for the administrator only. Sign in using the KXCZ client.",
     "COMPANY_LICENSE_INACTIVE": "Software access has expired or been disabled. Contact your administrator.",
@@ -544,7 +549,9 @@
     "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes.",
     "COMPANY_CONTENT_BACKUP_INCOMPLETE": "Company content is missing or incompatible in this backup. Use a complete backup containing all users, workspaces, skill packages and company content.",
     "COMPANY_CONTENT_RESTORE_OFFLINE": "Stop the service before restoring company content with the local backup restore command. No current data has been changed.",
-    "COMPANY_REGISTRATION_LIMIT": "Too many registration requests. Try again in {minutes} minutes."
+    "COMPANY_REGISTRATION_LIMIT": "Too many registration requests. Try again in {minutes} minutes.",
+    "COMPANY_MODEL_RETIRED": "The selected company model has been retired. Confirm and select a replacement before sending again.",
+    "COMPANY_REGISTRATION_UNAVAILABLE": "Model trials are temporarily unavailable. Try again later or contact your administrator. No account was created and your trial has not started."
   },
   "desktop": {
     "install_log_deps": "Installing Python dependencies…",

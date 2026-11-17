@@ -83,7 +83,9 @@ def _available(command: list[str], *, cwd: Path | None = None, timeout: int = 30
                 capture_output=True,
                 timeout=timeout,
                 check=False,
-                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                if sys.platform == "win32"
+                else 0,
             ).returncode
             == 0
         )

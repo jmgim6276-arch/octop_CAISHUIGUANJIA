@@ -50,6 +50,9 @@ class CompanyClient:
         self.failures: dict[str, tuple[float, ErrorCode, int]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.provision_lock = asyncio.Lock()
+        from octop.infra.company_accounts.model_client import CompanyModelAccess
+
+        self.models = CompanyModelAccess(self)
 
     async def request(
         self,
@@ -58,10 +61,11 @@ class CompanyClient:
         token: str = "",
         body: dict[str, Any] | None = None,
         method: str = "POST",
+        timeout: float = 8,
     ) -> dict[str, Any]:
         try:
             async with httpx.AsyncClient(
-                timeout=8, follow_redirects=False, trust_env=False, transport=self.transport
+                timeout=timeout, follow_redirects=False, trust_env=False, transport=self.transport
             ) as client:
                 response = await client.request(
                     method,
@@ -69,8 +73,12 @@ class CompanyClient:
                     headers={"Authorization": "Bearer " + token} if token else {},
                     json=body or {},
                 )
-            if response.status_code in {400, 401, 403, 409, 422, 429}:
-                code = ErrorCode.AUTH_FAILED
+            if response.status_code in {400, 401, 403, 404, 409, 422, 429, 503}:
+                code = (
+                    ErrorCode.COMPANY_AUTH_UNAVAILABLE
+                    if response.status_code == 503
+                    else ErrorCode.AUTH_FAILED
+                )
                 details: dict[str, Any] = {}
                 try:
                     error = response.json().get("error", {})
@@ -84,8 +92,18 @@ class CompanyClient:
                         ErrorCode.PASSWORD_TOO_WEAK,
                         ErrorCode.PASSWORD_SAME_AS_OLD,
                         ErrorCode.USERNAME_TAKEN,
+                        ErrorCode.FORBIDDEN,
+                        ErrorCode.NOT_FOUND,
                         ErrorCode.COMPANY_ACCOUNT_INVALID,
+                        ErrorCode.COMPANY_MODEL_UNAVAILABLE,
+                        ErrorCode.COMPANY_MODEL_CONFIG_INVALID,
                         ErrorCode.COMPANY_REGISTRATION_LIMIT,
+                        ErrorCode.COMPANY_REGISTRATION_UNAVAILABLE,
+                        ErrorCode.COMPANY_PHONE_INVALID,
+                        ErrorCode.COMPANY_PHONE_CODE_INVALID,
+                        ErrorCode.COMPANY_PHONE_TRIAL_USED,
+                        ErrorCode.COMPANY_SMS_UNAVAILABLE,
+                        ErrorCode.COMPANY_SMS_LIMIT,
                         ErrorCode.CAPTCHA_REQUIRED,
                         ErrorCode.CAPTCHA_FAILED,
                     }:
@@ -168,6 +186,10 @@ class CompanyClient:
         )
         self.services.settings_repo.set("company:active:" + str(user.id), ref)
         self.checked[ref] = (time.monotonic(), identity)
+        try:
+            await self.models.bootstrap(user.id)
+        except OctopError as exc:
+            self.services.settings_repo.set("company:model:status:" + str(user.id), exc.code.value)
         return user, ref
 
     def binding(self, ref: str, user_id: int) -> dict[str, Any]:
@@ -228,9 +250,23 @@ class CompanyClient:
         ref = self.services.settings_repo.get("company:active:" + str(user_id)) or ""
         return await self.verify(ref, user_id)
 
+    async def manage_members(
+        self,
+        ref: str,
+        user_id: int,
+        action: Literal["list", "create", "update", "password"],
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        identity = await self.verify(ref, user_id, force=True)
+        if identity.kind != "owner":
+            raise OctopError(ErrorCode.FORBIDDEN, "company owner required")
+        binding = self.binding(ref, user_id)
+        return await self.request("members/" + action, token=binding["remote_token"], body=body)
+
     async def logout(self, ref: str, user_id: int) -> None:
         binding = self.binding(ref, user_id)
         self.checked.pop(ref, None)
+        self.models.clear(user_id)
         # Revoke locally even if the authority is unreachable. Never revive this binding.
         self.services.secret_repo.rotate("company:binding:" + ref, b"{}")
         with contextlib.suppress(OctopError):

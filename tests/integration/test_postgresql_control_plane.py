@@ -239,8 +239,8 @@ def test_pg_backup_roundtrip(tmp_path: Path) -> None:
 async def test_setup_database_postgresql_bind(tmp_octop_home: Path) -> None:
     """Wizard: probe + bind live PostgreSQL, then create admin."""
     from octop.infra.db.pool import PostgresPool
-    from octop.infra.setup.password_file import read_password
     from tests.support.app import octop_client
+    from tests.support.auth import wizard_token
 
     pool = PostgresPool(_conninfo())
     try:
@@ -267,11 +267,7 @@ async def test_setup_database_postgresql_bind(tmp_octop_home: Path) -> None:
         assert status.json()["database_bound"] is True
         assert status.json()["database_driver"] == "postgresql"
 
-        pw = read_password(tmp_octop_home.parent)
-        assert pw is not None
-        verified = await client.post("/api/setup/verify-password", json={"password": pw})
-        assert verified.status_code == 200, verified.text
-        tok = verified.json()["wizard_token"]
+        tok = await wizard_token(client, tmp_octop_home)
 
         created = await client.post(
             "/api/setup/initial-admin",

@@ -82,6 +82,32 @@ export default function LoginPage() {
   const [registerMode, setRegisterMode] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [contact, setContact] = useState("");
+  const [phone, setPhone] = useState("");
+  const [smsCode, setSmsCode] = useState("");
+  const [smsProof, setSmsProof] = useState<{
+    id: string;
+    phone: string;
+    expiresAt: number;
+  } | null>(null);
+  const [sendingSms, setSendingSms] = useState(false);
+  const smsPending = useRef(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [clockNow, setClockNow] = useState(Date.now());
+  const normalizedPhone = phone
+    .trim()
+    .replace(/[ -]/g, "")
+    .replace(/^\+86/, "");
+  const retrySeconds = Math.max(0, Math.ceil((retryAt - clockNow) / 1000));
+  const validSms =
+    smsProof?.phone === normalizedPhone &&
+    smsProof.expiresAt > clockNow &&
+    /^[0-9]{6}$/.test(smsCode);
+
+  useEffect(() => {
+    if (!registerMode) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [registerMode]);
   const [registrationReady, setRegistrationReady] = useState(false);
   const [registrationError, setRegistrationError] = useState("");
   const [registeredExpiry, setRegisteredExpiry] = useState<number | null>(null);
@@ -196,29 +222,79 @@ export default function LoginPage() {
   };
 
   const switchRegistration = async () => {
-    if (loading) return;
+    if (loading || smsPending.current) return;
     const next = !registerMode;
     setRegisterMode(next);
     setPassword("");
     setConfirmPassword("");
     setContact("");
+    setPhone("");
+    setSmsCode("");
+    setSmsProof(null);
     setRegistrationError("");
     setRegisteredExpiry(null);
     setRegistrationReady(false);
     resetCaptcha();
     setLoading(true);
     try {
-      const config = next
-        ? (await authApi.getRegistration()).captcha
-        : await authApi.getCaptcha();
-      setCaptcha(config);
-      setRegistrationReady(true);
+      if (next) {
+        const config = await authApi.getRegistration();
+        setCaptcha(config.captcha);
+        setRegistrationReady(config.sms_available);
+        if (!config.sms_available)
+          setRegistrationError(t("apiErrors.COMPANY_SMS_UNAVAILABLE"));
+      } else {
+        setCaptcha(await authApi.getCaptcha());
+        setRegistrationReady(true);
+      }
     } catch (err) {
       setRegistrationError(
         apiErrorMessage(err, t("companyAccounts.registrationUnavailable"), t),
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const sendPhoneCode = async () => {
+    if (
+      smsPending.current ||
+      loading ||
+      !registrationReady ||
+      !captchaReady ||
+      Date.now() < retryAt ||
+      !/^1[3-9][0-9]{9}$/.test(normalizedPhone)
+    )
+      return;
+    smsPending.current = true;
+    setSendingSms(true);
+    setRegistrationError("");
+    setSmsProof(null);
+    setSmsCode("");
+    try {
+      const token = await captchaRef.current?.getToken();
+      const result = await authApi.sendPhoneCode({
+        phone: normalizedPhone,
+        ...(token ? { captcha_token: token } : {}),
+      });
+      const now = Date.now();
+      setClockNow(now);
+      setRetryAt(now + result.retry_after * 1000);
+      setSmsProof({
+        id: result.challenge_id,
+        phone: normalizedPhone,
+        expiresAt: now + result.expires_in * 1000,
+      });
+    } catch (err) {
+      setRegistrationError(
+        apiErrorMessage(err, t("apiErrors.COMPANY_SMS_UNAVAILABLE"), t),
+      );
+      // An ambiguous timeout may still have sent the SMS. Avoid an immediate duplicate charge.
+      setRetryAt(Date.now() + 60000);
+    } finally {
+      smsPending.current = false;
+      setSendingSms(false);
+      resetCaptcha();
     }
   };
 
@@ -256,24 +332,47 @@ export default function LoginPage() {
   };
 
   const handleLogin = async () => {
-    if (loginPending.current || !username || !password || !captchaReady) return;
-    if (registerMode && (!registrationReady || confirmPassword !== password))
+    if (
+      loginPending.current ||
+      smsPending.current ||
+      !username ||
+      !password ||
+      (!registerMode && !captchaReady)
+    )
+      return;
+    if (
+      registerMode &&
+      (!registrationReady || confirmPassword !== password || !validSms)
+    )
       return;
     loginPending.current = true;
     setLoading(true);
     try {
-      const token = await captchaRef.current?.getToken();
+      const token = registerMode
+        ? undefined
+        : await captchaRef.current?.getToken();
       if (registerMode) {
         const result = await authApi.register({
           username: username.trim(),
           password,
           contact: contact.trim(),
-          ...(token ? { captcha_token: token } : {}),
+          phone: normalizedPhone,
+          challenge_id: smsProof!.id,
+          sms_code: smsCode,
         });
+        if (result.login) {
+          setAuthToken(result.login.access_token, remember);
+          await applyUserLocale(result.login.user.locale);
+          void refreshServerLabels(result.login.user.locale);
+          navigate("/chat", { replace: true });
+          return;
+        }
         setRegisterMode(false);
         setUsername(result.username);
         setRegisteredExpiry(result.expires_at);
-        setRegistrationError("");
+        setRegistrationError(
+          result.login_error ? t("companyAccounts.registeredLoginRetry") : "",
+        );
         setPassword("");
         setConfirmPassword("");
         setContact("");
@@ -482,6 +581,62 @@ export default function LoginPage() {
             )}
             <Input
               size="large"
+              type="tel"
+              autoComplete="tel"
+              maxLength={32}
+              placeholder={t("companyAccounts.phone")}
+              aria-label={t("companyAccounts.phone")}
+              value={phone}
+              disabled={loading || sendingSms}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setSmsProof(null);
+                setSmsCode("");
+              }}
+            />
+            <div className={styles.smsRow}>
+              <Input
+                size="large"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder={t("companyAccounts.smsCode")}
+                aria-label={t("companyAccounts.smsCode")}
+                value={smsCode}
+                disabled={loading || !smsProof}
+                onChange={(e) =>
+                  setSmsCode(e.target.value.replace(/[^0-9]/g, ""))
+                }
+                onPressEnter={handleLogin}
+              />
+              <Button
+                size="large"
+                loading={sendingSms}
+                onClick={() => void sendPhoneCode()}
+                disabled={
+                  loading ||
+                  !registrationReady ||
+                  !captchaReady ||
+                  retrySeconds > 0 ||
+                  !/^1[3-9][0-9]{9}$/.test(normalizedPhone)
+                }
+              >
+                {retrySeconds > 0
+                  ? t("companyAccounts.smsRetry", { seconds: retrySeconds })
+                  : t("companyAccounts.sendSms")}
+              </Button>
+            </div>
+            {smsProof && (
+              <p className={styles.smsHint} role="status">
+                {t(
+                  smsProof.expiresAt > clockNow
+                    ? "companyAccounts.smsSent"
+                    : "companyAccounts.smsExpired",
+                )}
+              </p>
+            )}
+            <Input
+              size="large"
               placeholder={t("companyAccounts.registrationContact")}
               aria-label={t("companyAccounts.registrationContact")}
               maxLength={200}
@@ -529,9 +684,11 @@ export default function LoginPage() {
           disabled={
             !username.trim() ||
             !password ||
-            !captchaReady ||
+            (!registerMode && !captchaReady) ||
+            sendingSms ||
             (registerMode &&
               (!registrationReady ||
+                !validSms ||
                 password.length < 8 ||
                 password !== confirmPassword))
           }
@@ -540,7 +697,7 @@ export default function LoginPage() {
           {t(registerMode ? "companyAccounts.registerSubmit" : "login.submit")}
         </Button>
 
-        {loading && companyMode === "client" && !registerMode && (
+        {loading && companyMode === "client" && (
           <p
             role="status"
             aria-live="polite"
@@ -567,7 +724,7 @@ export default function LoginPage() {
               width: "100%",
             }}
             onClick={() => void switchRegistration()}
-            disabled={loading}
+            disabled={loading || sendingSms}
           >
             {t(
               registerMode

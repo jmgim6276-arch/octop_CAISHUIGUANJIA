@@ -533,6 +533,11 @@
     "SKILL_PACKAGE_DOWNLOAD_DENIED": "该技能包已禁止打包下载。",
     "SKILL_PACKAGE_LOCKED": "此技能复制自锁定策略的技能包，无法在工作区编辑。",
     "CUSTOMER_INVALID": "客户档案操作无效，请检查输入或刷新后重试。",
+    "COMPANY_PHONE_INVALID": "请输入有效的中国内地手机号。",
+    "COMPANY_PHONE_CODE_INVALID": "验证码无效或已过期，请重新获取。",
+    "COMPANY_PHONE_TRIAL_USED": "此手机号已领取过试用，请登录原账号或联系管理员开通。",
+    "COMPANY_SMS_UNAVAILABLE": "验证码短信暂时不可用，请稍后重试或联系管理员。",
+    "COMPANY_SMS_LIMIT": "验证码请求过于频繁，请稍后再试。",
     "COMPANY_ACCOUNT_INVALID": "请填写客户名称、登录账号和有效的软件到期时间。",
     "COMPANY_OPERATOR_REQUIRED": "此后台仅供总管理员使用，请在财税管家客户端登录。",
     "COMPANY_LICENSE_INACTIVE": "软件授权已到期或已停用，请联系公司管理员。",
@@ -544,7 +549,9 @@
     "COMPANY_CONTENT_BUSY": "软件正在执行任务、保存内容或更新，请等待完成后重试。",
     "COMPANY_CONTENT_BACKUP_INCOMPLETE": "公司内容备份不完整或与当前实例不兼容。请使用包含全部账号、工作区、技能包和公司内容的完整备份。",
     "COMPANY_CONTENT_RESTORE_OFFLINE": "恢复公司内容需要先停止服务，再使用本机备份恢复命令操作。当前数据尚未修改。",
-    "COMPANY_REGISTRATION_LIMIT": "注册请求过于频繁，请 {minutes} 分钟后再试。"
+    "COMPANY_REGISTRATION_LIMIT": "注册请求过于频繁，请 {minutes} 分钟后再试。",
+    "COMPANY_MODEL_RETIRED": "所选公司模型已停用。请确认并选择替代模型后重新发送。",
+    "COMPANY_REGISTRATION_UNAVAILABLE": "暂时无法开通模型试用，请稍后重试或联系管理员。本次未创建账号，也未开始试用计时。"
   },
   "desktop": {
     "install_log_deps": "正在安装 Python 依赖…",

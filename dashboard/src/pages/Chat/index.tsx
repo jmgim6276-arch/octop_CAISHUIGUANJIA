@@ -1,3 +1,4 @@
+import CompanyModelNotice from "./components/CompanyModelNotice";
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -1837,6 +1838,21 @@ function ChatPageInner() {
                   disabled={isStreaming || membersStillTalking}
                   agentId={resolvedAgentId}
                   sessionId={activeThreadId || "__empty__"}
+                />
+              )}
+            {user?.company_auth_mode === "client" &&
+              !sharedExpertViewer &&
+              resolvedAgentId &&
+              !isBridgeAgentId(resolvedAgentId) && (
+                <CompanyModelNotice
+                  modelRef={
+                    selectedModel ||
+                    activeAgent?.default_model ||
+                    activeModelRef
+                  }
+                  scope={`${resolvedAgentId}:${activeThreadId || "new"}`}
+                  busy={isStreaming || membersStillTalking}
+                  onSelect={setSelectedModel}
                 />
               )}
             <ChatInput

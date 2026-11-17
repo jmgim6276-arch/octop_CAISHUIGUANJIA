@@ -151,17 +151,36 @@ function applySetupFlags(status: AuthStatus): AuthStatus {
 
 export const authApi = {
   getRegistration: () =>
-    request<{ trial_hours: number; captcha: PublicCaptcha }>(
-      "/auth/registration",
+    request<{
+      trial_hours: number;
+      captcha: PublicCaptcha;
+      phone_required: boolean;
+      sms_available: boolean;
+    }>("/auth/registration"),
+
+  sendPhoneCode: (body: { phone: string; captcha_token?: string }) =>
+    request<{ challenge_id: string; expires_in: number; retry_after: number }>(
+      "/auth/phone-code",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
     ),
 
   register: (body: {
     username: string;
     password: string;
     contact: string;
-    captcha_token?: string;
+    phone: string;
+    challenge_id: string;
+    sms_code: string;
   }) =>
-    request<{ username: string; expires_at: number }>("/auth/register", {
+    request<{
+      username: string;
+      expires_at: number;
+      login?: RawLoginResponse | null;
+      login_error?: string | null;
+    }>("/auth/register", {
       method: "POST",
       body: JSON.stringify(body),
     }),

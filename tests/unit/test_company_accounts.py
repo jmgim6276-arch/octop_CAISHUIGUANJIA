@@ -14,11 +14,13 @@ from octop.api.middleware.jwt_auth import install as jwt_gate
 from octop.api.middleware.setup_lockdown import install as setup_gate
 from octop.api.routers.auth import router as auth_router
 from octop.api.routers.company_accounts import router
+from octop.api.routers.company_models import router as company_models_router
 from octop.api.routers.providers import admin_router as provider_admin_router
 from octop.api.routers.setup import router as setup_router
 from octop.config import OctopConfig
 from octop.infra.auth.tokens import sign_token
 from octop.infra.backup.snapshot import remap_ownership_to_user
+from octop.infra.company_accounts.models import CompanyCatalog, CompanyModels
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
@@ -27,10 +29,21 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.manager import UserManager
 from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.paths import PathLayout
+from tests.support.company_model_probe import completion
 
 
 @pytest.fixture
-async def authority(tmp_path):
+async def authority(tmp_path, monkeypatch):
+    from octop.infra.company_accounts import phone_verification
+
+    for name in ("ACCESS_KEY_ID", "ACCESS_KEY_SECRET", "SIGN_NAME", "TEMPLATE_CODE"):
+        monkeypatch.setenv("KXCZ_SMS_" + name, "QA-fiction")
+
+    async def send_mock(phone, code, **kwargs):
+        pass
+
+    monkeypatch.setattr(phone_verification, "send_code", send_mock)
+    monkeypatch.setattr(phone_verification.secrets, "randbelow", lambda _: 123456)
     paths = PathLayout(tmp_path / "authority")
     db = SqlitePool(paths.db)
     run_migrations(db)
@@ -63,6 +76,45 @@ async def provision(svc, actor, username="fiction-owner", account_id=None):
     )
 
 
+def ready_registration(svc):
+    repo = svc.services.company_model_repo
+    if repo.catalog():
+        return
+    catalog = CompanyCatalog(
+        version="qa-registration", default_model="qa", models=[{"id": "qa", "name": "QA"}]
+    )
+    for n in range(3):
+        repo.add_key(
+            key_id=f"qa-registration-{n}",
+            workspace="ws-fiction",
+            region="cn-beijing",
+            description="QA fixture only",
+            encrypted_key="QA-unused-ciphertext",
+        )
+    repo.publish(catalog.version, catalog.model_dump_json(), validated_at=int(time.time()))
+
+
+def phone_draft(svc, phone="13800138000", *, ready=True):
+    import secrets
+
+    from octop.infra.company_accounts.phone_verification import PhoneVerification
+
+    if ready:
+        ready_registration(svc)
+    proof = PhoneVerification(svc.services)
+    challenge = secrets.token_urlsafe(32)
+    now = int(time.time())
+    svc.repo.reserve_phone_code(
+        challenge_id=challenge,
+        phone_hash=proof._digest("phone", phone),
+        source_hash=proof._digest("source", "qa"),
+        code_hash=proof._digest("code", challenge + ":123456"),
+        now=now,
+        expires_at=now + 300,
+    )
+    return {"phone": phone, "challenge_id": challenge, "sms_code": "123456"}
+
+
 async def test_public_registration_has_fixed_trial_and_only_operator_can_activate(authority):
     svc, admin, server = authority
     app = app_for(server)
@@ -74,6 +126,7 @@ async def test_public_registration_has_fixed_trial_and_only_operator_can_activat
                 "username": "trial-owner",
                 "password": "FictionalSecure617!",
                 "contact": "QA only",
+                **phone_draft(svc),
             },
         )
         assert response.status_code == 201, response.text
@@ -84,6 +137,7 @@ async def test_public_registration_has_fixed_trial_and_only_operator_can_activat
             json={
                 "username": "trial-owner",
                 "password": "FictionalSecure617!",
+                **phone_draft(svc, "13900139000"),
             },
         )
         assert duplicate.status_code == 409
@@ -209,11 +263,25 @@ async def test_public_registration_is_rate_limited_and_local_mode_stays_closed(a
         # Invalid passwords still consume the source's budget before expensive hashing.
         for n in range(10):
             r = await c.post(
-                "/api/auth/register", json={"username": f"invalid-{n}", "password": "abcdefgh"}
+                "/api/auth/register",
+                json={
+                    "username": f"invalid-{n}",
+                    "password": "abcdefgh",
+                    "phone": "13800138000",
+                    "challenge_id": "missing",
+                    "sms_code": "000000",
+                },
             )
             assert r.status_code == 400
         r = await c.post(
-            "/api/auth/register", json={"username": "blocked", "password": "FictionalSecure617!"}
+            "/api/auth/register",
+            json={
+                "username": "blocked",
+                "password": "FictionalSecure617!",
+                "phone": "13800138000",
+                "challenge_id": "missing",
+                "sms_code": "000000",
+            },
         )
         assert r.status_code == 429
         assert r.json()["error"]["code"] == "COMPANY_REGISTRATION_LIMIT"
@@ -223,7 +291,14 @@ async def test_public_registration_is_rate_limited_and_local_mode_stays_closed(a
     ) as c:
         assert (
             await c.post(
-                "/api/auth/register", json={"username": "local", "password": "FictionalSecure617!"}
+                "/api/auth/register",
+                json={
+                    "username": "local",
+                    "password": "FictionalSecure617!",
+                    "phone": "13800138000",
+                    "challenge_id": "missing",
+                    "sms_code": "000000",
+                },
             )
         ).status_code == 404
 
@@ -232,6 +307,7 @@ async def test_blank_client_registers_remotely_checks_captcha_and_then_logs_in(
     authority, tmp_path, monkeypatch
 ):
     svc, admin, server = authority
+    ready_registration(svc)
     from octop.infra.company_accounts import registration
 
     async def captcha(effective, token, source):
@@ -260,21 +336,55 @@ async def test_blank_client_registers_remotely_checks_captcha_and_then_logs_in(
             cfg = await c.get("/api/auth/registration")
             assert cfg.status_code == 200 and cfg.json()["trial_hours"] == 24
             draft = {"username": "client-trial", "password": "FictionalSecure617!"}
-            r = await c.post("/api/auth/register", json=draft)
+            r = await c.post("/api/auth/phone-code", json={"phone": "13800138000"})
             assert r.status_code == 400 and r.json()["error"]["code"] == "CAPTCHA_REQUIRED"
             assert not svc.list_accounts(admin) and users.count() == 0
-            r = await c.post(
-                "/api/auth/register", json={**draft, "captcha_token": "qa-only-valid-token"}
+            sent = await c.post(
+                "/api/auth/phone-code",
+                json={"phone": "13800138000", "captcha_token": "qa-only-valid-token"},
             )
-            assert r.status_code == 201
-            assert users.count() == 0  # registration alone neither logs in nor seeds private data
-            duplicate = await c.post(
-                "/api/auth/register", json={**draft, "captcha_token": "qa-only-valid-token"}
-            )
-            assert (
-                duplicate.status_code == 409
-                and duplicate.json()["error"]["code"] == "USERNAME_TAKEN"
-            )
+            assert sent.status_code == 200, sent.text
+            verified = {
+                **draft,
+                "phone": "13800138000",
+                "challenge_id": sent.json()["challenge_id"],
+                "sms_code": "123456",
+            }
+            r = await c.post("/api/auth/register", json=verified)
+            assert r.status_code == 201, r.text
+            assert users.count() == 1  # verified registration bootstraps this client session
+            assert r.json()["login"]["access_token"]
+            registration_headers = {"Authorization": "Bearer " + r.json()["login"]["access_token"]}
+            assert (await c.get("/api/auth/me", headers=registration_headers)).status_code == 200
+            duplicate = await c.post("/api/auth/register", json=verified)
+            assert duplicate.status_code == 400
+            assert duplicate.json()["error"]["code"] == "COMPANY_PHONE_CODE_INVALID"
+            # Registration remains successful if the subsequent local preparation fails.
+            import octop.api.routers.auth as auth_routes
+
+            async def fail_preparation(*args):
+                raise OctopError(ErrorCode.COMPANY_CONTENT_STORAGE, "QA unavailable")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(auth_routes, "_company_login", fail_preparation)
+                later = await c.post(
+                    "/api/auth/phone-code",
+                    json={"phone": "13900139000", "captcha_token": "qa-only-valid-token"},
+                )
+                retry = await c.post(
+                    "/api/auth/register",
+                    json={
+                        **draft,
+                        "username": "retry-preparation",
+                        "phone": "13900139000",
+                        "sms_code": "123456",
+                        "challenge_id": later.json()["challenge_id"],
+                    },
+                )
+                assert retry.status_code == 201, retry.text
+                assert retry.json()["login"] is None
+                assert retry.json()["login_error"] == "COMPANY_CONTENT_STORAGE"
+            assert any(a["name"] == "retry-preparation" for a in svc.list_accounts(admin))
             logged_in = await c.post("/api/auth/login", json=draft)
             assert logged_in.status_code == 200, logged_in.text
             headers = {"Authorization": "Bearer " + logged_in.json()["access_token"]}
@@ -304,6 +414,7 @@ def app_for(server):
     app = FastAPI()
     app.state.octop_server = server
     app.include_router(router, prefix="/api")
+    app.include_router(company_models_router, prefix="/api")
     app.include_router(auth_router, prefix="/api/auth")
     app.include_router(setup_router, prefix="/api")
     app.dependency_overrides[get_server] = lambda: server
@@ -321,7 +432,7 @@ def app_for(server):
     return app
 
 
-async def test_four_seats_are_atomic_and_disabled_member_releases_only_own_seat(authority):
+async def test_members_can_exceed_four_and_reenable_without_seat_collision(authority):
     svc, admin, server = authority
     account = await provision(svc, admin)
     aid = account["account_id"]
@@ -332,15 +443,267 @@ async def test_four_seats_are_atomic_and_disabled_member_releases_only_own_seat(
         provision(svc, admin, "contender-b", aid),
         return_exceptions=True,
     )
-    assert sum(isinstance(r, dict) for r in result) == 1
-    assert [r.code for r in result if isinstance(r, OctopError)] == [ErrorCode.COMPANY_SEAT_LIMIT]
-    assert len(svc.repo.members(aid)) == 4
-    assert len(svc.services.user_repo.list()) == 5  # no orphan on failed fifth seat
+    assert all(isinstance(r, dict) for r in result)
+    assert len(svc.repo.members(aid)) == 5
+    assert len(svc.services.user_repo.list()) == 6
     member = next(m for m in svc.repo.members(aid) if m["kind"] == "member")
     svc.set_member_enabled(admin, aid, member["member_id"], False)
     await provision(svc, admin, "replacement", aid)
-    with pytest.raises(OctopError, match="four seats"):
-        svc.set_member_enabled(admin, aid, member["member_id"], True)
+    svc.set_member_enabled(admin, aid, member["member_id"], True)
+    members = svc.repo.members(aid)
+    assert len(members) == 6
+    assert len({m["seat"] for m in members}) == 6
+    assert all(m["enabled"] for m in members)
+
+
+async def test_company_models_encrypt_mother_key_and_issue_only_temporary_token(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="fiction-key",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="Fictional customer",
+        api_key="sk-fiction-private",
+    )
+    models.prepare_account(account["account_id"])
+    bound = models.repo.bound_key(account["account_id"])
+    assert "sk-fiction-private" not in bound["encrypted_key"]
+    assert "encrypted_key" not in models.keys(admin)[0]
+    models.repo.publish(
+        "v1",
+        '{"version":"v1","default_model":"fiction-model","models":[{"id":"fiction-model","name":"Fiction"}]}',
+        validated_at=int(time.time()),
+    )
+    login = await svc.login(
+        username="fiction-owner",
+        password="FictionalSecure617!",
+        device_id="fiction-device-12345",
+        device_name="QA",
+    )
+
+    def handle(request):
+        assert request.headers["Authorization"] == "Bearer sk-fiction-private"
+        return httpx.Response(
+            200, json={"token": "st-fiction-temporary", "expires_at": int(time.time()) + 60}
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        result = await models.credentials(login["session_token"], client=client)
+    assert result["api_key"] == "st-fiction-temporary"
+    assert "sk-fiction-private" not in repr(result)
+    assert result["usage_scope"] == "local_device"
+    assert result["catalog"]["default_model"] == "fiction-model"
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda req: pytest.fail("disabled key contacted upstream"))
+    ) as client:
+        await models.set_key_enabled(admin, "fiction-key", False, client=client)
+        with pytest.raises(OctopError) as exc:
+            await models.credentials(login["session_token"], client=client)
+    assert exc.value.code == ErrorCode.COMPANY_MODEL_UNAVAILABLE
+
+
+async def test_company_model_operator_boundary(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    owner = svc.users.get_by_id(account["members"][0]["user_id"])
+    with pytest.raises(OctopError) as exc:
+        CompanyModels(svc).keys(owner)
+    assert exc.value.code == ErrorCode.COMPANY_OPERATOR_REQUIRED
+
+
+async def test_grant_clock_is_fixed_at_registration_and_purchase_before_first_model_use(authority):
+    svc, admin, server = authority
+    await svc.register(username="grant-clock", password="FictionalSecure617!")
+    account = next(a for a in svc.list_accounts(admin) if a["name"] == "grant-clock")
+    account_id = account["account_id"]
+    models = CompanyModels(svc)
+    trial = models.repo.grant(account_id)
+    assert trial["phase"] == "trial"
+    assert trial["token_allowance"] == 1000000
+    assert trial["expires_at"] == account["trial_expires_at"]
+    assert models.repo.bound_key(account_id) is None
+    first_expiry = int(time.time()) + 86400 * 365
+    svc.update(admin, account_id, expires_at=first_expiry, enabled=True, activate=True)
+    paid = models.repo.grant(account_id)
+    activated_at = svc.repo.account(account_id)["activated_at"]
+    assert paid["phase"] == "paid"
+    assert paid["token_allowance"] == 5000000
+    assert paid["expires_at"] == first_expiry
+    models.repo.update_grant(account_id, enabled=False, token_allowance=1)
+    paid_after_manual_change = models.repo.grant(account_id)
+    svc.update(
+        admin, account_id, expires_at=first_expiry + 86400 * 365, enabled=True, activate=True
+    )
+    assert svc.repo.account(account_id)["activated_at"] == activated_at
+    assert models.repo.grant(account_id) == paid_after_manual_change
+    models.add_key(
+        admin,
+        key_id="grant-clock-key",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fiction",
+    )
+    models.prepare_account(account_id)
+    assert models.repo.grant(account_id) == paid_after_manual_change
+
+
+async def test_operator_created_paid_account_gets_one_grant_and_members_do_not_get_more(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    repo = svc.services.company_model_repo
+    first = repo.grant(account["account_id"])
+    assert first["phase"] == "paid"
+    assert first["expires_at"] == account["expires_at"]
+    assert first["token_allowance"] == 5000000
+    await provision(svc, admin, "another-member", account["account_id"])
+    assert repo.grant(account["account_id"]) == first
+
+
+async def test_duplicate_registration_rolls_back_grant_and_account_together(authority):
+    svc, admin, server = authority
+    await svc.register(username="one-trial", password="FictionalSecure617!")
+    with pytest.raises(OctopError):
+        await svc.register(username="one-trial", password="FictionalSecure617!")
+    with svc.services.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM company_accounts").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM company_model_grants").fetchone()[0] == 1
+
+
+async def test_key_reenable_requires_access_to_current_catalog(authority):
+    svc, admin, server = authority
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="disabled-key",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fiction",
+    )
+    models.repo.set_key_enabled("disabled-key", False)
+    catalog = CompanyCatalog(
+        version="new", default_model="new-model", models=[{"id": "new-model", "name": "New"}]
+    )
+    models.repo.publish("new", catalog.model_dump_json(), validated_at=1)
+    allowed = False
+    checked = []
+
+    def handle(request):
+        if request.url.path.endswith("/tokens"):
+            return httpx.Response(
+                200, json={"token": "st-fiction", "expires_at": int(time.time()) + 300}
+            )
+        checked.append(request)
+        if not allowed:
+            return httpx.Response(403, json={"error": "access denied"})
+        return completion(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        with pytest.raises(OctopError) as failed:
+            await models.set_key_enabled(admin, "disabled-key", True, client=client)
+        assert failed.value.code == ErrorCode.COMPANY_MODEL_UNAVAILABLE
+        assert models.repo.key("disabled-key")["enabled"] == 0
+        allowed = True
+        await models.set_key_enabled(admin, "disabled-key", True, client=client)
+        assert models.repo.key("disabled-key")["enabled"] == 1
+        with pytest.raises(OctopError) as missing:
+            await models.set_key_enabled(admin, "unknown", True, client=client)
+        assert missing.value.code == ErrorCode.NOT_FOUND
+    assert len(checked) == 4
+    assert all(b'"model":"new-model"' in request.content for request in checked)
+
+
+async def test_model_catalog_publication_checks_each_key_and_keeps_previous_on_failure(authority):
+    svc, admin, server = authority
+    models = CompanyModels(svc)
+    for key in ("first", "second"):
+        models.add_key(
+            admin,
+            key_id=key,
+            workspace="ws-fiction",
+            region="cn-beijing",
+            description="QA",
+            api_key="sk-" + key,
+        )
+    previous = CompanyCatalog(
+        version="v1", default_model="old", models=[{"id": "old", "name": "Old"}]
+    )
+    models.repo.publish("v1", previous.model_dump_json(), validated_at=1)
+    candidate = CompanyCatalog(
+        version="v2", default_model="new", models=[{"id": "new", "name": "New"}]
+    )
+    checked = []
+
+    def reject_second(request):
+        auth = request.headers["Authorization"]
+        if request.url.path.endswith("/tokens"):
+            return httpx.Response(
+                200,
+                json={
+                    "token": "st-" + auth.removeprefix("Bearer sk-"),
+                    "expires_at": int(time.time()) + 300,
+                },
+            )
+        checked.append(auth)
+        if auth == "Bearer st-second":
+            return httpx.Response(403, json={"error": "sk-private-should-not-leak"})
+        return completion(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reject_second)) as client:
+        with pytest.raises(OctopError) as captured:
+            await models.publish_catalog(admin, candidate, client=client)
+    assert checked == ["Bearer st-first"] * 3 + ["Bearer st-second"]
+    assert "sk-private" not in str(captured.value)
+    assert models.catalog().version == "v1"
+
+
+async def test_company_model_configuration_api_uses_device_session_and_no_secrets(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="fake",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-private-model",
+    )
+    catalog = CompanyCatalog(
+        version="v1", default_model="one", models=[{"id": "one", "name": "One"}]
+    )
+    models.repo.publish("v1", catalog.model_dump_json(), validated_at=1)
+    login = await svc.login("fiction-owner", "FictionalSecure617!", "device-model-12345", "QA")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://qa"
+    ) as client:
+        assert (await client.post("/api/company-auth/models")).status_code == 401
+        response = await client.post(
+            "/api/company-auth/models",
+            headers={"Authorization": "Bearer " + login["session_token"]},
+        )
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json()["catalog"]["version"] == "v1"
+        assert "api_key" not in response.json()
+        assert "sk-private" not in response.text
+        assert models.repo.bound_key(account["account_id"])["key_id"] == "fake"
+        assert (
+            await client.get(
+                "/api/company-models", headers={"Authorization": "Bearer " + login["session_token"]}
+            )
+        ).status_code == 401
+        svc.logout(login["session_token"])
+        assert (
+            await client.post(
+                "/api/company-auth/models",
+                headers={"Authorization": "Bearer " + login["session_token"]},
+            )
+        ).status_code == 401
 
 
 async def test_owner_cannot_manage_other_company_or_change_license(authority):
@@ -646,3 +1009,348 @@ async def test_authority_backup_preserves_members_but_never_revives_device_sessi
     assert len(svc.repo.members(a["account_id"])) == 1
     with pytest.raises(OctopError):
         svc.inspect(login["session_token"])
+
+
+async def test_phone_claim_rolls_back_on_username_collision_then_is_single_use(authority):
+    from octop.infra.company_accounts.registration import register_trial
+
+    svc, admin, _ = authority
+    await provision(svc, admin, username="taken-name")
+    draft = phone_draft(svc)
+    with pytest.raises(OctopError) as error:
+        await register_trial(
+            svc.services,
+            svc.users,
+            source="qa",
+            username="taken-name",
+            password="FictionalSecure617!",
+            **draft,
+        )
+    assert error.value.code == ErrorCode.USERNAME_TAKEN
+    # The failed transaction must restore both the code and the phone's trial claim.
+    await register_trial(
+        svc.services,
+        svc.users,
+        source="qa",
+        username="corrected-name",
+        password="FictionalSecure617!",
+        **draft,
+    )
+    with pytest.raises(OctopError) as error:
+        await register_trial(
+            svc.services,
+            svc.users,
+            source="qa",
+            username="replay-name",
+            password="FictionalSecure617!",
+            **draft,
+        )
+    assert error.value.code == ErrorCode.COMPANY_PHONE_CODE_INVALID
+    with svc.services.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM company_phone_trials").fetchone()[0] == 1
+        assert (
+            c.execute("SELECT COUNT(*) FROM company_model_grants WHERE phase='trial'").fetchone()[0]
+            == 1
+        )
+
+
+async def test_new_code_cannot_regrant_trial_to_claimed_phone(authority):
+    from octop.infra.company_accounts.registration import register_trial
+
+    svc, _, _ = authority
+    draft = phone_draft(svc)
+    await register_trial(
+        svc.services,
+        svc.users,
+        source="qa",
+        username="first-phone-owner",
+        password="FictionalSecure617!",
+        **draft,
+    )
+    with svc.services.db.transaction() as c:
+        c.execute("UPDATE company_phone_codes SET created_at=created_at-61")
+    newer = phone_draft(svc)
+    with pytest.raises(OctopError) as error:
+        await register_trial(
+            svc.services,
+            svc.users,
+            source="qa",
+            username="second-phone-owner",
+            password="FictionalSecure617!",
+            **newer,
+        )
+    assert error.value.code == ErrorCode.COMPANY_PHONE_TRIAL_USED
+
+
+async def test_phone_code_attempt_limit_expiry_and_phone_binding(authority):
+    from octop.infra.company_accounts.phone_verification import PhoneVerification
+
+    svc, _, _ = authority
+    draft = phone_draft(svc)
+    verification = PhoneVerification(svc.services)
+    with pytest.raises(OctopError):
+        verification.verify("13900139000", draft["challenge_id"], "123456")
+    for _ in range(5):
+        with pytest.raises(OctopError):
+            verification.verify(draft["phone"], draft["challenge_id"], "654321")
+    with pytest.raises(OctopError):
+        verification.verify(draft["phone"], draft["challenge_id"], "123456")
+    other = phone_draft(svc, "13900139000")
+    with svc.services.db.transaction() as c:
+        c.execute(
+            "UPDATE company_phone_codes SET expires_at=0 WHERE challenge_id=?",
+            (other["challenge_id"],),
+        )
+    with pytest.raises(OctopError):
+        verification.verify(other["phone"], other["challenge_id"], "123456")
+
+
+async def test_sms_failure_keeps_rate_limit_without_usable_code(authority, monkeypatch):
+    from octop.infra.company_accounts import phone_verification
+    from octop.infra.company_accounts.sms import SmsError
+
+    svc, _, server = authority
+
+    async def fail(*args, **kwargs):
+        raise SmsError("fictional provider error")
+
+    monkeypatch.setattr(phone_verification, "send_code", fail)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://qa"
+    ) as client:
+        response = await client.post("/api/auth/phone-code", json={"phone": "13800138000"})
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "COMPANY_SMS_UNAVAILABLE"
+        again = await client.post("/api/auth/phone-code", json={"phone": "13800138000"})
+        assert again.status_code == 429
+    with svc.services.db.connect() as c:
+        row = dict(c.execute("SELECT * FROM company_phone_codes").fetchone())
+    assert row["expires_at"] == 0
+    assert "13800138000" not in str(row) and "123456" not in str(row)
+
+
+async def test_concurrent_phone_registrations_create_only_one_grant(authority):
+    from octop.infra.company_accounts.registration import register_trial
+
+    svc, _, _ = authority
+    draft = phone_draft(svc)
+    results = await asyncio.gather(
+        *[
+            register_trial(
+                svc.services,
+                svc.users,
+                source="qa",
+                username=f"parallel-{n}",
+                password="FictionalSecure617!",
+                **draft,
+            )
+            for n in range(2)
+        ],
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, dict) for result in results) == 1
+    assert sum(isinstance(result, OctopError) for result in results) == 1
+    with svc.services.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM company_phone_trials").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM company_model_grants").fetchone()[0] == 1
+
+
+async def test_customer_owner_manages_cloud_members_from_client(authority, tmp_path):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    outsider = await provision(svc, admin, username="unrelated-owner")
+    paths = PathLayout(tmp_path / "member-client")
+    db = SqlitePool(paths.db)
+    run_migrations(db)
+    services = SharedServices(
+        paths,
+        OctopConfig(company_auth_mode="client", company_auth_url="http://127.0.0.1:8094"),
+        RepoBundle.from_pool(db),
+    )
+    services.secret_repo.get_or_create("jwt", lambda: b"q" * 32)
+    services.company_client.transport = httpx.ASGITransport(app_for(server))
+    users = UserManager(services)
+    local = SimpleNamespace(
+        services=services, user_manager=users, _started=True, database_bound=True, app_runtime=None
+    )
+    from octop.api.routers.users import router as users_router
+
+    client_app = app_for(local)
+    client_app.include_router(users_router, prefix="/api/users")
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(client_app), base_url="http://client"
+        ) as client:
+            login = await client.post(
+                "/api/auth/login",
+                json={"username": "fiction-owner", "password": "FictionalSecure617!"},
+            )
+            assert login.status_code == 200, login.text
+            headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+            local_create = await client.post(
+                "/api/users",
+                headers=headers,
+                json={"username": "orphan-local", "password": "FictionalSecure617!"},
+            )
+            assert local_create.status_code == 403
+            listed = await client.get("/api/company-members", headers=headers)
+            assert listed.status_code == 200, listed.text
+            assert listed.json()["account_id"] == account["account_id"]
+            # Owner plus four members exceeds the obsolete four-person ceiling.
+            for n in range(4):
+                created = await client.post(
+                    "/api/company-members",
+                    headers=headers,
+                    json={
+                        "username": f"cloud-member-{n}",
+                        "password": "FictionalSecure617!",
+                        "display_name": "QA",
+                    },
+                )
+                assert created.status_code == 200, created.text
+            assert len(created.json()["members"]) == 5
+            assert (
+                users.count() == 1
+            )  # creating cloud identities does not create local business users
+            member = next(m for m in created.json()["members"] if m["username"] == "cloud-member-0")
+            remote = await svc.login(
+                "cloud-member-0",
+                "FictionalSecure617!",
+                "another-computer-12345",
+                "QA second computer",
+            )
+            assert remote["account_id"] == account["account_id"]
+            assert remote["expires_at"] == account["expires_at"]
+            # No extra grant or key is created for any member.
+            with svc.services.db.connect() as c:
+                assert (
+                    c.execute(
+                        "SELECT COUNT(*) FROM company_model_grants WHERE account_id=?",
+                        (account["account_id"],),
+                    ).fetchone()[0]
+                    == 1
+                )
+            attempted = await client.patch(
+                "/api/company-members",
+                headers=headers,
+                json={"member_id": outsider["members"][0]["member_id"], "enabled": False},
+            )
+            assert attempted.status_code == 404
+            injected = await client.post(
+                "/api/company-members",
+                headers=headers,
+                json={
+                    "username": "injected",
+                    "password": "FictionalSecure617!",
+                    "account_id": outsider["account_id"],
+                },
+            )
+            assert injected.status_code == 422
+            disabled = await client.patch(
+                "/api/company-members",
+                headers=headers,
+                json={"member_id": member["member_id"], "enabled": False},
+            )
+            assert disabled.status_code == 204
+            with pytest.raises(OctopError):
+                svc.inspect(remote["session_token"])
+            await client.patch(
+                "/api/company-members",
+                headers=headers,
+                json={"member_id": member["member_id"], "enabled": True},
+            )
+            reset = await client.post(
+                "/api/company-members/password",
+                headers=headers,
+                json={"member_id": member["member_id"], "new_password": "ReplacementSecure618!"},
+            )
+            assert reset.status_code == 204
+            with pytest.raises(OctopError):
+                await svc.login(
+                    "cloud-member-0", "FictionalSecure617!", "another-computer-12345", "QA"
+                )
+            member_login = await client.post(
+                "/api/auth/login",
+                json={"username": "cloud-member-0", "password": "ReplacementSecure618!"},
+            )
+            assert member_login.status_code == 200
+            denied = await client.get(
+                "/api/company-members",
+                headers={"Authorization": "Bearer " + member_login.json()["access_token"]},
+            )
+            assert denied.status_code == 403
+    finally:
+        db.close()
+
+
+async def test_registration_waits_for_model_capacity_without_consuming_phone_or_trial(authority):
+    from octop.infra.company_accounts.registration import register_trial
+
+    svc, admin, _ = authority
+    draft = phone_draft(svc, ready=False)
+
+    async def register():
+        return await register_trial(
+            svc.services,
+            svc.users,
+            source="qa",
+            username="capacity-owner",
+            password="FictionalSecure617!",
+            **draft,
+        )
+
+    with pytest.raises(OctopError) as error:
+        await register()
+    assert error.value.code == ErrorCode.COMPANY_REGISTRATION_UNAVAILABLE
+    assert not svc.list_accounts(admin)
+    with svc.services.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM company_phone_trials").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM company_model_grants").fetchone()[0] == 0
+        assert c.execute("SELECT consumed_at FROM company_phone_codes").fetchone()[0] is None
+    ready_registration(svc)
+    # A published catalog without any enabled free key is still not enough.
+    with svc.services.db.transaction() as c:
+        c.execute("UPDATE company_model_keys SET enabled=0")
+    with pytest.raises(OctopError) as error:
+        await register()
+    assert error.value.code == ErrorCode.COMPANY_REGISTRATION_UNAVAILABLE
+    with svc.services.db.transaction() as c:
+        c.execute("UPDATE company_model_keys SET enabled=1 WHERE key_id='qa-registration-0'")
+    before = int(time.time())
+    result = await register()
+    account = svc.list_accounts(admin)[0]
+    assert before + 86400 <= result["expires_at"] <= int(time.time()) + 86400
+    assert (
+        svc.services.company_model_repo.bound_key(account["account_id"])["key_id"]
+        == "qa-registration-0"
+    )
+
+
+async def test_two_registrations_cannot_claim_the_last_key(authority):
+    from octop.infra.company_accounts.registration import register_trial
+
+    svc, admin, _ = authority
+    drafts = [phone_draft(svc), phone_draft(svc, "13900139000")]
+    with svc.services.db.transaction() as c:
+        c.execute("UPDATE company_model_keys SET enabled=0 WHERE key_id!='qa-registration-0'")
+    results = await asyncio.gather(
+        *[
+            register_trial(
+                svc.services,
+                svc.users,
+                source="qa",
+                username=f"last-key-{n}",
+                password="FictionalSecure617!",
+                **draft,
+            )
+            for n, draft in enumerate(drafts)
+        ],
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, dict) for r in results) == 1
+    rejected = next(r for r in results if isinstance(r, OctopError))
+    assert rejected.code == ErrorCode.COMPANY_REGISTRATION_UNAVAILABLE
+    assert len(svc.list_accounts(admin)) == 1
+    with svc.services.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM company_phone_trials").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM company_model_grants").fetchone()[0] == 1

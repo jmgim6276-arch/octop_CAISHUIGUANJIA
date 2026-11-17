@@ -35,6 +35,7 @@ def install(app: Any, server: Any) -> None:
             in {
                 "/api/auth/login",
                 "/api/auth/register",
+                "/api/auth/phone-code",
                 "/api/auth/registration",
                 "/api/auth/captcha",
                 "/api/auth/oauth/status",

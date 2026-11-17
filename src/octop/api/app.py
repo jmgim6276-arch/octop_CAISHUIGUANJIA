@@ -179,6 +179,7 @@ def build_app(server: OctopServer) -> FastAPI:
         chat,
         company_accounts,
         company_content,
+        company_models,
         company_program,
         connectors,
         content_updates,
@@ -240,6 +241,7 @@ def build_app(server: OctopServer) -> FastAPI:
         app.state.company_authority_routers = {
             id(auth.router),
             id(company_accounts.router),
+            id(company_models.router),
             id(company_content.router),
             id(company_program.router),
             id(i18n.router),
@@ -262,6 +264,7 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(health.router, "/api/health", ["health"]),
             _RouterMount(customers_router, "/api", ["customers"]),
             _RouterMount(company_accounts.router, "/api", ["company-accounts"]),
+            _RouterMount(company_models.router, "/api", ["company-accounts"]),
             _RouterMount(company_content.router, "/api", ["company-content"]),
             _RouterMount(company_program.router, "/api", ["company-content"]),
             _RouterMount(content_updates.router, "/api", ["company-content"]),

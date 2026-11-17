@@ -1,0 +1,92 @@
+.panel {
+  min-width: 0;
+}
+.number {
+  width: 100%;
+}
+.heading,
+.toolbar,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.heading,
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.heading h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+.panel h2 {
+  margin: 28px 0 12px;
+  font-size: 18px;
+}
+.panel p {
+  margin: 8px 0;
+  color: var(--fn-text-secondary);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  max-width: 75ch;
+}
+.panel > :global(.ant-alert) {
+  margin-bottom: 16px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+}
+.editor {
+  padding: 20px;
+  border: 1px solid var(--fn-border-primary);
+  border-radius: 12px;
+  background: var(--fn-bg-container);
+  margin-bottom: 24px;
+}
+.model {
+  border: 0;
+  border-bottom: 1px solid var(--fn-border-primary);
+  margin: 16px 0;
+  padding: 0 0 16px;
+  min-width: 0;
+}
+.model legend {
+  font-size: 16px;
+  margin-bottom: 16px;
+}
+.rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--fn-border-primary);
+}
+.rows li > div {
+  min-width: 0;
+}
+.rows strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor {
+    padding: 16px;
+  }
+  .heading h1 {
+    font-size: 22px;
+  }
+}

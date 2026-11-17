@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -32,4 +33,6 @@ async def health(server: Any = Depends(get_server)) -> dict[str, Any]:
         result["company_auth_mode"] = mode
         if mode == "client":
             result["company_auth_url"] = str(getattr(config, "company_auth_url", "")).rstrip("/")
+    if mode == "client" and (profile_id := os.environ.get("OCTOP_DESKTOP_PROFILE_ID")):
+        result["desktop_profile_id"] = profile_id
     return result

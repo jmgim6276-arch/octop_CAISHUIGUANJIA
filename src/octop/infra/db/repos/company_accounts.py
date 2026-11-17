@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 from typing import Any
 
 from octop.infra.db.pool import DatabasePool
@@ -71,11 +72,47 @@ class CompanyAccountRepo:
         display_name: str,
         owner: bool,
         trial: bool = False,
+        initial_grant: tuple[str, int] | None = None,
+        phone_verification: tuple[str, str] | None = None,
+        require_model_key: bool = False,
     ) -> str:
         member_id = new_ulid()
         now = now_ts()
         with self.db.transaction() as c:
             if owner:
+                model_key = None
+                if require_model_key:
+                    publication = c.execute(
+                        "SELECT version FROM company_model_publication WHERE singleton=1"
+                    ).fetchone()
+                    if not publication:
+                        raise ValueError("model_registration_unavailable")
+                    lock = " FOR UPDATE SKIP LOCKED" if self.db.dialect == "postgresql" else ""
+                    model_key = c.execute(
+                        "SELECT key_id FROM company_model_keys WHERE account_id IS NULL AND enabled=1 ORDER BY id LIMIT 1"
+                        + lock
+                    ).fetchone()
+                    if model_key is None:
+                        raise ValueError("model_registration_unavailable")
+                if phone_verification is not None:
+                    if self.db.dialect == "postgresql":
+                        c.execute("LOCK TABLE company_phone_trials IN SHARE ROW EXCLUSIVE MODE")
+                    challenge_id, phone_hash = phone_verification
+                    if c.execute(
+                        "SELECT 1 FROM company_phone_trials WHERE phone_hash=?", (phone_hash,)
+                    ).fetchone():
+                        raise ValueError("phone_trial_used")
+                    consumed = c.execute(
+                        "UPDATE company_phone_codes SET consumed_at=? WHERE challenge_id=? AND phone_hash=? "
+                        "AND verified=1 AND consumed_at IS NULL AND expires_at>?",
+                        (now, challenge_id, phone_hash, now),
+                    )
+                    if not consumed.rowcount:
+                        raise ValueError("phone_code_invalid")
+                    c.execute(
+                        "INSERT INTO company_phone_trials(phone_hash,account_id,claimed_at) VALUES (?,?,?)",
+                        (phone_hash, account_id, now),
+                    )
                 c.execute(
                     "INSERT INTO company_accounts(account_id,name,contact,expires_at,created_at,updated_at,trial_expires_at) VALUES (?,?,?,?,?,?,?)",
                     (
@@ -89,6 +126,25 @@ class CompanyAccountRepo:
                     ),
                 )
                 seat = 1
+                if model_key is not None:
+                    c.execute(
+                        "UPDATE company_model_keys SET account_id=?,updated_at=? WHERE key_id=?",
+                        (account_id, now, model_key["key_id"]),
+                    )
+                if initial_grant is not None:
+                    phase, allowance = initial_grant
+                    c.execute(
+                        "INSERT INTO company_model_grants(account_id,phase,token_allowance,starts_at,"
+                        "expires_at,first_purchase_at) VALUES (?,?,?,?,?,?)",
+                        (
+                            account_id,
+                            phase,
+                            allowance,
+                            now,
+                            expires_at,
+                            now if phase == "paid" else None,
+                        ),
+                    )
             else:
                 suffix = " FOR UPDATE" if self.db.dialect == "postgresql" else ""
                 if not c.execute(
@@ -102,9 +158,7 @@ class CompanyAccountRepo:
                         "SELECT seat FROM company_members WHERE account_id=?", (account_id,)
                     ).fetchall()
                 }
-                seat = next((n for n in range(2, 5) if n not in occupied), 0)
-                if not seat:
-                    raise ValueError("seat_limit")
+                seat = max((n for n in occupied if n is not None), default=1) + 1
             uid = insert_returning_id(
                 c,
                 "INSERT INTO users(username,password_hash,role,display_name,disabled,created_at) VALUES (?,?, 'user',?,0,?)",
@@ -116,6 +170,68 @@ class CompanyAccountRepo:
             )
         return member_id
 
+    def reserve_phone_code(
+        self,
+        *,
+        challenge_id: str,
+        phone_hash: str,
+        source_hash: str,
+        code_hash: str,
+        now: int,
+        expires_at: int,
+    ) -> None:
+        with self.db.transaction() as c:
+            if self.db.dialect == "postgresql":
+                c.execute("LOCK TABLE company_phone_codes IN SHARE ROW EXCLUSIVE MODE")
+            c.execute("DELETE FROM company_phone_codes WHERE created_at<?", (now - 86400,))
+            phone_rows = c.execute(
+                "SELECT created_at FROM company_phone_codes WHERE phone_hash=?", (phone_hash,)
+            ).fetchall()
+            source_count = c.execute(
+                "SELECT COUNT(*) FROM company_phone_codes WHERE source_hash=? AND created_at>?",
+                (source_hash, now - 3600),
+            ).fetchone()[0]
+            if (
+                len(phone_rows) >= 10
+                or source_count >= 30
+                or any(r["created_at"] > now - 60 for r in phone_rows)
+            ):
+                raise ValueError("phone_code_rate_limited")
+            c.execute(
+                "INSERT INTO company_phone_codes(challenge_id,phone_hash,source_hash,code_hash,created_at,expires_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (challenge_id, phone_hash, source_hash, code_hash, now, expires_at),
+            )
+
+    def verify_phone_code(
+        self, challenge_id: str, phone_hash: str, code_hash: str, now: int
+    ) -> bool:
+        with self.db.transaction() as c:
+            suffix = " FOR UPDATE" if self.db.dialect == "postgresql" else ""
+            row = c.execute(
+                "SELECT * FROM company_phone_codes WHERE challenge_id=?" + suffix, (challenge_id,)
+            ).fetchone()
+            if (
+                not row
+                or row["phone_hash"] != phone_hash
+                or row["consumed_at"] is not None
+                or row["expires_at"] <= now
+                or row["attempts"] >= 5
+            ):
+                return False
+            valid = hmac.compare_digest(str(row["code_hash"]), code_hash)
+            c.execute(
+                "UPDATE company_phone_codes SET attempts=attempts+1,verified=? WHERE challenge_id=?",
+                (int(valid), challenge_id),
+            )
+            return valid
+
+    def cancel_phone_code(self, challenge_id: str) -> None:
+        with self.db.transaction() as c:
+            c.execute(
+                "UPDATE company_phone_codes SET expires_at=0 WHERE challenge_id=?", (challenge_id,)
+            )
+
     def update_account(
         self,
         account_id: str,
@@ -125,13 +241,24 @@ class CompanyAccountRepo:
         expires_at: int,
         enabled: bool,
         activate: bool = False,
+        first_purchase_allowance: int | None = None,
     ) -> None:
         with self.db.transaction() as c:
             c.execute(
                 "UPDATE company_accounts SET name=?,contact=?,expires_at=?,enabled=?,updated_at=?,"
-                "activated_at=CASE WHEN ? THEN ? ELSE activated_at END WHERE account_id=?",
+                "activated_at=CASE WHEN ? THEN COALESCE(activated_at,?) ELSE activated_at END WHERE account_id=?",
                 (name, contact, expires_at, int(enabled), now_ts(), activate, now_ts(), account_id),
             )
+            if activate and first_purchase_allowance is not None:
+                c.execute(
+                    "INSERT INTO company_model_grants(account_id,phase,token_allowance,starts_at,"
+                    "expires_at,first_purchase_at,enabled) VALUES (?,'paid',?,?,?,?,1) "
+                    "ON CONFLICT(account_id) DO UPDATE SET phase='paid',"
+                    "token_allowance=excluded.token_allowance,starts_at=excluded.starts_at,"
+                    "expires_at=excluded.expires_at,first_purchase_at=excluded.first_purchase_at,enabled=1 "
+                    "WHERE company_model_grants.first_purchase_at IS NULL",
+                    (account_id, first_purchase_allowance, now_ts(), expires_at, now_ts()),
+                )
             if not enabled:
                 c.execute(
                     "UPDATE company_sessions SET revoked_at=? WHERE member_id IN (SELECT member_id FROM company_members WHERE account_id=?)",
@@ -161,9 +288,7 @@ class CompanyAccountRepo:
                             (account_id, member_id),
                         ).fetchall()
                     }
-                    seat = next((n for n in range(2, 5) if n not in occupied), 0)
-                    if not seat:
-                        raise ValueError("seat_limit")
+                    seat = max((n for n in occupied if n is not None), default=1) + 1
             c.execute(
                 "UPDATE company_members SET enabled=?,seat=? WHERE member_id=?",
                 (int(enabled), seat, member_id),

@@ -97,3 +97,39 @@ it("rejects past expiry and leaves a failed activation open for retry", async ()
   expect(onSaved).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
+
+it("creates a cross-device member through the client member API", async () => {
+  const memberApi = {
+    addMember: vi.fn().mockResolvedValue(account),
+    resetPassword: vi.fn(),
+  };
+  const onSaved = vi.fn().mockResolvedValue(undefined);
+  render(
+    <AccountForms
+      operation={{ kind: "member", account }}
+      zone="Asia/Shanghai"
+      memberApi={memberApi}
+      onClose={vi.fn()}
+      onSaved={onSaved}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("companyAccounts.username"), {
+    target: { value: "new-member" },
+  });
+  fireEvent.change(screen.getByLabelText("companyAccounts.newPassword"), {
+    target: { value: "FictionalSecure617!" },
+  });
+  fireEvent.change(screen.getByLabelText("companyAccounts.confirmPassword"), {
+    target: { value: "FictionalSecure617!" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "companyAccounts.save" }));
+  await waitFor(() =>
+    expect(memberApi.addMember).toHaveBeenCalledWith("registered", {
+      username: "new-member",
+      display_name: "",
+      password: "FictionalSecure617!",
+    }),
+  );
+  expect(onSaved).toHaveBeenCalledWith(false);
+  expect(companyAccountsApi.update).not.toHaveBeenCalled();
+});

@@ -40,6 +40,11 @@ class ContentUpdates:
                 raise OctopError.localized(ErrorCode.COMPANY_CONTENT_BUSY)
             try:
                 user, session = await accounts.login(username, password)
+                if (
+                    self.services.settings_repo.get("company:model:status:" + str(user.id))
+                    == "ready"
+                ):
+                    manager.sync_company_model_catalog()
             finally:
                 manager.end_content_edit()
             state = await asyncio.to_thread(self.installer.state)

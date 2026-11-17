@@ -36,7 +36,9 @@ export default function AccountForms({
   zone,
   onClose,
   onSaved,
+  memberApi = companyAccountsApi,
 }: {
+  memberApi?: Pick<typeof companyAccountsApi, "addMember" | "resetPassword">;
   operation: AccountForm;
   zone: string;
   onClose: () => void;
@@ -63,13 +65,13 @@ export default function AccountForms({
       if (operation.kind === "password") {
         await authApi.changePassword(v.old_password, v.password);
       } else if (operation.kind === "reset") {
-        await companyAccountsApi.resetPassword(
+        await memberApi.resetPassword(
           operation.account.account_id,
           operation.member.member_id,
           v.password,
         );
       } else if (operation.kind === "member") {
-        await companyAccountsApi.addMember(operation.account.account_id, {
+        await memberApi.addMember(operation.account.account_id, {
           username: v.username.trim(),
           display_name: v.display_name?.trim() || "",
           password: v.password,

@@ -26,6 +26,7 @@ vi.mock("../../api/modules/auth", () => ({
     getCaptcha: () => Promise.resolve({ provider: "none" }),
     getRegistration: vi.fn(),
     register: vi.fn(),
+    sendPhoneCode: vi.fn(),
     login: vi.fn(),
   },
 }));
@@ -101,7 +102,14 @@ it("explains the first-use wait, prevents duplicate login and allows retry after
 it("registers a trial with confirmed password, then returns to sign-in without auto-login", async () => {
   vi.mocked(authApi.getRegistration).mockResolvedValue({
     trial_hours: 24,
+    phone_required: true,
+    sms_available: true,
     captcha: { provider: "slider" },
+  });
+  vi.mocked(authApi.sendPhoneCode).mockResolvedValue({
+    challenge_id: "qa-challenge",
+    expires_in: 300,
+    retry_after: 60,
   });
   vi.mocked(authApi.register).mockResolvedValue({
     username: "trial",
@@ -129,6 +137,16 @@ it("registers a trial with confirmed password, then returns to sign-in without a
     screen.getByRole("button", { name: "companyAccounts.registerSubmit" }),
   ).toBeDisabled();
   fireEvent.change(confirm, { target: { value: "FictionalSecure617!" } });
+  fireEvent.change(screen.getByLabelText("companyAccounts.phone"), {
+    target: { value: "13800138000" },
+  });
+  const send = screen.getByRole("button", { name: "companyAccounts.sendSms" });
+  await waitFor(() => expect(send).toBeEnabled());
+  fireEvent.click(send);
+  await screen.findByText("companyAccounts.smsSent");
+  fireEvent.change(screen.getByLabelText("companyAccounts.smsCode"), {
+    target: { value: "123456" },
+  });
   const submit = screen.getByRole("button", {
     name: "companyAccounts.registerSubmit",
   });
@@ -141,7 +159,9 @@ it("registers a trial with confirmed password, then returns to sign-in without a
     username: "trial",
     password: "FictionalSecure617!",
     contact: "",
-    captcha_token: "test-only-token",
+    phone: "13800138000",
+    challenge_id: "qa-challenge",
+    sms_code: "123456",
   });
   expect(authApi.login).not.toHaveBeenCalled();
   expect(setAuthToken).not.toHaveBeenCalled();
@@ -171,6 +191,8 @@ it("keeps registration closed if its remote configuration cannot load and lets t
   await screen.findByRole("button", { name: "companyAccounts.registerLink" });
   vi.mocked(authApi.getRegistration).mockResolvedValue({
     trial_hours: 24,
+    phone_required: true,
+    sms_available: true,
     captcha: { provider: "slider" },
   });
   fireEvent.click(
@@ -178,4 +200,99 @@ it("keeps registration closed if its remote configuration cannot load and lets t
   );
   await screen.findByLabelText("companyAccounts.confirmPassword");
   expect(authApi.getRegistration).toHaveBeenCalledTimes(2);
+});
+
+it("automatically enters the workspace after verified registration returns a session", async () => {
+  vi.mocked(authApi.getRegistration).mockResolvedValue({
+    trial_hours: 24,
+    captcha: { provider: "none" },
+    phone_required: true,
+    sms_available: true,
+  });
+  vi.mocked(authApi.sendPhoneCode).mockResolvedValue({
+    challenge_id: "auto-proof",
+    expires_in: 300,
+    retry_after: 60,
+  });
+  vi.mocked(authApi.register).mockResolvedValue({
+    username: "trial",
+    expires_at: 1794400000,
+    login: {
+      access_token: "fiction-session",
+      token_type: "Bearer",
+      expires_in: 3600,
+      user: {
+        id: 1,
+        username: "trial",
+        role: "user",
+        display_name: "trial",
+        locale: "zh",
+        permissions: [],
+      },
+    },
+  });
+  render(
+    <MemoryRouter>
+      <LoginPage />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "companyAccounts.registerLink" }),
+  );
+  await screen.findByText("companyAccounts.trialHint");
+  fireEvent.change(screen.getByLabelText("login.username"), {
+    target: { value: "trial" },
+  });
+  fireEvent.change(screen.getByLabelText("login.password"), {
+    target: { value: "FictionalSecure617!" },
+  });
+  fireEvent.change(screen.getByLabelText("companyAccounts.confirmPassword"), {
+    target: { value: "FictionalSecure617!" },
+  });
+  fireEvent.change(screen.getByLabelText("companyAccounts.phone"), {
+    target: { value: "13800138000" },
+  });
+  const send = screen.getByRole("button", { name: "companyAccounts.sendSms" });
+  await waitFor(() => expect(send).toBeEnabled());
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await screen.findByText("companyAccounts.smsSent");
+  expect(authApi.sendPhoneCode).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByLabelText("companyAccounts.smsCode"), {
+    target: { value: "123456" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "companyAccounts.registerSubmit" }),
+  );
+  await waitFor(() =>
+    expect(setAuthToken).toHaveBeenCalledWith("fiction-session", true),
+  );
+  expect(authApi.login).not.toHaveBeenCalled();
+});
+
+it("closes registration when SMS is unavailable", async () => {
+  vi.mocked(authApi.getRegistration).mockResolvedValue({
+    trial_hours: 24,
+    captcha: { provider: "none" },
+    phone_required: true,
+    sms_available: false,
+  });
+  render(
+    <MemoryRouter>
+      <LoginPage />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "companyAccounts.registerLink" }),
+  );
+  await screen.findByText("apiErrors.COMPANY_SMS_UNAVAILABLE");
+  fireEvent.change(screen.getByLabelText("companyAccounts.phone"), {
+    target: { value: "13800138000" },
+  });
+  expect(
+    screen.getByRole("button", { name: "companyAccounts.sendSms" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "companyAccounts.registerSubmit" }),
+  ).toBeDisabled();
 });

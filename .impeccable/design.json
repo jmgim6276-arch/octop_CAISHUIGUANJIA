@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-12T04:27:59.224Z",
+  "generatedAt": "2026-11-17T06:04:32.131Z",
   "title": "Design System: 财税管家",
   "extensions": {
     "colorMeta": {
@@ -514,7 +514,17 @@
         "purpose": "内容选择行的背景过渡；prefers-reduced-motion 时停用。"
       }
     ],
+    "companyModels": {
+      "source": "dashboard/src/pages/CompanyModels/index.module.less",
+      "surface": ".impeccable/surfaces/route-company-accounts.md#company-model-panels-2026-11-17",
+      "themeAuthority": "dashboard/src/pages/CompanyAccounts/DESIGN.md",
+      "visualVerdict": "ship for the missing-Key binding action repair only; 2/2 rounds; no client registration, members, chat, backend or installation acceptance"
+    },
     "breakpoints": [
+      {
+        "name": "company-models-single-column-max",
+        "value": "640px"
+      },
       {
         "name": "customers-stacked-rows-max",
         "value": "600px"
@@ -526,6 +536,13 @@
     ]
   },
   "components": [
+    {
+      "name": "公司模型编辑容器",
+      "kind": "custom",
+      "description": "仅记录 CompanyModels 的静态容器和说明排版；交互控件继承账号控制台 Ant Design，不以片段模拟授权行为。",
+      "html": "<section class=\"ds-model-editor\"><p>首购赠额 · 到期时间见客户授权</p><p>这是人工设定的总赠额，不是实时剩余额度。修改不会重置阿里云累计用量。</p></section>",
+      "css": ".ds-model-editor{padding:20px;border:1px solid var(--fn-border-primary,#e5e7eb);border-radius:12px;background:var(--fn-bg-container,#fff);margin-bottom:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Inter','Noto Sans SC',sans-serif}.ds-model-editor p{margin:8px 0;color:var(--fn-text-secondary,#4b5563);line-height:1.7;overflow-wrap:anywhere;max-width:75ch}@media(max-width:640px){.ds-model-editor{padding:16px}}"
+    },
     {
       "name": "客户管理主按钮 · 浅色 rose",
       "kind": "button",
@@ -628,7 +645,7 @@
   ],
   "narrative": {
     "northStar": "可读的业务台账",
-    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。\n\n客户端内容更新沿用 SkillPackages 的标题动作与 Ant Design 抽屉。其[表面记录](.impeccable/surfaces/dashboard-src-pages-skillpackages-contentupdatedrawer.md)保存组件行为、局部按钮覆盖和两轮模拟数据截图的边界；本次视觉结论仅覆盖安装耗时提示与文字对比度两项修正，应用/API 安装验证另行记录。\n\n客户端启动提醒与登录等待沿用共享主题变量及现有登录布局；[启动反馈表面记录](.impeccable/surfaces/dashboard-src-components-companycontentupdateprompt.md)保存两项新增反馈的代码依据、首轮 `ship` 结论与六张中文浅色组件截图。该结论不覆盖真实 MainLayout 集成、账号、验证码或安装流程，也不扩展既有内容管理与更新抽屉的评审范围。\n\n专家技能复制沿用既有 Ant Design Modal 与信息 Alert，按技能包来源说明更新关系；[复制说明表面记录](.impeccable/surfaces/dashboard-src-pages-agent-skills-components-skillpackagestab.md)保存公司更新与个人修改的文案分支、四张有效模拟截图及两轮评审后的 `ship` 结论。该记录不扩展此前表面的评审范围或预算。\n\n公司程序更新继续使用账号控制台、平面发布台账和既有设置入口；[程序更新表面记录](.impeccable/surfaces/dashboard-src-pages-companyprogram-index-tsx.md)保存上传、试点、正式发布、确认撤回及客户端后台下载和手动重启的实现。最终 `ship` 只覆盖正式版本状态安全、局部重启按钮对比度和预览主题上下文三项修正，共使用两轮复核；六张模拟数据截图不证明实际安装、性能或生产发布。",
+    "overview": "界面延续现有的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。视觉的任务是让顾问辨认客户、阅读资料、理解状态并执行操作；公司与产品身份由凯旋创智、财税管家及既有蓝色地球标识承担。\n\n桌面界面由侧边导航、固定标题区和内部滚动的内容面板组成。内容以文字层级、间距、浅分隔线和少量状态标签组织。移动端保留相同的信息关系，缩减边距，让动作和元数据换行。\n\n本文件为代码扫描记录，覆盖共享壳层及已完成的客户管理扩展，不代表所有历史页面已统一或完成可访问性验收。依据为 `dashboard/src/styles/{theme-vars.css,themePalettes.ts,layout.css}`、`App.tsx`、`layouts/{PageShell,Sidebar}`、`pages/Customers/`，以及 `.impeccable/review/customers-20261106/` 中的六张桌面/移动截图。产品身份约束见 `PRODUCT.md`；客户页面的任务顺序保留在 `.impeccable/surfaces/route-customers.md`。\n\n公司内容管理的增补依据为 `dashboard/src/pages/CompanyContent/` 及 `CompanyAccounts` 中的管理员“内容更新”入口。它继承[软件账号控制台的局部主题与壳层](dashboard/src/pages/CompanyAccounts/DESIGN.md)，在既有世界内增加平面列表、编辑器和发布预览；具体任务顺序与截图边界见[内容管理表面记录](.impeccable/surfaces/dashboard-src-pages-companycontent.md)。该记录只描述本次界面扩展，不代表客户端安装、线上部署或全平台发布验收。\n\n客户端内容更新沿用 SkillPackages 的标题动作与 Ant Design 抽屉。其[表面记录](.impeccable/surfaces/dashboard-src-pages-skillpackages-contentupdatedrawer.md)保存组件行为、局部按钮覆盖和两轮模拟数据截图的边界；本次视觉结论仅覆盖安装耗时提示与文字对比度两项修正，应用/API 安装验证另行记录。\n\n客户端启动提醒与登录等待沿用共享主题变量及现有登录布局；[启动反馈表面记录](.impeccable/surfaces/dashboard-src-components-companycontentupdateprompt.md)保存两项新增反馈的代码依据、首轮 `ship` 结论与六张中文浅色组件截图。该结论不覆盖真实 MainLayout 集成、账号、验证码或安装流程，也不扩展既有内容管理与更新抽屉的评审范围。\n\n专家技能复制沿用既有 Ant Design Modal 与信息 Alert，按技能包来源说明更新关系；[复制说明表面记录](.impeccable/surfaces/dashboard-src-pages-agent-skills-components-skillpackagestab.md)保存公司更新与个人修改的文案分支、四张有效模拟截图及两轮评审后的 `ship` 结论。该记录不扩展此前表面的评审范围或预算。\n\n公司程序更新继续使用账号控制台、平面发布台账和既有设置入口；[程序更新表面记录](.impeccable/surfaces/dashboard-src-pages-companyprogram-index-tsx.md)保存上传、试点、正式发布、确认撤回及客户端后台下载和手动重启的实现。最终 `ship` 只覆盖正式版本状态安全、局部重启按钮对比度和预览主题上下文三项修正，共使用两轮复核；六张模拟数据截图不证明实际安装、性能或生产发布。\n\n公司模型管理继承同一账号控制台主题、系统字体及 Ant Design 控件；[公司模型表面记录](.impeccable/surfaces/route-company-accounts.md#company-model-panels-2026-11-17)记录 Key 池、模型目录与客户赠额面板。两轮视觉复核的 `ship` 仅确认“已有赠额但未分配 Key”修复，不代表整个表面、注册、成员、聊天、后台或安装验收。",
     "keyCharacteristics": [
       "中性底色与玫瑰色交互强调。",
       "系统字体与清晰、紧凑的业务层级。",

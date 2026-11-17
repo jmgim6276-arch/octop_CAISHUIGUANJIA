@@ -1946,6 +1946,9 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
         with db.connect() as conn:
             conn.execute("UPDATE _schema_version SET version = ?", (version,))
         return
+    if version == 25:
+        _ensure_company_accounts_schema(db)
+        _ensure_company_trials_schema(db)
     sql = path.read_text(encoding="utf-8")
     if version == 22 and not _table_exists(db, "usage_log"):
         # Some repaired pre-squash homes contain users but no usage ledger.
@@ -1959,9 +1962,12 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
         try:
             conn.executescript(sql)
         except Exception:
-            if version == 22 and conn.in_transaction:
+            if version in (22, 25) and conn.in_transaction:
                 conn.rollback()
             raise
+        finally:
+            if version == 25:
+                conn.execute("PRAGMA foreign_keys = ON")
 
 
 _NAV_PAGE_PERMISSIONS = ("experts", "tasks", "token_usage")

@@ -19,6 +19,7 @@ from octop.infra.db.repos.bridge_connections import BridgeConnectionRepo
 from octop.infra.db.repos.care_push import CarePushRepo
 from octop.infra.db.repos.channels import ChannelRepo
 from octop.infra.db.repos.company_accounts import CompanyAccountRepo
+from octop.infra.db.repos.company_models import CompanyModelRepo
 from octop.infra.db.repos.connectors import ConnectorRepo
 from octop.infra.db.repos.cron import CronJobRepo
 from octop.infra.db.repos.customers import CustomerRepo
@@ -73,6 +74,7 @@ class RepoBundle:
     sso_repo: SsoRepo
     customer_repo: CustomerRepo
     company_account_repo: CompanyAccountRepo
+    company_model_repo: CompanyModelRepo
 
     @classmethod
     def from_pool(cls, db: DatabasePool) -> RepoBundle:
@@ -105,6 +107,7 @@ class RepoBundle:
             sso_repo=SsoRepo(db),
             customer_repo=CustomerRepo(db),
             company_account_repo=CompanyAccountRepo(db),
+            company_model_repo=CompanyModelRepo(db),
         )
 
 
@@ -135,6 +138,10 @@ class SharedServices:
     @property
     def company_account_repo(self) -> CompanyAccountRepo:
         return self.repos.company_account_repo
+
+    @property
+    def company_model_repo(self) -> CompanyModelRepo:
+        return self.repos.company_model_repo
 
     @property
     def db(self) -> DatabasePool:

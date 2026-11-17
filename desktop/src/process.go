@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -87,6 +88,7 @@ func startOctopWithHome(root string, port int, home string) (*exec.Cmd, error) {
 	}
 	cmd.Env = overlayEnv(base, companyAccountEnv(map[string]string{
 		"OCTOP_HOME":               home,
+		"OCTOP_DESKTOP_PROFILE_ID": desktopProfileID(home),
 		"OCTOP_GREEN_PACKAGES":     filepath.Join(root, "packages"),
 		"OCTOP_PORT":               strconv.Itoa(port),
 		"PYTHONNOUSERSITE":         "1",
@@ -254,6 +256,19 @@ func listenProbe(host string, port int) (bool, error) {
 	return false, err
 }
 
+// A profile fingerprint is an instance-selection hint, not an authentication token.
+func desktopProfileID(home string) string {
+	path, err := filepath.Abs(home)
+	if err != nil {
+		return ""
+	}
+	path = filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		path = strings.ToLower(path)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
+}
+
 func octopAlreadyRunning(base string) bool {
 	client := &http.Client{Timeout: 800 * time.Millisecond}
 	url := strings.TrimRight(base, "/") + "/api/health"
@@ -270,17 +285,18 @@ func octopAlreadyRunning(base string) bool {
 		return false
 	}
 	var payload struct {
-		OK            bool            `json:"ok"`
-		UsersLoaded   json.RawMessage `json:"users_loaded"`
-		AgentsRunning json.RawMessage `json:"agents_running"`
-		CompanyMode   string          `json:"company_auth_mode"`
-		CompanyURL    string          `json:"company_auth_url"`
+		OK               bool            `json:"ok"`
+		UsersLoaded      json.RawMessage `json:"users_loaded"`
+		AgentsRunning    json.RawMessage `json:"agents_running"`
+		CompanyMode      string          `json:"company_auth_mode"`
+		CompanyURL       string          `json:"company_auth_url"`
+		DesktopProfileID string          `json:"desktop_profile_id"`
 	}
 	if json.Unmarshal(body, &payload) != nil {
 		return false
 	}
 	if companyAccountURL != "" {
-		if payload.CompanyMode != "client" || strings.TrimRight(payload.CompanyURL, "/") != strings.TrimRight(companyAccountURL, "/") {
+		if payload.CompanyMode != "client" || strings.TrimRight(payload.CompanyURL, "/") != strings.TrimRight(companyAccountURL, "/") || payload.DesktopProfileID == "" || payload.DesktopProfileID != desktopProfileID(octopHome()) {
 			return false
 		}
 	} else if payload.CompanyMode == "client" || payload.CompanyMode == "authority" {

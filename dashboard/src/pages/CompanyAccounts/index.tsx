@@ -32,6 +32,7 @@ import { formatServerDateTime } from "../../utils/formatMessageTime";
 import AccountForms, { type AccountForm } from "./AccountForms";
 import CompanyContentPanel from "../CompanyContent";
 import CompanyProgramPanel from "../CompanyProgram";
+import CompanyModelsPanel from "../CompanyModels";
 import styles from "./index.module.less";
 
 export default function CompanyAccountsPage() {
@@ -168,10 +169,7 @@ export default function CompanyAccountsPage() {
             )
           }
         >
-          <Button
-            danger={Boolean(m.enabled)}
-            disabled={busy || (!m.enabled && account.seat_count >= 4)}
-          >
+          <Button danger={Boolean(m.enabled)} disabled={busy}>
             {t(
               m.enabled ? "companyAccounts.disable" : "companyAccounts.enable",
             )}
@@ -234,10 +232,17 @@ export default function CompanyAccountsPage() {
                   label: t("programUpdates.adminTitle"),
                   disabled: contentDirty,
                 },
+                {
+                  key: "models",
+                  label: t("companyModels.title"),
+                  disabled: contentDirty,
+                },
               ]}
             />
           )}
-          {operator && section === "program" ? (
+          {operator && section === "models" ? (
+            <CompanyModelsPanel onDirty={setContentDirty} />
+          ) : operator && section === "program" ? (
             <CompanyProgramPanel onDirty={setContentDirty} />
           ) : operator && section === "content" ? (
             <CompanyContentPanel onDirty={setContentDirty} />
@@ -506,11 +511,7 @@ export default function CompanyAccountsPage() {
                                       {canManage && (
                                         <Button
                                           icon={<Plus size={16} />}
-                                          disabled={
-                                            account.seat_count >= 4 ||
-                                            !account.active ||
-                                            busy
-                                          }
+                                          disabled={!account.active || busy}
                                           onClick={() =>
                                             setOperation({
                                               kind: "member",
@@ -546,11 +547,6 @@ export default function CompanyAccountsPage() {
                                         {memberActions(m)}
                                       </div>
                                     ))}
-                                    {account.seat_count >= 4 && (
-                                      <p className={styles.muted}>
-                                        {t("companyAccounts.seatsFull")}
-                                      </p>
-                                    )}
                                   </>
                                 ),
                               },

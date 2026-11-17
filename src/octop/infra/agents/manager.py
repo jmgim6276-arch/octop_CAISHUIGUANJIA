@@ -610,11 +610,20 @@ class AgentManager:
     async def boot(self) -> None:
         self._tool_guard_rules.ensure_seeded()
         providers = self._providers.build_harness_configs()
-        self._harness_manager = HarnessAgentManager(
+        manager_type: Any = HarnessAgentManager
+        manager_options: dict[str, Any] = {}
+        if self._config.company_auth_mode == "client":
+            from octop.infra.agents.providers.company_runtime import CompanyHarnessManager
+            from octop.infra.db.services import SharedServices
+
+            manager_type = CompanyHarnessManager
+            manager_options["services"] = SharedServices(self._paths, self._config, self._repos)
+        self._harness_manager = manager_type(
             providers=providers,
             langfuse=self._langfuse.harness_config(),
             team_processor=self._team_processor,
             file_logging=False,
+            **manager_options,
         )
         if self._harness_manager is not None:
             self._harness_manager.team.bind_peer_enrich(self._refresh_peer_entry)
@@ -1340,6 +1349,8 @@ class AgentManager:
                 data = await workspace.adownload_bytes(filename)
                 documents[filename] = data.decode("utf-8") if data is not None else ""
 
+            runtime_loop = asyncio.get_running_loop()
+
             def run() -> dict[str, Any]:
                 from octop_harness.llm.factory import ChatModelFactory
                 from octop_harness.memory.runtime import MemoryRuntime
@@ -1364,6 +1375,22 @@ class AgentManager:
                         if factory is None:
                             factory = owned_factory = ChatModelFactory(
                                 cfg.providers, agent_config=cfg
+                            )
+                        if self._config.company_auth_mode == "client":
+                            from octop.infra.agents.providers.company_runtime import (
+                                CompanyChatModelFactory,
+                                CompanyCredentialResolver,
+                            )
+                            from octop.infra.db.services import SharedServices
+
+                            factory = owned_factory = CompanyChatModelFactory(
+                                factory,
+                                CompanyCredentialResolver(
+                                    SharedServices(self._paths, self._config, self._repos),
+                                    runtime_loop,
+                                    row.user_id,
+                                ),
+                                agent_config=cfg,
                             )
                         temporary = MemoryRuntime(
                             config=cfg,
@@ -2109,6 +2136,16 @@ class AgentManager:
                     logger.exception("Parallel reload failed for agent %s", agent_id)
 
         await asyncio.gather(*(_one(agent_id) for agent_id in agent_ids))
+
+    def sync_company_model_catalog(self) -> None:
+        """Refresh model lookup for future calls without rebuilding running tasks."""
+        if self._harness_manager is None:
+            return
+        sync_providers_to_harness(
+            self._harness_manager,
+            self._providers.build_harness_configs(),
+            shared_factory=self._harness_manager.shared_factory,
+        )
 
     async def on_provider_changed(
         self,

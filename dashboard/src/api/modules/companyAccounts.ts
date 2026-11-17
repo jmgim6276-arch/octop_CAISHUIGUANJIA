@@ -74,3 +74,16 @@ export const companyAccountsApi = {
       method: "DELETE",
     }),
 };
+
+export const companyMembersApi = {
+  current: () => request<CompanyAccount>("/company-members"),
+  addMember: (_id: string, body: MemberDraft) =>
+    request<CompanyAccount>("/company-members", json("POST", body)),
+  resetPassword: (_id: string, member_id: string, new_password: string) =>
+    request<void>(
+      "/company-members/password",
+      json("POST", { member_id, new_password }),
+    ),
+  setEnabled: (member_id: string, enabled: boolean) =>
+    request<void>("/company-members", json("PATCH", { member_id, enabled })),
+};

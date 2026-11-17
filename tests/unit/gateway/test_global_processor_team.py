@@ -2341,3 +2341,29 @@ def test_stamp_stream_speaker_sets_agent_alias() -> None:
     )
     assert member["agent_id"] == "doctor"
     assert member["agent"] == "doctor"
+
+
+def test_retired_company_thread_model_never_silently_falls_back():
+    from octop.infra.errors import ErrorCode, OctopError
+
+    processor = GlobalProcessor(
+        agent_manager=MagicMock(),
+        thread_registry=MagicMock(),
+        audit_repo=MagicMock(),
+        agent_repo=MagicMock(),
+        user_repo=MagicMock(),
+        connector_repo=MagicMock(),
+        dispatcher=MagicMock(),
+        usage_repo=MagicMock(),
+        gateway=MagicMock(),
+    )
+    processor._thread_registry.get_thread.return_value = SimpleNamespace(
+        model_ref="kxcz-company/retired"
+    )
+    processor._agent_manager.get_thread_model.return_value = None
+    processor._agent_manager.providers.is_model_ref_usable.return_value = False
+    with pytest.raises(OctopError) as error:
+        processor._resolve_harness_model_route("a1", "t1", None, needs_multimodal=False)
+    assert error.value.code == ErrorCode.COMPANY_MODEL_RETIRED
+    processor._agent_manager.resolve_fallback_model_ref.assert_not_called()
+    processor._agent_manager.providers.resolve_model_for_multimodal_turn.assert_not_called()

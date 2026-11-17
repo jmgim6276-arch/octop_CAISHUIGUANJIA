@@ -62,6 +62,45 @@ class CompanyAccounts:
             raise OctopError(ErrorCode.COMPANY_LICENSE_INACTIVE, "software entitlement inactive")
         return row
 
+    def device_owner(self, token: str) -> tuple[User, dict[str, Any]]:
+        """Resolve the customer's owner from a live device session, never a supplied account ID."""
+        identity = self.inspect(token)
+        row = self.repo.session(digest(token))
+        actor = self.users.get_by_id(row["user_id"]) if row else None
+        if actor is None or identity["kind"] != "owner":
+            raise OctopError(ErrorCode.FORBIDDEN, "company owner required")
+        self.authorize(actor, identity["account_id"])
+        return actor, self.active_account(identity["account_id"])
+
+    def device_members(self, token: str) -> dict[str, Any]:
+        actor, account = self.device_owner(token)
+        return next(
+            a for a in self.list_accounts(actor) if a["account_id"] == account["account_id"]
+        )
+
+    async def device_add_member(
+        self, token: str, *, username: str, password: str, display_name: str = ""
+    ) -> dict[str, Any]:
+        actor, account = self.device_owner(token)
+        return await self.provision(
+            actor,
+            account_id=account["account_id"],
+            name=account["name"],
+            contact=account["contact"],
+            expires_at=account["expires_at"],
+            username=username,
+            password=password,
+            display_name=display_name,
+        )
+
+    def device_set_member(self, token: str, member_id: str, enabled: bool) -> None:
+        actor, account = self.device_owner(token)
+        self.set_member_enabled(actor, account["account_id"], member_id, enabled)
+
+    async def device_reset_member(self, token: str, member_id: str, new_password: str) -> None:
+        actor, account = self.device_owner(token)
+        await self.reset_password(actor, account["account_id"], member_id, new_password)
+
     def list_accounts(self, actor: User) -> list[dict[str, Any]]:
         self.require_authority()
         if actor.is_admin:
@@ -91,7 +130,15 @@ class CompanyAccounts:
                 )
         return result
 
-    async def register(self, *, username: str, password: str, contact: str = "") -> dict[str, Any]:
+    async def register(
+        self,
+        *,
+        username: str,
+        password: str,
+        contact: str = "",
+        phone_verification: tuple[str, str] | None = None,
+        require_model_key: bool = False,
+    ) -> dict[str, Any]:
         """Create an ordinary owner with a server-clock, non-renewable 24-hour trial."""
         self.require_authority()
         if not username.strip() or username != username.strip():
@@ -111,7 +158,21 @@ class CompanyAccounts:
                 display_name=username,
                 owner=True,
                 trial=True,
+                initial_grant=("trial", 1000000),
+                phone_verification=phone_verification,
+                require_model_key=require_model_key,
             )
+        except ValueError as exc:
+            if str(exc) == "model_registration_unavailable":
+                raise OctopError(
+                    ErrorCode.COMPANY_REGISTRATION_UNAVAILABLE, "company model capacity unavailable"
+                ) from None
+            code = (
+                ErrorCode.COMPANY_PHONE_TRIAL_USED
+                if str(exc) == "phone_trial_used"
+                else ErrorCode.COMPANY_PHONE_CODE_INVALID
+            )
+            raise OctopError(code, "phone trial registration rejected") from None
         except Exception as exc:
             if isinstance(exc, sqlite3.IntegrityError) or getattr(exc, "sqlstate", None) == "23505":
                 raise OctopError(ErrorCode.USERNAME_TAKEN, "username already in use") from exc
@@ -159,12 +220,9 @@ class CompanyAccounts:
                 password_hash=encoded,
                 display_name=display_name or username,
                 owner=account_id is None,
+                initial_grant=("paid", 5000000) if account_id is None else None,
             )
         except ValueError as exc:
-            if str(exc) == "seat_limit":
-                raise OctopError(
-                    ErrorCode.COMPANY_SEAT_LIMIT, "four seats including owner"
-                ) from exc
             raise OctopError(ErrorCode.COMPANY_ACCOUNT_INVALID, "invalid account") from exc
         except Exception as exc:
             if isinstance(exc, sqlite3.IntegrityError) or getattr(exc, "sqlstate", None) == "23505":
@@ -203,6 +261,7 @@ class CompanyAccounts:
             expires_at=expires_at,
             enabled=enabled,
             activate=activate,
+            first_purchase_allowance=5000000 if activate else None,
         )
         self.services.audit_repo.write(
             actor=actor.username, action="company.account.update", target=account_id
@@ -222,7 +281,7 @@ class CompanyAccounts:
         try:
             self.repo.set_member_enabled(account_id, member_id, enabled)
         except ValueError as exc:
-            raise OctopError(ErrorCode.COMPANY_SEAT_LIMIT, "four seats including owner") from exc
+            raise OctopError(ErrorCode.NOT_FOUND, "member not found") from exc
         self.services.audit_repo.write(
             actor=actor.username,
             action="company.member.enable" if enabled else "company.member.disable",
