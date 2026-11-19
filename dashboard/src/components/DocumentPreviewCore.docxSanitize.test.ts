@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// CSS sanitization does not render PDFs; keep browser-only PDF.js out of JSDOM.
+vi.mock("./PdfDocumentPreview", () => ({
+  default: () => null,
+  PdfViewerSkeleton: () => null,
+}));
 import { clampAbsurdDocxCssLengths } from "./DocumentPreviewCore";
 
 describe("clampAbsurdDocxCssLengths", () => {

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, SecretStr
 
 from octop.api.deps import current_user, get_server
@@ -36,6 +36,10 @@ class KeyMetadata(BaseModel):
     description: str
     enabled: int
     account_id: str | None
+    customer_name: str | None
+    owner_username: str | None
+    ownership_status: Literal["unassigned", "bound", "unresolved"]
+    lifecycle: Literal["available", "bound", "pending_retirement", "quarantined", "retired"]
     created_at: int
     updated_at: int
 
@@ -45,6 +49,208 @@ class ModelRelease(BaseModel):
     validated_at: int
 
 
+class KeyPage(BaseModel):
+    keys: list[KeyMetadata]
+    total: int
+    offset: int
+    limit: int
+
+
+@router.get(
+    "/company-models/keys",
+    response_model=KeyPage,
+    summary="Search and page operator key ownership metadata",
+)
+async def key_page(
+    search: str = Query("", max_length=200),
+    lifecycle: Literal["available", "bound", "pending_retirement", "quarantined", "retired"]
+    | None = None,
+    account_id: str | None = Query(None, max_length=128),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> Any:
+    return svc.key_page(
+        actor, search=search, lifecycle=lifecycle, account_id=account_id, offset=offset, limit=limit
+    )
+
+
+class KeyBindingMetadata(BaseModel):
+    binding_id: str
+    key_id: str
+    account_id: str
+    customer_name: str
+    owner_username: str | None
+    bound_at: int | None
+    imported: int
+    usage_baseline: int | None
+    final_usage: int | None
+    closed_at: int | None
+    closed_by: str | None
+    closure_note: str | None
+
+
+class KeyRemarkSnapshot(BaseModel):
+    account_id: str = Field(max_length=128)
+    binding_id: str = Field(max_length=128)
+    customer_name: str = Field(max_length=300)
+    owner_username: str = Field(max_length=300)
+
+
+class KeyRemarkStatus(KeyRemarkSnapshot):
+    suggested_remark: str
+    confirmed: bool
+    confirmed_at: int | None
+    confirmed_by: str | None
+
+
+@router.get(
+    "/company-models/keys/{key_id}/remark",
+    response_model=KeyRemarkStatus,
+    summary="Suggested cloud remark and current manual matching evidence",
+)
+async def key_remark(
+    key_id: str, actor: Any = Depends(current_user), svc: CompanyModels = Depends(model_service)
+) -> Any:
+    return svc.key_remark(actor, key_id)
+
+
+@router.post(
+    "/company-models/keys/{key_id}/remark",
+    status_code=204,
+    summary="Confirm manual cloud remark matching against the current customer snapshot",
+)
+async def confirm_key_remark(
+    key_id: str,
+    body: KeyRemarkSnapshot,
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> Response:
+    svc.confirm_key_remark(actor, key_id, body.model_dump())
+    return Response(status_code=204)
+
+
+class PendingIssuance(BaseModel):
+    request_id: str
+    started_at: int
+
+
+class IssuanceReconciliation(BaseModel):
+    request_ids: list[str] = Field(min_length=1, max_length=1000)
+    latest_possible_expiry: int = Field(ge=0)
+    workers_stopped: bool
+    upstream_stopped: bool
+    note: str = Field(min_length=20, max_length=2000)
+
+
+@router.get(
+    "/company-models/keys/{key_id}/pending-issuance",
+    response_model=list[PendingIssuance],
+    summary="List interrupted issuance candidates for operator reconciliation",
+)
+async def pending_issuance(
+    key_id: str, actor: Any = Depends(current_user), svc: CompanyModels = Depends(model_service)
+) -> Any:
+    return svc.pending_issuance(actor, key_id)
+
+
+@router.post(
+    "/company-models/keys/{key_id}/reconcile-issuance",
+    status_code=204,
+    summary="Record manual expiry evidence after stopping interrupted issuing workers",
+)
+async def reconcile_issuance(
+    key_id: str,
+    body: IssuanceReconciliation,
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> Response:
+    svc.reconcile_interrupted_issuance(actor, key_id, **body.model_dump())
+    return Response(status_code=204)
+
+
+class KeyRetirementBody(BaseModel):
+    final_usage: int = Field(ge=0, le=10**15)
+    cutoff_at: int = Field(
+        ge=0, description="UTC usage reconciliation cutoff, after credential safety window"
+    )
+    upstream_stopped: bool = Field(description="Operator confirms stopping this key in Aliyun")
+    requests_reconciled: bool = Field(
+        description="Operator confirms in-flight and delayed usage reconciled"
+    )
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class KeyReuseCheck(BaseModel):
+    check_id: str
+    validated_at: int
+    expires_at: int
+
+
+class KeyReuseBody(BaseModel):
+    check_id: str = Field(min_length=1, max_length=128)
+    usage_baseline: int = Field(ge=0, le=10**15)
+    measured_at: int = Field(
+        ge=0, description="UTC time of usage reconciliation after model validation"
+    )
+    all_credentials_expired: bool
+    note: str = Field(min_length=1, max_length=1000)
+
+
+@router.post(
+    "/company-models/keys/{key_id}/validate-reuse",
+    response_model=KeyReuseCheck,
+    summary="Validate a retired key against current models before manually reconciling its usage",
+)
+async def validate_key_reuse(
+    key_id: str, actor: Any = Depends(current_user), svc: CompanyModels = Depends(model_service)
+) -> Any:
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        return await svc.validate_reuse(actor, key_id, client=client)
+
+
+@router.post(
+    "/company-models/keys/{key_id}/reuse",
+    status_code=204,
+    summary="Return a validated retired key to the pool with a reconciled usage baseline",
+)
+async def reuse_key(
+    key_id: str,
+    body: KeyReuseBody,
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> Response:
+    svc.reuse_key(actor, key_id, **body.model_dump())
+    return Response(status_code=204)
+
+
+@router.get(
+    "/company-models/keys/{key_id}/history",
+    response_model=list[KeyBindingMetadata],
+    summary="Operator-only historical key assignments and usage boundaries",
+)
+async def key_history(
+    key_id: str, actor: Any = Depends(current_user), svc: CompanyModels = Depends(model_service)
+) -> Any:
+    return svc.key_history(actor, key_id)
+
+
+@router.post(
+    "/company-models/keys/{key_id}/retire",
+    status_code=204,
+    summary="Retire and unbind a reconciled key; does not stop the Aliyun key automatically",
+)
+async def retire_key(
+    key_id: str,
+    body: KeyRetirementBody,
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> Response:
+    svc.retire_key(actor, key_id, **body.model_dump())
+    return Response(status_code=204)
+
+
 class ModelOverview(BaseModel):
     keys: list[KeyMetadata]
     catalog: CompanyCatalog | None
@@ -52,6 +258,8 @@ class ModelOverview(BaseModel):
 
 
 class GrantOut(BaseModel):
+    reconciliation_required: int = 0
+    reconciliation_ceiling: int | None = None
     account_id: str
     phase: Literal["trial", "paid"]
     token_allowance: int
@@ -73,6 +281,7 @@ class EnabledBody(BaseModel):
 
 
 class GrantUpdate(EnabledBody):
+    reconciliation_note: str = Field(default="", max_length=2000)
     token_allowance: int = Field(
         ge=0, le=10**15, description="Operator-managed total allowance, not remaining balance."
     )
@@ -124,9 +333,11 @@ async def client_status(
     summary="Company model keys and published catalog",
 )
 async def overview(
-    actor: Any = Depends(current_user), svc: CompanyModels = Depends(model_service)
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+    include_keys: bool = True,
 ) -> Any:
-    return svc.overview(actor)
+    return svc.overview(actor, include_keys=include_keys)
 
 
 @router.post(

@@ -1,4 +1,8 @@
 {
+  "invitation_download": {
+    "failed": "Installer download unavailable",
+    "retry": "Use your browser Back button and preview the invitation again before retrying. Paste your copied invitation link if needed. If it still fails, ask the inviter to check the invitation expiry, customer entitlement and published installer. A failed download does not change your membership."
+  },
   "brand": {
     "cli_description": "KXCZ 财税管家 command-line interface.",
     "cli_version_help": "Show the installed KXCZ version."
@@ -539,6 +543,8 @@
     "COMPANY_SMS_UNAVAILABLE": "SMS verification is unavailable. Try again later or contact the administrator.",
     "COMPANY_SMS_LIMIT": "Too many verification requests. Try again later.",
     "COMPANY_ACCOUNT_INVALID": "Enter the customer, login name and valid software expiry.",
+    "COMPANY_CLIENT_UPGRADE_REQUIRED": "Account membership has changed. Upgrade the app and sign in again.",
+    "COMPANY_MEMBERSHIP_INVALID": "Unable to change membership. Check the invitation, account status and permissions.",
     "COMPANY_OPERATOR_REQUIRED": "This console is for the administrator only. Sign in using the KXCZ client.",
     "COMPANY_LICENSE_INACTIVE": "Software access has expired or been disabled. Contact your administrator.",
     "COMPANY_AUTH_UNAVAILABLE": "Cannot reach the company account service. Check your network and retry; startup requires online verification.",

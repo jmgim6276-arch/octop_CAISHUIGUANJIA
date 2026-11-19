@@ -40,6 +40,8 @@ class ContentUpdates:
                 raise OctopError.localized(ErrorCode.COMPANY_CONTENT_BUSY)
             try:
                 user, session = await accounts.login(username, password)
+                if accounts.profile(user.id).get("access") == "restricted":
+                    return user, session
                 if (
                     self.services.settings_repo.get("company:model:status:" + str(user.id))
                     == "ready"

@@ -19,6 +19,46 @@ export interface CompanyModelKey {
   description: string;
   enabled: number;
   account_id: string | null;
+  customer_name: string | null;
+  owner_username: string | null;
+  ownership_status: "unassigned" | "bound" | "unresolved";
+  lifecycle:
+    | "available"
+    | "bound"
+    | "pending_retirement"
+    | "quarantined"
+    | "retired";
+}
+export interface KeyRemarkSnapshot {
+  account_id: string;
+  binding_id: string;
+  customer_name: string;
+  owner_username: string;
+}
+export interface KeyRemarkStatus extends KeyRemarkSnapshot {
+  suggested_remark: string;
+  confirmed: boolean;
+  confirmed_at: number | null;
+  confirmed_by: string | null;
+}
+export interface KeyPage {
+  keys: CompanyModelKey[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+export interface KeyBinding {
+  binding_id: string;
+  key_id: string;
+  account_id: string;
+  customer_name: string;
+  owner_username: string | null;
+  bound_at: number | null;
+  usage_baseline: number | null;
+  final_usage: number | null;
+  closed_at: number | null;
+  closed_by: string | null;
+  closure_note: string | null;
 }
 export interface KeyDraft {
   key_id: string;
@@ -26,6 +66,25 @@ export interface KeyDraft {
   region: string;
   description: string;
   api_key: string;
+}
+export interface KeyReuseCheck {
+  check_id: string;
+  validated_at: number;
+  expires_at: number;
+}
+export interface KeyRetirement {
+  final_usage: number;
+  cutoff_at: number;
+  upstream_stopped: boolean;
+  requests_reconciled: boolean;
+  note: string;
+}
+export interface KeyReuse {
+  check_id: string;
+  usage_baseline: number;
+  measured_at: number;
+  all_credentials_expired: boolean;
+  note: string;
 }
 export interface ModelOverview {
   keys: CompanyModelKey[];
@@ -37,6 +96,8 @@ export interface AccountModelStatus {
   key_id: string | null;
   key_enabled: boolean;
   grant: {
+    reconciliation_required?: number;
+    reconciliation_ceiling?: number | null;
     phase: "trial" | "paid";
     token_allowance: number;
     expires_at: number;
@@ -61,9 +122,64 @@ export interface ClientModelStatus {
 }
 export const companyModelsApi = {
   clientStatus: () => request<ClientModelStatus>("/company-models/client"),
-  overview: () => request<ModelOverview>("/company-models"),
+  overview: () => request<ModelOverview>("/company-models?include_keys=false"),
+  keys: (search: string, lifecycle: string, offset: number) => {
+    const params = new URLSearchParams({
+      search,
+      offset: String(offset),
+      limit: "25",
+    });
+    if (lifecycle) params.set("lifecycle", lifecycle);
+    return request<KeyPage>(`/company-models/keys?${params}`);
+  },
+  keyRemark: (id: string) =>
+    request<KeyRemarkStatus>(
+      `/company-models/keys/${encodeURIComponent(id)}/remark`,
+    ),
+  confirmKeyRemark: (id: string, snapshot: KeyRemarkSnapshot) =>
+    request<void>(
+      `/company-models/keys/${encodeURIComponent(id)}/remark`,
+      json("POST", snapshot),
+    ),
+  history: (id: string) =>
+    request<KeyBinding[]>(
+      `/company-models/keys/${encodeURIComponent(id)}/history`,
+    ),
   addKey: (body: KeyDraft) =>
     request<void>("/company-models/keys", json("POST", body)),
+  pendingIssuance: (id: string) =>
+    request<{ request_id: string; started_at: number }[]>(
+      `/company-models/keys/${encodeURIComponent(id)}/pending-issuance`,
+    ),
+  reconcileIssuance: (
+    id: string,
+    body: {
+      request_ids: string[];
+      latest_possible_expiry: number;
+      workers_stopped: boolean;
+      upstream_stopped: boolean;
+      note: string;
+    },
+  ) =>
+    request<void>(
+      `/company-models/keys/${encodeURIComponent(id)}/reconcile-issuance`,
+      json("POST", body),
+    ),
+  retireKey: (id: string, body: KeyRetirement) =>
+    request<void>(
+      `/company-models/keys/${encodeURIComponent(id)}/retire`,
+      json("POST", body),
+    ),
+  validateReuse: (id: string) =>
+    request<KeyReuseCheck>(
+      `/company-models/keys/${encodeURIComponent(id)}/validate-reuse`,
+      { method: "POST" },
+    ),
+  reuseKey: (id: string, body: KeyReuse) =>
+    request<void>(
+      `/company-models/keys/${encodeURIComponent(id)}/reuse`,
+      json("POST", body),
+    ),
   setKeyEnabled: (id: string, enabled: boolean) =>
     request<void>(
       `/company-models/keys/${encodeURIComponent(id)}`,
@@ -81,6 +197,10 @@ export const companyModelsApi = {
     request<AccountModelStatus>(accountPath(id), { method: "POST" }),
   updateGrant: (
     id: string,
-    body: { token_allowance: number; enabled: boolean },
+    body: {
+      token_allowance: number;
+      enabled: boolean;
+      reconciliation_note?: string;
+    },
   ) => request<void>(accountPath(id), json("PATCH", body)),
 };

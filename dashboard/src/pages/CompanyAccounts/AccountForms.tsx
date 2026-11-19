@@ -28,6 +28,7 @@ interface Values {
   display_name: string;
   password: string;
   old_password: string;
+  evidence: string;
 }
 
 /** Keyed by operation in the parent: credentials are discarded when the drawer closes. */
@@ -69,6 +70,7 @@ export default function AccountForms({
           operation.account.account_id,
           operation.member.member_id,
           v.password,
+          v.evidence.trim(),
         );
       } else if (operation.kind === "member") {
         await memberApi.addMember(operation.account.account_id, {
@@ -181,6 +183,29 @@ export default function AccountForms({
               <Input maxLength={120} />
             </Form.Item>
           </>
+        )}
+        {operation.kind === "reset" && (
+          <Form.Item
+            name="evidence"
+            label={t("companyMembership.verificationEvidence")}
+            rules={[
+              { required: true, whitespace: true },
+              {
+                validator: (_, value) =>
+                  (value?.trim().length || 0) >= 20
+                    ? Promise.resolve()
+                    : Promise.reject(
+                        new Error(t("companyMembership.evidenceLength")),
+                      ),
+              },
+            ]}
+          >
+            <Input.TextArea
+              maxLength={2000}
+              showCount
+              autoSize={{ minRows: 3, maxRows: 7 }}
+            />
+          </Form.Item>
         )}
         {operation.kind === "password" && (
           <Form.Item

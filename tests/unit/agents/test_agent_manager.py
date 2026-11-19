@@ -1279,6 +1279,50 @@ async def test_history_backfill_refuses_while_agent_stream_is_active(
     assert manager.is_agent_active(agent_id) is False
 
 
+@pytest.mark.parametrize("request_kind", ["configurable", "cron", "team"])
+async def test_company_task_tracking_uses_acting_identity_and_cleans_up(
+    manager, monkeypatch, request_kind
+):
+    from octop.infra.company_accounts.client import CompanyClient
+    from octop.infra.gateway.process import build_harness_request
+
+    request = {"configurable": {"user": "456"}}
+    if request_kind == "cron":
+        request = build_harness_request(
+            thread_id="cron-thread",
+            user_id=456,
+            agent_id="qa-agent",
+            text="test",
+            source="dashboard",
+        )
+    elif request_kind == "team":
+        from octop.infra.agents.teams.team_manager import _chat_request_payload
+
+        request = _chat_request_payload(
+            SimpleNamespace(user="456", messages="test", configurable={}), "qa-agent"
+        )
+
+    manager._config = OctopConfig(company_auth_mode="client", company_auth_url="http://127.0.0.1")
+    monkeypatch.setattr(manager, "get_row", lambda _: SimpleNamespace(user_id=123))
+    events = []
+
+    @contextlib.asynccontextmanager
+    async def track(self, user_id):
+        events.append(("start", user_id))
+        try:
+            yield
+        finally:
+            events.append(("end", user_id))
+
+    monkeypatch.setattr(CompanyClient, "track_task", track)
+    with pytest.raises(RuntimeError):
+        async with manager._track_invocation("qa-agent", request):
+            assert manager.is_agent_active("qa-agent")
+            raise RuntimeError("invocation failed")
+    assert events == [("start", 456), ("end", 456)]
+    assert not manager.is_agent_active("qa-agent")
+
+
 @pytest.mark.asyncio
 async def test_waiting_agent_stream_prevents_next_history_backfill(
     manager: AgentManager,
@@ -2726,6 +2770,45 @@ def test_refresh_peer_entry_clears_empty_cards(manager: AgentManager) -> None:
     entry.metadata = {"quick_prompts": [{"title": "old"}]}
     manager._refresh_peer_entry(entry)
     assert "quick_prompts" not in entry.metadata
+
+
+@pytest.mark.parametrize("known_thread", [True, False])
+async def test_company_hitl_resume_tracks_thread_owner_not_expert_creator(
+    manager, monkeypatch, known_thread
+):
+    from octop.infra.company_accounts.client import CompanyClient
+
+    manager._config = OctopConfig(company_auth_mode="client", company_auth_url="http://127.0.0.1")
+    monkeypatch.setattr(manager, "get_row", lambda _: SimpleNamespace(user_id=123))
+    monkeypatch.setattr(
+        manager._repos.thread_repo,
+        "get",
+        lambda _: SimpleNamespace(user_id=456) if known_thread else None,
+    )
+    monkeypatch.setattr(manager, "_stream_model_label", lambda *args: "qa-model")
+    monkeypatch.setattr(manager, "_apply_pending_bootstrap_graph_refresh", lambda _: None)
+    tracked = []
+    executed = []
+
+    @contextlib.asynccontextmanager
+    async def track(self, user_id):
+        tracked.append(user_id)
+        yield
+
+    async def resume(*args):
+        executed.append(True)
+        yield {"type": "done"}
+
+    monkeypatch.setattr(CompanyClient, "track_task", track)
+    manager._harness_manager = SimpleNamespace(resume_hitl=resume)
+    if known_thread:
+        assert await _collect_async(manager.resume_hitl("qa", "thread", [])) == [{"type": "done"}]
+        assert tracked == [456] and executed == [True]
+    else:
+        with pytest.raises(OctopError):
+            await _collect_async(manager.resume_hitl("qa", "thread", []))
+        assert tracked == [] and executed == []
+    assert not manager.is_agent_active("qa")
 
 
 async def test_stream_and_resume_hitl_serialize_per_thread(

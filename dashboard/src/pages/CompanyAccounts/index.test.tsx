@@ -22,6 +22,11 @@ vi.mock("../../context/ThemeContext", () => ({
 vi.mock("../../api/modules/companyAccounts", () => ({
   companyAccountsApi: { list: state.list, devices: () => Promise.resolve([]) },
 }));
+vi.mock("../CompanyModels", () => ({
+  default: ({ initialAccountId }: { initialAccountId?: string }) => (
+    <div>model-customer:{initialAccountId}</div>
+  ),
+}));
 vi.mock("../CompanyContent", () => ({ default: () => null }));
 
 beforeEach(() => {
@@ -91,4 +96,30 @@ it("takes ordinary customers directly to their own authorization without operato
   expect(
     screen.queryByLabelText("companyAccounts.statusFilter"),
   ).not.toBeInTheDocument();
+});
+
+it("shows a restored customer's pending key task and opens that customer's model configuration", async () => {
+  const [account] = await state.list();
+  state.list.mockResolvedValue([
+    { ...account, model_restoration_task: "allocate_key" },
+  ]);
+  render(
+    <MemoryRouter>
+      <CompanyAccountsPage />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: /customer-login/ }),
+  );
+  expect(
+    screen.getAllByText("companyAccounts.restoration_allocate_key").length,
+  ).toBeGreaterThan(0);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "companyAccounts.openModelRestoration",
+    }),
+  );
+  expect(
+    await screen.findByText("model-customer:registered"),
+  ).toBeInTheDocument();
 });

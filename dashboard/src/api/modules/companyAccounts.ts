@@ -1,6 +1,7 @@
 import { request } from "../request";
 
 export interface CompanyMember {
+  origin?: "personal" | "company_created" | "unknown";
   member_id: string;
   user_id: number;
   username: string;
@@ -10,6 +11,17 @@ export interface CompanyMember {
   seat: number | null;
 }
 export interface CompanyAccount {
+  model_restoration_task?:
+    | "retire_old_key"
+    | "allocate_key"
+    | "review_allowance"
+    | "activate_allowance"
+    | null;
+  activation_request?: {
+    requested_at: number;
+    resolved_at: number | null;
+    requested_by_username: string;
+  } | null;
   account_id: string;
   name: string;
   contact: string;
@@ -50,6 +62,16 @@ const json = (method: string, body: unknown) => ({
   body: JSON.stringify(body),
 });
 export const companyAccountsApi = {
+  verifyOrigin: (
+    id: string,
+    mid: string,
+    origin: "personal" | "company_created",
+    evidence: string,
+  ) =>
+    request<void>(
+      `${path(id)}/members/${encodeURIComponent(mid)}/origin`,
+      json("POST", { origin, evidence }),
+    ),
   list: () => request<CompanyAccount[]>("/company-accounts"),
   create: (
     body: MemberDraft & { name: string; contact?: string; expires_at: number },
@@ -63,10 +85,15 @@ export const companyAccountsApi = {
       `${path(id)}/members/${encodeURIComponent(mid)}`,
       json("PATCH", { enabled }),
     ),
-  resetPassword: (id: string, mid: string, new_password: string) =>
+  resetPassword: (
+    id: string,
+    mid: string,
+    new_password: string,
+    evidence: string,
+  ) =>
     request<void>(
       `${path(id)}/members/${encodeURIComponent(mid)}/password`,
-      json("POST", { new_password }),
+      json("POST", { new_password, evidence }),
     ),
   devices: (id: string) => request<CompanyDevice[]>(`${path(id)}/sessions`),
   revoke: (id: string, sid: string) =>

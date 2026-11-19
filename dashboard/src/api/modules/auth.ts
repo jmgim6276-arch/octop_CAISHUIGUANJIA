@@ -51,6 +51,8 @@ export interface SsoIdentity {
 export interface OctopUser {
   company_auth_mode?: "local" | "authority" | "client";
   company_account?: {
+    access?: "full" | "restricted";
+    member_role?: "member" | "admin";
     account_name: string;
     expires_at: number;
     kind: "owner" | "member";

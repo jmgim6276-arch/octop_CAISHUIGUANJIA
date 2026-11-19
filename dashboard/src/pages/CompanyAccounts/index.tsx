@@ -30,6 +30,7 @@ import { clearAuthToken } from "../../api/request";
 import { apiErrorMessage } from "../../utils/apiError";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import AccountForms, { type AccountForm } from "./AccountForms";
+import OriginVerification from "./OriginVerification";
 import CompanyContentPanel from "../CompanyContent";
 import CompanyProgramPanel from "../CompanyProgram";
 import CompanyModelsPanel from "../CompanyModels";
@@ -56,6 +57,10 @@ export default function CompanyAccountsPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [operation, setOperation] = useState<AccountForm | null>(null);
+  const [originReview, setOriginReview] = useState<{
+    account: CompanyAccount;
+    member: CompanyMember;
+  } | null>(null);
   const currentSelection = useRef(selected);
   currentSelection.current = selected;
   const account = accounts.find((a) => a.account_id === selected);
@@ -128,7 +133,10 @@ export default function CompanyAccountsPage() {
       : "active";
   const rows = accounts.filter(
     (a) =>
-      (filter === "all" || status(a) === filter) &&
+      (filter === "all" ||
+        (filter === "modelRestoration"
+          ? !!a.model_restoration_task
+          : status(a) === filter)) &&
       `${a.name} ${a.contact} ${a.members.map((m) => m.username).join(" ")}`
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -144,6 +152,15 @@ export default function CompanyAccountsPage() {
     (operator || m.kind !== "owner") &&
     account && (
       <div className={styles.actions}>
+        <Tag>{t(`companyMembership.origin_${m.origin || "unknown"}`)}</Tag>
+        {operator && (m.origin || "unknown") === "unknown" && (
+          <Button
+            disabled={busy}
+            onClick={() => setOriginReview({ account, member: m })}
+          >
+            {t("companyMembership.verifyOrigin")}
+          </Button>
+        )}
         <Button
           onClick={() => setOperation({ kind: "reset", account, member: m })}
           disabled={busy}
@@ -241,7 +258,10 @@ export default function CompanyAccountsPage() {
             />
           )}
           {operator && section === "models" ? (
-            <CompanyModelsPanel onDirty={setContentDirty} />
+            <CompanyModelsPanel
+              onDirty={setContentDirty}
+              initialAccountId={selected || undefined}
+            />
           ) : operator && section === "program" ? (
             <CompanyProgramPanel onDirty={setContentDirty} />
           ) : operator && section === "content" ? (
@@ -334,6 +354,7 @@ export default function CompanyAccountsPage() {
                           onChange={setFilter}
                           options={[
                             "all",
+                            "modelRestoration",
                             "trial",
                             "active",
                             "trialExpired",
@@ -377,6 +398,13 @@ export default function CompanyAccountsPage() {
                             <span className={styles.rowHeading}>
                               <strong>{loginName(a)}</strong>
                               {badge(a)}
+                              {operator && a.model_restoration_task && (
+                                <Tag color="orange">
+                                  {t(
+                                    `companyAccounts.restoration_${a.model_restoration_task}`,
+                                  )}
+                                </Tag>
+                              )}
                             </span>
                             <span className={styles.muted}>
                               {t("companyAccounts.seats", {
@@ -418,7 +446,40 @@ export default function CompanyAccountsPage() {
                             <h2>{loginName(account)}</h2>
                             {badge(account)}
                           </div>
+                          {operator && account.model_restoration_task && (
+                            <Alert
+                              type="warning"
+                              showIcon
+                              message={t(
+                                `companyAccounts.restoration_${account.model_restoration_task}`,
+                              )}
+                              description={t("companyAccounts.restorationHint")}
+                              action={
+                                <Button onClick={() => setSection("models")}>
+                                  {t("companyAccounts.openModelRestoration")}
+                                </Button>
+                              }
+                            />
+                          )}
                           <dl className={styles.facts}>
+                            {account.activation_request &&
+                              !account.activation_request.resolved_at && (
+                                <div>
+                                  <dt>
+                                    {t("companyMembership.activationPending")}
+                                  </dt>
+                                  <dd>
+                                    {
+                                      account.activation_request
+                                        .requested_by_username
+                                    }{" "}
+                                    ·{" "}
+                                    {date(
+                                      account.activation_request.requested_at,
+                                    )}
+                                  </dd>
+                                </div>
+                              )}
                             <div>
                               <dt>{t("companyAccounts.licenseType")}</dt>
                               <dd>
@@ -691,6 +752,16 @@ export default function CompanyAccountsPage() {
             </>
           )}
         </main>
+        {originReview && (
+          <OriginVerification
+            {...originReview}
+            onClose={() => setOriginReview(null)}
+            onSaved={async () => {
+              setOriginReview(null);
+              await load();
+            }}
+          />
+        )}
         {operation && (
           <AccountForms
             operation={operation}

@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 
 from octop.api.deps import (
     ACCESS_TOKEN_RESPONSE_HEADER,
+    allows_restricted_company_session,
     authenticate_request,
     ensure_company_access,
     extract_raw_token,
@@ -55,7 +56,11 @@ def install(app: Any, server: Any) -> None:
             request.state.octop_user = authenticate_request(request, server)
             if raw and path != "/api/auth/logout":
                 await ensure_company_access(
-                    server, request.state.octop_user, raw, force=path == "/api/auth/me"
+                    server,
+                    request.state.octop_user,
+                    raw,
+                    force=path == "/api/auth/me",
+                    allow_restricted=allows_restricted_company_session(request),
                 )
         except OctopError as exc:
             # Middleware returns directly (skips FastAPI exception handlers).

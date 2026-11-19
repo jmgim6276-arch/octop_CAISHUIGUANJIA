@@ -1925,10 +1925,31 @@ class AgentManager:
                 self._ensure_reclaim_task()
 
     @asynccontextmanager
-    async def _track_invocation(self, agent_id: str) -> AsyncIterator[None]:
+    async def _track_invocation(
+        self, agent_id: str, request: dict[str, Any] | None = None
+    ) -> AsyncIterator[None]:
         await self._begin_invocation(agent_id)
         try:
-            yield
+            if self._config.company_auth_mode == "client":
+                from octop.infra.db.services import SharedServices
+
+                row = self.get_row(agent_id)
+                if row is None:
+                    raise self._unavailable_error(agent_id)
+                configurable = (request or {}).get("configurable") or {}
+                raw_user = (request or {}).get("user", configurable.get("user", row.user_id))
+                if isinstance(raw_user, str) and raw_user.isdigit():
+                    raw_user = int(raw_user)
+                if not isinstance(raw_user, int) or isinstance(raw_user, bool) or raw_user <= 0:
+                    raise OctopError(
+                        ErrorCode.COMPANY_SESSION_REVOKED, "company task member required"
+                    )
+                client = SharedServices(self._paths, self._config, self._repos).company_client
+                assert client is not None
+                async with client.track_task(raw_user):
+                    yield
+            else:
+                yield
         finally:
             self._end_invocation(agent_id)
 
@@ -1950,7 +1971,7 @@ class AgentManager:
         thread_id = str(request.get("thread_id") or "")
         async with (
             self._thread_execution_lock(agent_id, thread_id),
-            self._track_invocation(agent_id),
+            self._track_invocation(agent_id, request),
         ):
             if trace is not None:
                 trace.phase("queue", 0.0)
@@ -1984,7 +2005,7 @@ class AgentManager:
         """Non-streaming harness invocation (one-shot agent call)."""
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
-        async with self._track_invocation(agent_id):
+        async with self._track_invocation(agent_id, request):
             self._apply_pending_bootstrap_graph_refresh(agent_id)
             req = self._prepare_stream_request(agent_id, request)
             thread_id = str(req.get("thread_id") or thread_id_from_request(req) or "")
@@ -2007,9 +2028,13 @@ class AgentManager:
         """Resume a paused HITL interrupt for *thread_id*."""
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
+        request = None
+        if self._config.company_auth_mode == "client":
+            thread = self._repos.thread_repo.get(thread_id)
+            request = {"user": thread.user_id if thread is not None else None}
         async with (
             self._thread_execution_lock(agent_id, thread_id),
-            self._track_invocation(agent_id),
+            self._track_invocation(agent_id, request),
         ):
             self._apply_pending_bootstrap_graph_refresh(agent_id)
             with (

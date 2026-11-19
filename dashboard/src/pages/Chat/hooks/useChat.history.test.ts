@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { octopThreadsApi } from "../../../api/modules/octopThreads";
 import * as chatStore from "./chatStore";
 import { useChat } from "./useChat";
+// Load the real session module before act; cold dependency transformation is
+// unrelated to the history request/error behavior exercised below.
+import "./useSessions";
 
 const thread = "versioned-history-test";
 

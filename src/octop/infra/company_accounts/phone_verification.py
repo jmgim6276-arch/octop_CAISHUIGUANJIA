@@ -36,6 +36,10 @@ class PhoneVerification:
                 ErrorCode.COMPANY_PHONE_INVALID, "phone verification rejected"
             ) from None
 
+    def phone_hash(self, phone: str) -> str:
+        """Use the same server-salted identity for invitations and verified accounts."""
+        return self._digest("phone", self._phone(phone))
+
     async def issue(self, phone: str, source: str, *, client: httpx.AsyncClient) -> dict[str, Any]:
         phone = self._phone(phone)
         try:

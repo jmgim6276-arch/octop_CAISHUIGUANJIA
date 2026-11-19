@@ -22,6 +22,8 @@ from octop.infra.agents.providers.company_runtime import (
     CompanyHarnessManager,
     credential_model,
 )
+from octop.infra.company_accounts.client import CompanyClient
+from octop.infra.company_accounts.membership import CompanyMembership
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, COMPANY_PROVIDER
 from octop.infra.company_accounts.model_tokens import TemporaryCredential
 from octop.infra.company_accounts.models import CompanyCatalog, CompanyModels
@@ -30,8 +32,58 @@ from octop.infra.db.pool import SqlitePool
 from octop.infra.db.services import RepoBundle, SharedServices
 from octop.infra.errors import OctopError
 from octop.infra.users.manager import UserManager
+from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.paths import PathLayout
 from tests.unit.test_company_accounts import app_for, authority, provision  # noqa: F401
+
+
+async def test_runtime_clients_share_activity_count_and_cleanup_on_failure(connected_models):
+    remote, models, _ = connected_models
+    user, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    second = CompanyClient(remote.services, transport=remote.transport)
+    remote_user = models.accounts.users.get("fiction-owner")
+    repo = models.services.repos.company_membership_repo
+
+    def active():
+        return repo.task_status(remote_user.id, now=int(time.time()))["online_tasks"]
+
+    async with remote.track_task(user.id):
+        assert active() == 1
+        with pytest.raises(RuntimeError):
+            async with second.track_task(user.id):
+                assert active() == 2
+                raise RuntimeError("simulated invocation failure")
+        assert active() == 1
+    assert active() == 0
+
+
+async def test_idle_monitor_preserves_live_task_count_and_stops_after_logout(connected_models):
+    remote, models, _ = connected_models
+    user, ref = await remote.login("fiction-owner", "FictionalSecure617!")
+    remote_user = models.accounts.users.get("fiction-owner")
+    repo = models.services.repos.company_membership_repo
+    await remote.report_online_devices()
+    assert repo.task_status(remote_user.id, now=int(time.time())) == {
+        "online_tasks": 0,
+        "unknown_devices": 0,
+    }
+    async with remote.track_task(user.id):
+        await remote.report_online_devices()
+        assert repo.task_status(remote_user.id, now=int(time.time()))["online_tasks"] == 1
+    remote.start_activity_monitor()
+    first = remote._activity_monitor
+    remote.start_activity_monitor()
+    assert remote._activity_monitor is first
+    await remote.stop_activity_monitor()
+    assert first.done()
+    assert remote._activity_monitor is None
+    await remote.logout(ref, user.id)
+    assert remote.services.settings_repo.get("company:active:" + str(user.id)) is None
+    await remote.report_online_devices()
+    assert repo.task_status(remote_user.id, now=int(time.time())) == {
+        "online_tasks": 0,
+        "unknown_devices": 0,
+    }
 
 
 @pytest.fixture
@@ -74,6 +126,66 @@ async def connected_models(authority, tmp_path, monkeypatch):  # noqa: F811
     remote.transport = httpx.ASGITransport(app_for(server))
     yield remote, models, issued
     db.close()
+
+
+@pytest.mark.parametrize("authority_url", ["https://company.example", "http://127.0.0.1"])
+async def test_invitation_link_targets_pinned_https_authority(connected_models, authority_url):
+    remote, _, _ = connected_models
+    remote.url = authority_url
+    user, ref = await remote.login("fiction-owner", "FictionalSecure617!")
+    result = await remote.manage_membership(
+        ref, user.id, {"action": "invite", "phone": "13800000005"}
+    )
+    if authority_url.startswith("https:"):
+        assert (
+            result["invitation_url"] == authority_url + "/company-invite#token=" + result["token"]
+        )
+        assert "?token=" not in result["invitation_url"]
+    else:
+        assert result["invitation_url"] is None
+
+
+async def test_company_role_changes_preserve_identity_without_local_admin_access(connected_models):
+    from octop.api.common.agent import assert_agent_access_row, assert_agent_owner
+
+    remote, models, _ = connected_models
+    owner, original_ref = await remote.login("fiction-owner", "FictionalSecure617!")
+    member, _ = await remote.login("fiction-member", "FictionalSecure617!")
+    assert not owner.is_admin and not member.is_admin
+    assert user_has_permission(owner, "users") and not user_has_permission(member, "users")
+    assert not user_has_permission(owner, "backup")
+    private_agent = SimpleNamespace(user_id=member.id, is_shared=0)
+    for check in (assert_agent_access_row, assert_agent_owner):
+        with pytest.raises(OctopError):
+            check(private_agent, owner)
+        check(private_agent, member)
+    preferences = '{"personal-marker":"preserve-me"}'
+    remote.services.user_repo.set_preferences_json(owner.id, preferences)
+    # Simulate the local superuser mapping shipped before this change.
+    await remote.users.set_role(owner.username, "admin")
+    assert owner.is_admin
+    recovered, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    assert recovered.id == owner.id and not recovered.is_admin
+    authority_owner = models.accounts.users.get("fiction-owner")
+    authority_member = models.accounts.users.get("fiction-member")
+    membership = CompanyMembership(models.accounts)
+    handoff = membership.request_ownership(authority_owner, authority_member.id)
+    membership.accept_ownership(authority_member, handoff["transfer_id"])
+    with pytest.raises(OctopError):
+        await remote.verify(original_ref, owner.id, force=True)
+    demoted, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    promoted, _ = await remote.login("fiction-member", "FictionalSecure617!")
+    assert demoted.id == owner.id and promoted.id == member.id
+    assert not demoted.is_admin and not promoted.is_admin
+    assert not user_has_permission(demoted, "users")
+    assert user_has_permission(promoted, "users")
+    assert remote.services.user_repo.get(owner.id).preferences_json == preferences
+    membership.set_role(authority_member, authority_owner.id, "admin")
+    manager, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    assert not manager.is_admin and user_has_permission(manager, "users")
+    assert not user_has_permission(manager, "backup")
+    with pytest.raises(OctopError):
+        assert_agent_access_row(private_agent, manager)
 
 
 async def test_login_bootstraps_models_and_separates_member_credentials(connected_models):
@@ -119,6 +231,103 @@ async def test_bootstrap_preserves_personal_provider_and_active_model(connected_
     assert remote.services.settings_repo.get_active_model() == ("personal", "chosen")
     assert repo.get_by_name("personal").api_key == "personal-secret"
     assert remote.services.settings_repo.get("company:model:status:" + str(user.id)) == "ready"
+
+
+async def test_membership_switch_preserves_local_private_data_and_personal_model(
+    connected_models, tmp_path
+):
+    from octop.infra.company_accounts.phone_verification import PhoneVerification
+    from octop.infra.db.repos.customers import CustomerRepo
+
+    remote, models, _ = connected_models
+    accounts = models.accounts
+    await accounts.register(username="personal-switch", password="FictionalSecure617!")
+    authority_user = accounts.users.get("personal-switch")
+    phone = "13800000009"
+    phone_hash = PhoneVerification(accounts.services).phone_hash(phone)
+    with accounts.services.db.transaction() as connection:
+        connection.execute(
+            "UPDATE company_user_origins SET verified_phone_hash=? WHERE user_id=?",
+            (phone_hash, authority_user.id),
+        )
+    user, original_ref = await remote.login("personal-switch", "FictionalSecure617!")
+    services = remote.services
+    preferences = '{"personal-marker":"keep-through-transfer"}'
+    services.user_repo.set_preferences_json(user.id, preferences)
+    workspace = tmp_path / "private-business"
+    workspace.mkdir()
+    document = workspace / "业务资料.txt"
+    document.write_text("personal business content", encoding="utf-8")
+    services.agent_repo.create(
+        agent_id="private-switch-expert",
+        user_id=user.id,
+        name="Private expert",
+        config_json=json.dumps({"workspace_dir": str(workspace)}),
+    )
+    services.thread_repo.insert(
+        thread_id="private-switch-thread",
+        agent_id="private-switch-expert",
+        user_id=user.id,
+        channel_type="dashboard",
+        session_key="private-switch",
+    )
+    services.provider_repo.create(
+        name="personal-switch-provider",
+        kind="openai",
+        base_url="https://personal.invalid/v1",
+        api_key="fictional-personal-secret",
+    )
+    services.settings_repo.set_active_model("personal-switch-provider", "chosen")
+    business = CustomerRepo(services.db)
+    business_customer = business.create("customers", user.id, {"name": "本人业务客户"})
+    target, target_ref = await remote.login("fiction-owner", "FictionalSecure617!")
+    invitation = await remote.manage_membership(
+        target_ref, target.id, {"action": "invite", "phone": phone}
+    )
+    await remote.manage_membership(
+        original_ref, user.id, {"action": "accept", "token": invitation["token"]}
+    )
+    changed = await remote.manage_membership(
+        original_ref,
+        user.id,
+        {
+            "action": "transfer",
+            "token": invitation["token"],
+            "archive_confirmed": True,
+            "offline_confirmed": True,
+        },
+    )
+    assert changed["state"] == "completed"
+
+    for exit_again in (True, False):
+        current, ref = await remote.login("personal-switch", "FictionalSecure617!")
+        assert current.id == user.id
+        assert services.user_repo.get(user.id).preferences_json == preferences
+        assert services.agent_repo.get("private-switch-expert").user_id == user.id
+        assert services.thread_repo.get("private-switch-thread").user_id == user.id
+        assert document.read_text(encoding="utf-8") == "personal business content"
+        assert (
+            business.get("customers", current.id, business_customer["id"])["name"] == "本人业务客户"
+        )
+        assert business.get("customers", target.id, business_customer["id"]) is None
+        assert services.settings_repo.get_active_model() == ("personal-switch-provider", "chosen")
+        assert (
+            services.provider_repo.get_by_name("personal-switch-provider").api_key
+            == "fictional-personal-secret"
+        )
+        if exit_again:
+            state = await remote.manage_membership(ref, current.id, {"action": "state"})
+            result = await remote.manage_membership(
+                ref,
+                current.id,
+                {
+                    "action": "exit",
+                    "change_id": "qa-local-preservation-exit",
+                    "expected_version": state["membership_version"],
+                    "offline_confirmed": True,
+                },
+            )
+            assert result["state"] == "completed"
 
 
 @pytest.mark.parametrize("synchronous", [False, True])

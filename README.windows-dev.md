@@ -1,5 +1,15 @@
 # 财税管家 Windows 独立开发环境
 
+2026-11-18 客户归属与 Key 生命周期改造在 `codex/customer-membership-key-lifecycle`
+独立分支实施，尚未部署或发放。范围包括手机号邀请、个人成员转入/退出、主账号移交、
+Key 待退役/人工核对复用、客户与 Key 双向识别，以及恢复内置用户和登录方式入口。
+以 [批准设计](docs/customer-membership-key-design.html)、
+[实施与验收记录](docs/customer-membership-implementation.json) 和
+[接口说明](docs/company-membership-api.md) 为本轮依据。
+Windows 前一轮完整门禁、Linux 全量冻结版及后续定向回归已通过；最新任务归属修复仍在最终门禁中。
+隔离安装包属于测试产物，原生升级、界面验收和独立 PR 收尾尚未完成。
+下面 11 月 17 日的生产状态属于上一版，不代表本轮功能已上线。
+
 2026-11-16 公司模型自动接入已获实施授权，在独立分支 `codex/company-model-delivery` 开发。
 后台 Key 池、模型目录、手机号注册和客户端自动接入已随 `e40de217` 推送至独立 [PR #5](https://github.com/jmgim6276-arch/octop_CAISHUIGUANJIA/pull/5)，目标 `develop`，未合并。
 最终 Windows 完整提交检查通过（5357 项 Python 测试通过、242 项跳过，Ruff/Mypy、Go 测试/编译及前端生产构建通过）；

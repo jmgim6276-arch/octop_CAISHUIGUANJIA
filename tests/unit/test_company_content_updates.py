@@ -3,7 +3,7 @@
 import asyncio
 import base64
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -18,6 +18,30 @@ from octop.infra.errors import ErrorCode, OctopError
 from tests.unit.test_company_content_client import cache_fixture, release  # noqa: F401
 from tests.unit.test_company_content_install import installer_fixture  # noqa: F401
 from tests.unit.test_company_content_release import source_fixture  # noqa: F401
+
+
+async def test_restricted_login_skips_content_install_and_releases_edit_lock(
+    installer, monkeypatch
+):
+    user = SimpleNamespace(id=1)
+    accounts = SimpleNamespace(
+        login=AsyncMock(return_value=(user, "restricted-session")),
+        profile=Mock(return_value={"access": "restricted"}),
+    )
+    updates = ContentUpdates(installer.services, installer.manager)
+    updates.services = SimpleNamespace(company_client=accounts)
+    monkeypatch.setattr(
+        updates.installer, "state", Mock(side_effect=AssertionError("content read"))
+    )
+    download = AsyncMock(side_effect=AssertionError("content download"))
+    monkeypatch.setattr(updates, "download_service", download)
+    assert await updates.login("fiction-owner", "FictionalSecure617!") == (
+        user,
+        "restricted-session",
+    )
+    assert installer.manager._content_editors == 0
+    download.assert_not_awaited()
+    assert installer.manager.list_rows() == []
 
 
 async def test_http_mutation_and_update_are_mutually_exclusive(installer):

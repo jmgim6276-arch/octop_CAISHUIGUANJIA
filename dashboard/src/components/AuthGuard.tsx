@@ -91,6 +91,14 @@ export default function AuthGuard({ children }: AuthGuardProps) {
               return;
             }
             if (
+              me.company_auth_mode === "client" &&
+              me.company_account?.access === "restricted" &&
+              initialPath.current !== "/company-membership"
+            ) {
+              navigateRef.current("/company-membership", { replace: true });
+              return;
+            }
+            if (
               me.company_auth_mode !== "authority" &&
               initialPath.current === "/company-accounts"
             ) {

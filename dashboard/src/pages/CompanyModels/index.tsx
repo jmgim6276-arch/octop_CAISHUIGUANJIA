@@ -24,11 +24,14 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
 import CustomerGrant from "./CustomerGrant";
+import KeyPool from "./KeyPool";
 
 export default function CompanyModelsPanel({
   onDirty,
+  initialAccountId,
 }: {
   onDirty: (dirty: boolean) => void;
+  initialAccountId?: string;
 }) {
   const { t } = useTranslation();
   const zone = useServerTimezone();
@@ -39,6 +42,16 @@ export default function CompanyModelsPanel({
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [grantDirty, setGrantDirty] = useState(false);
+  const [keyDirty, setKeyDirty] = useState(false);
+  const [activeTab, setActiveTab] = useState("keys");
+  const [customerLookup, setCustomerLookup] = useState<{ accountId: string }>();
+  useEffect(() => {
+    if (initialAccountId) {
+      setCustomerLookup({ accountId: initialAccountId });
+      setActiveTab("customers");
+    }
+  }, [initialAccountId]);
+  const [keyLookup, setKeyLookup] = useState<{ keyId: string }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [keyForm] = Form.useForm<KeyDraft>();
@@ -65,9 +78,9 @@ export default function CompanyModelsPanel({
     void load();
   }, [load]);
   useEffect(() => {
-    onDirty(dirty || busy || grantDirty);
+    onDirty(dirty || busy || grantDirty || keyDirty);
     return () => onDirty(false);
-  }, [dirty, busy, grantDirty, onDirty]);
+  }, [dirty, busy, grantDirty, keyDirty, onDirty]);
   const mutate = async (work: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
     setError("");
@@ -137,6 +150,8 @@ export default function CompanyModelsPanel({
         <Empty description={t("companyModels.loadFailed")} />
       ) : (
         <Tabs
+          activeKey={activeTab}
+          onChange={setActiveTab}
           items={[
             {
               key: "keys",
@@ -223,62 +238,18 @@ export default function CompanyModelsPanel({
                       </div>
                     </Form>
                   )}
-                  {data.keys.length === 0 ? (
-                    <Empty description={t("companyModels.noKeys")} />
-                  ) : (
-                    <ul className={styles.rows}>
-                      {data.keys.map((key) => (
-                        <li key={key.key_id}>
-                          <div>
-                            <strong>{key.description || key.key_id}</strong>
-                            <p>
-                              {t("companyModels.keyId")}: {key.key_id} ·{" "}
-                              {key.workspace}
-                            </p>
-                            <p>
-                              {key.account_id
-                                ? t("companyModels.bound", {
-                                    account: key.account_id,
-                                  })
-                                : t("companyModels.unbound")}
-                            </p>
-                          </div>
-                          <div className={styles.actions}>
-                            <Tag>
-                              {t(
-                                key.enabled
-                                  ? "companyModels.enabled"
-                                  : "companyModels.disabled",
-                              )}
-                            </Tag>
-                            <Popconfirm
-                              title={t(
-                                key.enabled
-                                  ? "companyModels.disableConfirm"
-                                  : "companyModels.enableConfirm",
-                              )}
-                              onConfirm={() =>
-                                mutate(() =>
-                                  api.setKeyEnabled(key.key_id, !key.enabled),
-                                )
-                              }
-                            >
-                              <Button
-                                disabled={busy || dirty}
-                                danger={Boolean(key.enabled)}
-                              >
-                                {t(
-                                  key.enabled
-                                    ? "companyModels.disable"
-                                    : "companyModels.enable",
-                                )}
-                              </Button>
-                            </Popconfirm>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <KeyPool
+                    onChanged={() => void load()}
+                    onDirty={setKeyDirty}
+                    lookup={keyLookup}
+                    refreshKey={data}
+                    disabled={busy || dirty || grantDirty}
+                    mutate={mutate}
+                    onOpenCustomer={(id) => {
+                      setCustomerLookup({ accountId: id });
+                      setActiveTab("customers");
+                    }}
+                  />
                 </>
               ),
             },
@@ -528,7 +499,17 @@ export default function CompanyModelsPanel({
               key: "customers",
               label: t("companyModels.grants"),
               disabled: adding || editing || busy,
-              children: <CustomerGrant onDirty={setGrantDirty} />,
+              children: (
+                <CustomerGrant
+                  refreshKey={data}
+                  onDirty={setGrantDirty}
+                  lookup={customerLookup}
+                  onOpenKey={(keyId) => {
+                    setKeyLookup({ keyId });
+                    setActiveTab("keys");
+                  }}
+                />
+              ),
             },
           ]}
         />

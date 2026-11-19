@@ -412,6 +412,20 @@ export default function AvatarDropdown({
         <span>{t("account.changePassword")}</span>
       </button>
 
+      {user?.company_auth_mode === "client" && (
+        <button
+          type="button"
+          className={styles.menuItem}
+          onClick={() => {
+            setMenuOpen(false);
+            navigate("/company-membership");
+          }}
+        >
+          <Settings size={16} strokeWidth={1.8} />
+          <span>{t("companyMembership.myMembership")}</span>
+        </button>
+      )}
+
       {userCan(user, "update") && (
         <button
           type="button"

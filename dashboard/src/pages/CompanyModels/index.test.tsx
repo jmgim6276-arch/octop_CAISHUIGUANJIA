@@ -4,6 +4,7 @@ import CompanyModelsPanel from "./index";
 
 const state = vi.hoisted(() => ({
   overview: vi.fn(),
+  keys: vi.fn(),
   addKey: vi.fn(),
   publish: vi.fn(),
   t: (key: string) => key,
@@ -17,6 +18,7 @@ vi.mock("./CustomerGrant", () => ({ default: () => null }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.keys.mockResolvedValue({ keys: [], total: 0, offset: 0, limit: 25 });
   state.overview.mockResolvedValue({ keys: [], catalog: null, releases: [] });
 });
 

@@ -54,6 +54,16 @@ async def test_postgres_checkpoint_history_uses_graph_reader(
         messages, has_more = await _load_checkpoint_messages(harness, thread, limit=1, offset=1)
         assert [message.content for message in messages] == ["saved question"]
         assert not has_more
+        from octop.infra.history.stored_checkpoint import postgres_checkpoint_snapshot
+
+        exported, anchor = postgres_checkpoint_snapshot(
+            os.environ["OCTOP_TEST_DATABASE_URL"], thread
+        )
+        assert [entry["data"]["content"] for entry in exported] == [
+            "saved question",
+            "saved answer",
+        ]
+        assert anchor["configurable"]["thread_id"] == thread
     finally:
         await memory.adelete_thread(thread)
         memory.backend.purge_namespace()
