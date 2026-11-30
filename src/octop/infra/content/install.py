@@ -54,6 +54,9 @@ class ContentInstaller:
         return WorkspaceContent(self.root / "workspaces" / agent_id)
 
     def shared_source(self, release: VerifiedRelease) -> Path:
+        recovered = self.root / "cache" / "recovered" / release.catalog.version / "source"
+        if recovered.is_dir():
+            return recovered
         if self.public_root:
             public = self.public_root / "cache" / "releases" / release.catalog.version / "source"
             if public.is_dir():

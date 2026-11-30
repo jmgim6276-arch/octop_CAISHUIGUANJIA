@@ -151,6 +151,24 @@ Section
     DetailPrint "正在准备财税管家运行环境，请稍候…"
     ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --prepare-runtime "$INSTDIR\KXCZ-runtime.zip"' $0
     ${If} $0 != 0
+        IfSilent restore_after_probe
+        StrCpy $3 "$INSTDIR\portable\public-content\install-diagnostics.json"
+        StrCpy $4 "$DOCUMENTS\财税管家安装诊断.json"
+        StrCpy $5 "JSON|*.json"
+        IfFileExists "$3" ask_export 0
+        StrCpy $3 "$INSTDIR\runtime-prepare-error.log"
+        StrCpy $4 "$DOCUMENTS\财税管家安装诊断.txt"
+        StrCpy $5 "Text|*.txt"
+        IfFileExists "$3" 0 restore_after_probe
+        ask_export:
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION "运行环境准备失败。是否导出本次安装诊断？" IDNO restore_after_probe
+        nsDialogs::SelectFileDialog save "$4" "$5"
+        Pop $1
+        StrCmp $1 "" restore_after_probe
+        System::Call 'kernel32::CopyFileW(w r3, w r1, i 0) i .r2'
+        StrCmp $2 0 0 restore_after_probe
+        MessageBox MB_ICONEXCLAMATION "诊断报告保存失败，请检查目标目录是否可写。"
+        restore_after_probe:
         Call RestoreProgram
         SetErrorLevel 1
         Abort "运行环境准备失败，请重试安装。"

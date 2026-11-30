@@ -100,6 +100,11 @@ func previousPublicRuntime(programDir string) (string, error) {
 	}
 	previous := filepath.Join(programDir, name, "portable")
 	info, err := os.Stat(filepath.Join(previous, "public-content"))
+	if os.IsPermission(err) {
+		// The retained backup may have an ACL from an older installer account.
+		// The preparer can still verify the new bundle independently.
+		return previous, nil
+	}
 	if os.IsNotExist(err) {
 		return "", nil
 	}
