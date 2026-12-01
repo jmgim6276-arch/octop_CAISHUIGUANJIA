@@ -3,8 +3,10 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -73,6 +76,10 @@ func startOctop(root string, port int) (*exec.Cmd, error) {
 }
 
 func startOctopWithHome(root string, port int, home string) (*exec.Cmd, error) {
+	return startBackend(root, port, home, nil)
+}
+
+func startBackend(root string, port int, home string, bindFailure chan<- error) (*exec.Cmd, error) {
 	py := pythonExe(root)
 	launch := filepath.Join(root, "launch.py")
 	// Omit --host/--port. `octop run` writes those flags back to config.json.
@@ -104,6 +111,9 @@ func startOctopWithHome(root string, port int, home string) (*exec.Cmd, error) {
 	} else if runtime.GOOS != "windows" {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
+	}
+	if bindFailure != nil && runtime.GOOS == "windows" {
+		cmd.Stderr = &bindDiagnostic{notify: bindFailure}
 	}
 	if err := startOwnedProcess(cmd); err != nil {
 		return nil, err
@@ -250,10 +260,15 @@ func listenProbe(host string, port int) (bool, error) {
 		_ = ln.Close()
 		return false, nil
 	}
-	if isAddressInUse(err) {
+	if skippablePortError(host, err) {
+		log.Printf("skipping listen candidate %s:%d: %v", host, port, err)
 		return true, nil
 	}
 	return false, err
+}
+
+func skippablePortError(host string, err error) bool {
+	return isAddressInUse(err) || (runtime.GOOS == "windows" && net.ParseIP(probeHost(host)).IsLoopback() && errors.Is(err, syscall.Errno(10013)))
 }
 
 // A profile fingerprint is an instance-selection hint, not an authentication token.
@@ -323,4 +338,35 @@ func dashboardURL(host string, port int) string {
 		host = "[" + host + "]"
 	}
 	return fmt.Sprintf("http://%s:%d/", host, port)
+}
+
+// Uvicorn reports socket bind errors on stderr. Retain only a bounded partial
+// line and pass only the numeric reason to the desktop. Other startup errors
+// must not trigger a port change.
+type bindDiagnostic struct {
+	tail   string
+	notify chan<- error
+}
+
+func (d *bindDiagnostic) Write(p []byte) (int, error) {
+	line := d.tail + strings.ToLower(string(p))
+	for _, part := range strings.Split(line, "\n") {
+		if !strings.Contains(part, "bind") {
+			continue
+		}
+		for _, code := range []string{"10013", "10048"} {
+			if strings.Contains(part, "winerror "+code) || strings.Contains(part, "errno "+code) {
+				select {
+				case d.notify <- fmt.Errorf("backend bind WinError %s", code):
+				default:
+				}
+			}
+		}
+	}
+	line = line[strings.LastIndex(line, "\n")+1:]
+	if len(line) > 512 {
+		line = line[len(line)-512:]
+	}
+	d.tail = line
+	return len(p), nil
 }

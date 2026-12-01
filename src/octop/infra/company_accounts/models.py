@@ -17,7 +17,9 @@ from octop.infra.company_accounts.model_tokens import (
     workspace_origin,
 )
 from octop.infra.company_accounts.model_validation import validate_tool_roundtrip
+from octop.infra.company_accounts.phone_verification import PhoneVerification
 from octop.infra.company_accounts.service import CompanyAccounts
+from octop.infra.company_accounts.sms import SmsError, normalize_phone
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_ulid
@@ -205,8 +207,20 @@ class CompanyModels:
         limit: int = 25,
     ) -> dict[str, Any]:
         self.accounts.require_operator(actor)
+        try:
+            phone = normalize_phone(search)
+        except SmsError:
+            phone = ""
         return self.repo.key_page(
-            search=search, lifecycle=lifecycle, account_id=account_id, offset=offset, limit=limit
+            verified_phone_hash=PhoneVerification(self.services).phone_hash(phone)
+            if phone
+            else None,
+            masked_phone=phone[:3] + "****" + phone[-4:] if phone else None,
+            search=search,
+            lifecycle=lifecycle,
+            account_id=account_id,
+            offset=offset,
+            limit=limit,
         )
 
     def pending_issuance(self, actor: User, key_id: str) -> list[dict[str, Any]]:

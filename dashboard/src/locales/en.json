@@ -1,7 +1,9 @@
 {
   "companyModels": {
     "unknown": "Unverified",
-    "searchKeys": "Search customer, owner, Key ID or note",
+    "searchKeys": "Search by member login, full phone number, customer, Key ID or remark",
+    "matchedMember": "Matched member",
+    "memberEnterpriseKey": "Key currently assigned to this member’s company",
     "lifecycleFilter": "Key lifecycle",
     "allLifecycles": "All lifecycles",
     "noMatchingKeys": "No matching keys. Adjust the search or add a key.",
@@ -7462,6 +7464,7 @@
     "phone": "Mobile number (mainland China)",
     "smsCode": "SMS code",
     "sendSms": "Send code",
+    "verifyBeforeSms": "Complete the verification above first",
     "smsRetry": "Resend in {{seconds}}s",
     "smsSent": "Code sent. Valid for 5 minutes.",
     "smsExpired": "Code expired. Request a new one.",

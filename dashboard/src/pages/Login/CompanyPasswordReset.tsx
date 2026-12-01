@@ -84,6 +84,7 @@ export default function CompanyPasswordReset() {
       });
       setRetryAt(Date.now() + result.retry_after * 1000);
     } catch (err) {
+      setRetryAt(Date.now() + 60000);
       setError(apiErrorMessage(err, t("apiErrors.COMPANY_SMS_UNAVAILABLE"), t));
     } finally {
       pending.current = false;
@@ -142,7 +143,14 @@ export default function CompanyPasswordReset() {
       disabled={busy || sending}
       onFinish={resetPassword}
       onValuesChange={(changed) => {
-        if ("phone" in changed) setProof(null);
+        if ("phone" in changed) {
+          setProof(null);
+          setReady(false);
+          setRetryAt(0);
+          setReset((value) => value + 1);
+          setError("");
+          form.setFieldValue("sms_code", "");
+        }
       }}
     >
       {error && <Alert type="error" showIcon message={error} />}
@@ -202,6 +210,9 @@ export default function CompanyPasswordReset() {
             ? t("companyAccounts.smsRetry", { seconds })
             : t("companyAccounts.sendSms")}
         </Button>
+        {available && !ready && !proof && seconds === 0 && (
+          <div>{t("companyAccounts.verifyBeforeSms")}</div>
+        )}
       </Form.Item>
       <Form.Item
         name="sms_code"

@@ -642,6 +642,29 @@ async def test_key_search_http_pagination_metadata_and_operator_boundary(authori
         assert row["account_id"] == account["account_id"]
         assert row["lifecycle"] == "bound"
         assert "encrypted_key" not in row and "sk-fiction" not in page.text
+        from octop.infra.company_accounts.membership import CompanyMembership
+
+        await provision(svc, admin, "lookup-member", account["account_id"])
+        member = svc.users.get("lookup-member")
+        phone = "13912345678"
+        CompanyMembership(svc).bind_phone(member, **phone_draft(svc, phone, ready=False))
+        endpoint = "/api/company-models/keys/search"
+        for search in (phone, "lookup-member", "lookup-one"):
+            result = await http.post(endpoint, json={"search": search}, headers=headers)
+            assert result.status_code == 200, result.text
+            assert result.json()["total"] == 1
+            hit = result.json()["keys"][0]
+            assert hit["key_id"] == "lookup-one"
+            assert hit["account_id"] == account["account_id"]
+            assert hit["owner_username"] == "fiction-owner"
+            if search != "lookup-one":
+                assert hit["matched_members"][0]["username"] == member.username
+            if search == phone:
+                assert hit["matched_members"][0]["masked_phone"] == "139****5678"
+            assert phone not in result.text
+        partial = await http.post(endpoint, json={"search": phone[-4:]}, headers=headers)
+        assert partial.json()["total"] == 0
+        assert (await http.post(endpoint, json={"search": phone})).status_code == 401
         filtered = await http.get(
             "/api/company-models/keys", params={"lifecycle": "available"}, headers=headers
         )

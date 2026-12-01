@@ -265,39 +265,77 @@ func (a *App) boot() {
 		a.showDashboard(existing)
 		return
 	}
-	port, err := chooseFreePort(host, preferred)
-	if err != nil {
-		var busy noFreePortError
-		var bind cannotBindError
-		switch {
-		case errors.As(err, &busy):
-			a.setStatus(desktopText(locale, copyErrorNoFreePort, busy.From, busy.To))
-		case errors.As(err, &bind):
-			a.setStatus(desktopText(locale, copyErrorCannotBind, bind.Host, bind.Port, bind.Err.Error()))
-		default:
-			a.setStatus(err.Error())
+	start := preferred
+	deadline, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var port int
+	var base string
+	for attempt := 1; ; attempt++ {
+		port, err = firstFreePort(preferred, func(candidate int) (bool, error) {
+			if candidate < start {
+				return true, nil
+			}
+			used, probeErr := listenProbe(host, candidate)
+			if probeErr != nil {
+				return false, cannotBindError{Host: probeHost(host), Port: candidate, Err: probeErr}
+			}
+			return used, nil
+		})
+		if err != nil {
+			var busy noFreePortError
+			var bind cannotBindError
+			switch {
+			case errors.As(err, &busy):
+				a.setStatus(desktopText(locale, copyErrorNoFreePort, busy.From, busy.To))
+			case errors.As(err, &bind):
+				a.setStatus(desktopText(locale, copyErrorCannotBind, bind.Host, bind.Port, bind.Err.Error()))
+			default:
+				a.setStatus(err.Error())
+			}
+			return
 		}
-		return
-	}
-	a.mu.Lock()
-	if a.quitting {
+		a.mu.Lock()
+		if a.quitting {
+			a.mu.Unlock()
+			return
+		}
+		failures := make(chan error, 1)
+		cmd, startErr := startBackend(root, port, octopHome(), failures)
+		a.cmd = cmd
 		a.mu.Unlock()
-		return
-	}
-	cmd, err := startOctop(root, port)
-	a.cmd = cmd
-	a.mu.Unlock()
-	if err != nil {
-		a.setStatus(err.Error())
-		return
-	}
-	base := dashboardURL(host, port)
-	a.setStatus(desktopText(locale, copyStatusStartingService))
-	if err := waitHealth(ctx, locale, base, 2*time.Minute); err != nil {
-		if ctx.Err() == nil {
-			a.setStatus(err.Error())
+		if startErr != nil {
+			a.setStatus(startErr.Error())
+			return
 		}
-		return
+		base = dashboardURL(host, port)
+		a.setStatus(desktopText(locale, copyStatusStartingService))
+		var bindErr error
+		for bindErr == nil && !octopAlreadyRunning(base) {
+			select {
+			case <-deadline.Done():
+				if ctx.Err() == nil {
+					a.setStatus(formatHealthWaitError(locale, base, 2*time.Minute, deadline.Err(), 0).Error())
+				}
+				return
+			case bindErr = <-failures:
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+		if bindErr == nil {
+			break
+		}
+		log.Printf("backend port %d attempt %d: %v", port, attempt, bindErr)
+		a.mu.Lock()
+		if a.cmd == cmd {
+			stopOctop(cmd)
+			a.cmd = nil
+		}
+		a.mu.Unlock()
+		if attempt >= 3 || deadline.Err() != nil {
+			a.setStatus(bindErr.Error())
+			return
+		}
+		start = port + 1
 	}
 	a.mu.Lock()
 	if a.quitting {
@@ -473,6 +511,13 @@ func main() {
 		}
 		return
 	}
+	instance, instanceErr := acquireProfileInstance(octopHome())
+	if instanceErr != nil {
+		log.Fatal(instanceErr)
+	}
+	if instance == nil {
+		return
+	}
 	store := &settingsStore{cur: loadSettings()}
 	api := &App{
 		store: store,
@@ -577,7 +622,14 @@ func main() {
 	// fast backend reconnect. Start boot only after the shell runtime is ready.
 	var bootOnce sync.Once
 	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
-		bootOnce.Do(func() { go api.boot() })
+		bootOnce.Do(func() {
+			go instance.watch(func() {
+				if !api.isQuitting() {
+					restoreMainAfterDockClick(win, settingsWin)
+				}
+			})
+			go api.boot()
+		})
 	})
 
 	err := app.Run()
