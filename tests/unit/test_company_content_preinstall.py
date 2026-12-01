@@ -102,3 +102,35 @@ def test_migration_validation_uses_a_copy(tmp_path):
     before = original.read_bytes()
     preinstall.validate_database_copy(original)
     assert original.read_bytes() == before
+
+
+def test_install_probe_reports_failed_import_without_retry(tmp_path):
+    import sys
+
+    from octop.infra.content.runtime import _PYTHON_PROBE, _probe
+
+    report = []
+    assert not _probe(
+        [sys.executable, "-I", "-c", _PYTHON_PROBE, "json", "missing_kxcz_probe_fixture", "sys"],
+        tmp_path,
+        10,
+        report,
+    )
+    assert len(report) == 1
+    assert report[0]["modules_started"] == ["json", "missing_kxcz_probe_fixture", "sys"]
+    assert "ModuleNotFoundError" in report[0]["error"]
+
+
+def test_install_probe_timeout_is_bounded(tmp_path, monkeypatch):
+    import subprocess
+
+    from octop.infra.content.runtime import _probe
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("python", 1, output=b"KXCZ_CHECK pandas\n")
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    report = []
+    assert not _probe(["python"], tmp_path, 1, report)
+    assert [step["attempt"] for step in report] == [1, 2]
+    assert report[-1]["modules_started"] == ["pandas"]

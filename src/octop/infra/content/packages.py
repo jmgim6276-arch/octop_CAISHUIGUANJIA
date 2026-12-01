@@ -29,6 +29,9 @@ class OfficialPackages:
         self.public_versions = store_path(public_versions) if public_versions else None
 
     def version_root(self, version: str) -> Path:
+        recovered = self.root / "recovered" / version
+        if recovered.is_dir():
+            return recovered
         public_versions = self.public_versions
         pointer = self.root / "active.json"
         if public_versions is None and pointer.is_file():
@@ -73,15 +76,29 @@ class OfficialPackages:
                             data
                         )
         files["packages.json"] = canonical_json(rows)
-        destination = self.version_root(release.catalog.version)
+        version = release.catalog.version
+        try:
+            self._prepare_tree(self.version_root(version), files)
+        except PermissionError:
+            atomic_new_tree(self.root / "recovered" / version, files)
+
+    @staticmethod
+    def _prepare_tree(destination: Path, files: dict[str, bytes]) -> None:
         if destination.exists():
             # Re-entry after an interrupted activation must not trust a corrupted view.
-            observed = set()
-            for item in (destination, *destination.rglob("*")):
-                if item.is_symlink() or item.is_junction():
+            def raise_walk_error(error: OSError) -> None:
+                raise error
+
+            observed: set[str] = set()
+            for directory, dirs, names in destination.walk(on_error=raise_walk_error):
+                if any(
+                    item.is_symlink() or item.is_junction()
+                    for item in (directory, *(directory / d for d in dirs + names))
+                ):
                     raise ContentError("official package projection contains a link")
-                if item.is_file():
-                    observed.add(item.relative_to(destination).as_posix())
+                observed.update(
+                    (directory / name).relative_to(destination).as_posix() for name in names
+                )
             if observed != files.keys():
                 raise ContentError("official package projection inventory changed")
             for relative, data in files.items():

@@ -18,7 +18,7 @@ from .catalog import ContentError, parse_json
 from .client import ReleaseCache
 from .download import ContentDownload
 from .install import ContentInstaller
-from .release import MAX_ARCHIVE_BYTES, version_tuple
+from .release import MAX_ARCHIVE_BYTES, verify_descriptor, version_tuple
 from .runtime import bundle_capabilities, capabilities, trusted_keys
 
 logger = logging.getLogger(__name__)
@@ -58,23 +58,32 @@ class ContentUpdates:
             if active:
                 # Another local member already chose this version. Joining must not
                 # silently upgrade or downgrade the other members' shared content.
-                verified = await asyncio.to_thread(download.cache.load, active)
+                try:
+                    verified = await asyncio.to_thread(download.cache.load, active)
+                except (FileNotFoundError, PermissionError):
+                    # Fetch only the exact active version. Other members may still
+                    # depend on it; a changed server head cannot replace it here.
+                    verified = await download.restore(user.id, session, active)
             else:
                 root = Path(self.services.config.company_content_bundle_dir)
                 if not root.is_absolute():
                     root = self.services.paths.root / root
-                payload = await asyncio.to_thread(
-                    read_bounded, root / "content.zip", MAX_ARCHIVE_BYTES
-                )
                 envelope = await asyncio.to_thread(read_bounded, root / "release.json", 65_536)
-                verified = await asyncio.to_thread(download.cache.stage, payload, envelope)
+                bundled = verify_descriptor(envelope, download.cache.trusted_keys).release
                 latest = await download.check(user.id, session)
                 if not latest:
                     raise ContentError("no published company content is available")
-                if latest["version"] != verified.catalog.version:
+                if version_tuple(latest["version"]) < version_tuple(bundled.version):
+                    raise ContentError("published content is older than bundled content")
+                if latest["version"] != bundled.version:
                     verified = await download.download(user.id, session, latest["version"])
-                elif latest["signature"]["release"] != verified.descriptor.model_dump():
-                    raise ContentError("bundled and published release identities disagree")
+                else:
+                    if latest["signature"]["release"] != bundled.model_dump():
+                        raise ContentError("bundled and published release identities disagree")
+                    payload = await asyncio.to_thread(
+                        read_bounded, root / "content.zip", MAX_ARCHIVE_BYTES
+                    )
+                    verified = await asyncio.to_thread(download.cache.stage, payload, envelope)
             await accounts.verify(session, user.id, force=True)
             await self.installer.apply(
                 verified, user.id, baseline_release=verified if active else None

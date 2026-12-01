@@ -263,6 +263,8 @@ def inventory_files(root: Path) -> dict[str, ContentFile]:
         raise ContentError("content root cannot be a link")
 
     def walk_error(error: OSError) -> None:
+        if isinstance(error, PermissionError):
+            raise error
         raise ContentError("cannot read content directory") from error
 
     for directory, folders, names in os.walk(root, followlinks=False, onerror=walk_error):
@@ -310,6 +312,8 @@ def validate_source(root: Path) -> ContentCatalog:
         if manifest.is_symlink() or manifest.stat().st_size > 8 * 1024 * 1024:
             raise ContentError("invalid manifest file")
         catalog = ContentCatalog.model_validate(parse_json(manifest.read_bytes()))
+    except PermissionError:
+        raise
     except (ValueError, OSError) as exc:
         raise ContentError("invalid catalog.json") from exc
     actual = inventory_files(root)
