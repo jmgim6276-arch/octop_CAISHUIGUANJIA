@@ -20,10 +20,10 @@ from deepagents.middleware.filesystem import FilesystemPermission
 from langchain_core.tools import StructuredTool
 from langgraph.config import get_config
 from octop_harness.backends.workspace import BackendWorkspace
-from octop_harness.middleware.filesystem_guard import filesystem_guard_block_reason
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from octop.i18n import tr
+from octop.infra.agents.workspace.file_policy import WorkspaceFilePolicy
 
 TOOL_NAME = "run_tax_calculation"
 RESOURCE_DIR = "tools/wuwen/税费计算-wuwen/scripts"
@@ -48,6 +48,16 @@ class TaxCalculationInput(BaseModel):
         default=None,
         description="User confirmed an ordinary domestic sale without exemption, relief, differential taxation or another special scheme; do not infer this from silence.",
     )
+
+    @field_validator("taxpayer_type", mode="before")
+    @classmethod
+    def normalize_general_taxpayer(cls, value: Any) -> Any:
+        return "general" if value == "一般纳税人" else value
+
+    @field_validator("calculation_method", mode="before")
+    @classmethod
+    def normalize_general_method(cls, value: Any) -> Any:
+        return "general" if value in ("一般计税", "一般计税方法") else value
 
     @field_validator("amount", "rate", mode="before")
     @classmethod
@@ -104,24 +114,7 @@ class TaxCalculationWorkflow:
     ) -> None:
         self.workspace = workspace
         self.locale = locale
-        # A path-scoped interrupt must fall back to normal approved file tools.
-        self.permissions = [
-            FilesystemPermission(
-                operations=list(rule.operations),
-                paths=list(rule.paths),
-                mode="deny" if rule.mode == "interrupt" else rule.mode,
-            )
-            for rule in permissions or []
-        ]
-
-    def allowed(self, tool_name: str, path: str) -> bool:
-        paths = (path, str(self.workspace.resolve_path(path)))
-        return not any(
-            filesystem_guard_block_reason(
-                self.permissions, tool_name=tool_name, params={"file_path": value}
-            )
-            for value in paths
-        )
+        self.allowed = WorkspaceFilePolicy(workspace, permissions).allowed
 
     async def run(self, data: TaxCalculationInput) -> dict[str, Any]:
         timing: dict[str, float] = {}

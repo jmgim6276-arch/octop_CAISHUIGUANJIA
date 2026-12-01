@@ -1457,6 +1457,18 @@
     "path_outside_root": "The file path is outside this expert's storage root, so it cannot be read or written. Use a path under the storage root, or widen the storage root in expert settings (on Windows, set an explicit drive path such as D:/octop-data)."
   },
   "chat": {
+    "stagePreparing": "Preparing your reply",
+    "stageModel": "Preparing the response",
+    "stageTool": "Running a tool",
+    "stageFile": "Generating files",
+    "retryDeliverables": "Reload files for this reply",
+    "fileUnavailable": "Could not open the file. Please try again.",
+    "turnDeliverables": "Created {{created}} files, updated {{updated}}",
+    "createdFile": "New",
+    "updatedFile": "Updated",
+    "openNativeFile": "Open in desktop app",
+    "previewFile": "Preview",
+    "downloadFile": "Download",
     "sharedExpert": {
       "banner": "Shared expert · provided by {{name}}",
       "flag": "Shared"

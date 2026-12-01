@@ -4086,6 +4086,11 @@ class AgentManager:
         agent_override = cfg.get("security") if isinstance(cfg.get("security"), dict) else None
         policy = SecurityPolicy.merge(global_policy, agent_override)
 
+        from functools import partial
+
+        from octop.infra.agents.workspace.file_policy import WorkspaceFilePolicy
+
+        document_policy = WorkspaceFilePolicy(ws, policy.resolve_permissions())
         from octop.infra.agents.middleware.binary_read_guard import BinaryReadGuardMiddleware
         from octop.infra.agents.middleware.browser_profile import BrowserProfileMiddleware
         from octop.infra.agents.middleware.octop_ui_offload import OctopUiOffloadMiddleware
@@ -4124,6 +4129,15 @@ class AgentManager:
             ThreadArtifactsMiddleware(
                 thread_repo=self._repos.thread_repo,
                 workspace_dir=harness_workspace,
+                can_read=partial(document_policy.allowed, "read_file"),
+                owner_id=row.user_id,
+                profile=(
+                    self._paths.root
+                    if harness_workspace == workspace_dir
+                    and row.user_id is not None
+                    and not row.is_shared
+                    else None
+                ),
                 agent_id=row.agent_id,
             ),
             OctopUiOffloadMiddleware(),
@@ -4144,7 +4158,38 @@ class AgentManager:
             tax_workflow_enabled,
         )
 
-        if not team_host and tax_workflow_enabled(cfg):
+        manifest_id = ""
+        if (
+            not team_host
+            and isinstance(backend, dict)
+            and backend.get("type") in {"local_shell", "filesystem"}
+        ):
+            try:
+                manifest = json.loads(ws.read_text(".kxcz/manifest.json") or "{}")
+                if isinstance(manifest, dict):
+                    manifest_id = str(manifest.get("id") or "")
+            except (OSError, ValueError, TypeError):
+                pass
+        financial_expert = (
+            manifest_id == "kxcz-financial-analysis"
+            and isinstance(backend, dict)
+            and backend.get("virtual_mode") is True
+            and not row.is_shared
+        )
+        fixed_vat = (
+            tax_workflow_enabled(cfg)
+            if "tax_calculation_workflow" in cfg
+            else manifest_id == "kxcz-tax-calculation"
+        )
+        if financial_expert:
+            from octop.infra.agents.invoice_reconciliation import build_invoice_tool
+            from octop.infra.agents.middleware.financial_report import FinancialReportMiddleware
+
+            agent_middleware.append(FinancialReportMiddleware())
+
+            merged_tools.append(build_invoice_tool(ws, document_policy))
+
+        if not team_host and fixed_vat:
             merged_tools.append(
                 build_tax_calculation_tool(ws, permissions=policy.resolve_permissions())
             )
@@ -4171,7 +4216,7 @@ class AgentManager:
         if not team_host and not bootstrap_marker_exists(ws):
             system_prompt = None
             memory = ()
-        elif not team_host and tax_workflow_enabled(cfg):
+        elif not team_host and fixed_vat:
             system_prompt = (system_prompt or "") + (
                 "\nFixed VAT pilot workflow: honor the expert's business-guide requirements first. "
                 "Read COMMON.md and 资料清单.md once, then tools/wuwen/税费计算-wuwen/SKILL.md "
@@ -4189,6 +4234,17 @@ class AgentManager:
                 "applicability: state that this is a calculation under the user's confirmed assumptions, "
                 "with local rule references pending independent current-policy verification. "
                 "For unsupported scope use the existing full skill."
+            )
+
+        if not team_host and bootstrap_marker_exists(ws) and financial_expert:
+            system_prompt = (system_prompt or "") + (
+                "\n对于已上传发票台账的逐行价税核对和逐期汇总，优先用 reconcile_invoice_ledger，"
+                "传入用户上传路径和要求的 outputs Markdown 路径。成功回执已核对金额且已回读终版，"
+                "直接交付回执的汇总、差异行与文件。工具明确不适用时再按具体原因使用相应技能。"
+                "经营报告仅按本次要求选择技能，按需读取正文。已有任务数据和明确保存路径时，"
+                "合并独立读取，一次整理报告、核对关键数值并写入。成功后直接回复，"
+                "无新疑点无需反复读回文件、扫描目录、调用浏览器或发起联网检索。"
+                "任务要求外部依据、时效核验或提供的数据有缺口时，继续按业务要求核实。"
             )
 
         mcp_server_configs: dict[str, Any] = {}
@@ -4334,22 +4390,34 @@ class AgentManager:
                 disabled = set(host_tools_disabled(disabled))
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
-        if (
-            tax_workflow_enabled(cfg)
-            and applied.interrupt_on
-            and "write_file" in applied.interrupt_on
-        ):
-            applied = replace(
-                applied,
-                interrupt_on={
-                    **applied.interrupt_on,
-                    TAX_CALCULATION_TOOL: applied.interrupt_on["write_file"],
-                },
-            )
         applied = self._apply_team_host_config(applied, row)
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None
         )
+        composite = [
+            name
+            for name, enabled in (
+                (TAX_CALCULATION_TOOL, fixed_vat),
+                ("reconcile_invoice_ledger", financial_expert),
+            )
+            if enabled
+        ]
+        if composite and applied.interrupt_on:
+            for operation in ("write_file", "read_file"):
+                if operation in applied.interrupt_on:
+                    applied = replace(
+                        applied,
+                        interrupt_on={
+                            **dict.fromkeys(composite, applied.interrupt_on[operation]),
+                            **applied.interrupt_on,
+                        },
+                    )
+        if composite and {"read_file", "write_file"}.intersection(
+            getattr(applied, "tools_disabled", ()) or ()
+        ):
+            applied = replace(
+                applied, tools_disabled=frozenset((*applied.tools_disabled, *composite))
+            )
         interrupt_on = apply_session_bypass(applied.interrupt_on, self._hitl_session_store)
         if interrupt_on is not applied.interrupt_on:
             applied = replace(applied, interrupt_on=interrupt_on)

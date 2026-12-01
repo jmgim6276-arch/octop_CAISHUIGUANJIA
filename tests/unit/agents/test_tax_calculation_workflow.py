@@ -134,3 +134,14 @@ def test_invalid_amounts_are_rejected():
     for value in (True, "NaN", "Infinity", "-1", "1.001"):
         with pytest.raises(ValidationError):
             _input(amount=value)
+
+
+def test_chinese_taxpayer_and_method_preserve_supported_scope() -> None:
+    from octop.infra.agents.tax_calculation import TaxCalculationInput
+
+    values = TaxCalculationInput(taxpayer_type="一般纳税人", calculation_method="一般计税")
+    assert values.taxpayer_type == values.calculation_method == "general"
+    assert values.standard_domestic_scope is None
+    special = TaxCalculationInput(taxpayer_type="小规模纳税人", calculation_method="简易计税")
+    assert special.taxpayer_type == "小规模纳税人"
+    assert special.calculation_method == "简易计税"

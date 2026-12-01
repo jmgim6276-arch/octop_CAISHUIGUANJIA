@@ -95,3 +95,20 @@ export function chatGeneratingPhase(opts: {
   const showElapsed = Boolean(showFooter && !membersOnly && stillWaiting);
   return { showFooter, showElapsed, membersOnly };
 }
+
+export type GenerationPhase = "preparing" | "model" | "tool" | "file";
+
+export function currentGenerationPhase(message?: {
+  role: string;
+  status?: string;
+  toolData?: { name?: string };
+}): GenerationPhase {
+  if (!message || message.role === "user") return "preparing";
+  const name = message.toolData?.name;
+  if (message.status !== "streaming" || !name) return "model";
+  return /(?:write_file|edit_file|run_tax_calculation|reconcile_invoice_ledger)$/.test(
+    name,
+  )
+    ? "file"
+    : "tool";
+}

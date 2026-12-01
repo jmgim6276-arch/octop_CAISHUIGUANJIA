@@ -18,6 +18,7 @@ import {
   collectWriteTodosFromMessages,
   isWriteTodosToolName,
 } from "../../../utils/parseWriteTodos";
+import TurnDeliverables from "./TurnDeliverables";
 import MessageBubble from "./MessageBubble";
 import { ToolMediaStrip } from "./ToolMediaStrip";
 import {
@@ -311,6 +312,9 @@ export default function AssistantTurnView({
           />
         </div>
       ) : null}
+      <div className={styles.turnInset}>
+        <TurnDeliverables messages={messages} />
+      </div>
       <TurnErrorBubbles
         messages={trailingSplit.errorMessages}
         agentId={agentId}

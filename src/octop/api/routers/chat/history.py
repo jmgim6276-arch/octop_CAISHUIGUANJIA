@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from octop.api.common.agent import require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
@@ -23,6 +26,7 @@ from octop.api.routers.chat.serialize import (
 from octop.infra.agents.security.hitl_session import parse_hitl_session_policy
 from octop.infra.agents.threads.artifact import thread_artifacts_payload
 from octop.infra.agents.threads.context_breakdown import SEGMENT_KEYS, compute_context_breakdown
+from octop.infra.agents.threads.deliverables import DOCUMENT_TYPES, TurnDeliverables
 from octop.infra.agents.threads.fork import fork_dashboard_thread
 from octop.infra.agents.workspace.dir import agent_facing_workspace_dir_from_config
 from octop.infra.errors import ErrorCode, OctopError
@@ -95,6 +99,61 @@ def _require_thread(
     if row.user_id != effective_uid:
         raise OctopError(ErrorCode.FORBIDDEN, "thread not owned by user")
     return row
+
+
+def _thread_document(
+    agent_id: str, thread_id: str, item: str, user: Any, server: Any
+) -> tuple[str, Path]:
+    _require_thread(server, agent_id, thread_id, user, None)
+    document = TurnDeliverables(server.services.paths.root, thread_id).get(item)
+    if document is None:
+        raise HTTPException(404, "File unavailable")
+    return document
+
+
+@router.get("/agents/{agent_id}/threads/{thread_id}/deliverables/{item}")
+def download_deliverable(
+    agent_id: str,
+    thread_id: str,
+    item: str,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> FileResponse:
+    name, path = _thread_document(agent_id, thread_id, item, user, server)
+    return FileResponse(
+        path,
+        filename=name,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
+@router.post("/agents/{agent_id}/threads/{thread_id}/deliverables/{item}/open")
+def open_deliverable(
+    agent_id: str,
+    thread_id: str,
+    item: str,
+    request: Request,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, bool]:
+    name, path = _thread_document(agent_id, thread_id, item, user, server)
+    if (
+        os.name != "nt"
+        or not os.environ.get("OCTOP_DESKTOP_PROFILE_ID")
+        or not request.client
+        or request.client.host not in {"127.0.0.1", "::1"}
+    ):
+        raise HTTPException(403, "Available in the local desktop client only")
+    suffix = Path(name).suffix.lower()
+    if suffix not in DOCUMENT_TYPES or Path(name).name != name:
+        raise HTTPException(403, "Unsupported document")
+    # The user can edit the opened copy without overwriting the saved reply.
+    directory = server.services.paths.root / "opened-deliverables"
+    directory.mkdir(parents=True, exist_ok=True)
+    copy = Path(tempfile.mkdtemp(dir=directory)) / name
+    shutil.copyfile(path, copy)
+    os.startfile(copy, "open")
+    return {"opened": True}
 
 
 @router.get("/agents/{agent_id}/threads", summary="List threads")
@@ -638,6 +697,9 @@ async def delete_thread(
     if row is not None and row.user_id is not None:
         await capture_thread(server, row.user_id, thread_id)
     await registry.delete_thread_checkpoint(agent_id, thread_id)
+    snapshots = TurnDeliverables(server.services.paths.root, thread_id).directory
+    if snapshots.is_dir():
+        await asyncio.to_thread(shutil.rmtree, snapshots)
     server.app_runtime.gateway.thread_registry.delete_thread(thread_id)
     runtime = getattr(server, "app_runtime", None)
     trajectory = getattr(runtime, "trajectory_service", None) if runtime is not None else None
