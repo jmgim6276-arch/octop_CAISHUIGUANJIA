@@ -80,4 +80,13 @@ async def upload_attachment(
         data=data,
         max_bytes=max_bytes,
     )
-    return _attachment_payload(agent_id, stored)
+    from octop.infra.customers.service import CustomerArchive
+
+    archived = CustomerArchive(server.services).capture_upload(
+        user.id, agent_id, stored.data_path, filename, media_type, data
+    )
+    return {
+        **_attachment_payload(agent_id, stored),
+        "archive_item_id": archived["id"],
+        "archive_status": archived["status"],
+    }

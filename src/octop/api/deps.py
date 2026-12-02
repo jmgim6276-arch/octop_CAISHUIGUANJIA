@@ -41,6 +41,32 @@ _JWT_EXEMPT_PREFIXES = (
 _JWT_EXEMPT_EXACT = (
     "/api/health",
     "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/phone-code",
+    "/api/auth/registration",
+    "/api/company-auth/register",
+    "/api/company-auth/phone-code",
+    "/api/company-auth/registration",
+    "/api/company-auth/login",
+    "/api/company-auth/inspect",
+    "/api/company-auth/logout",
+    "/api/company-auth/password",
+    "/api/company-auth/models",
+    "/api/company-auth/model-credentials",
+    "/api/company-auth/members/list",
+    "/api/company-auth/members/create",
+    "/api/company-auth/members/update",
+    "/api/company-auth/members/password",
+    # Content distribution uses revocable company device sessions, not local JWTs.
+    "/api/company-content/latest",
+    "/api/company-content/releases",
+    "/api/company-content/release",
+    "/api/company-content/download",
+    "/api/company-content/receipt",
+    "/api/company-program/latest",
+    "/api/company-program/release",
+    "/api/company-program/download",
+    "/api/company-program/receipt",
     "/api/auth/captcha",
     "/api/auth/oidc/status",
     "/api/auth/oidc/start",
@@ -110,11 +136,35 @@ def _decode(server: OctopServer, token: str) -> dict[str, Any]:
 
 def resolve_user_from_token(server: OctopServer, token: str) -> User:
     payload = _decode(server, token)
+    assert server.services is not None
+    if getattr(
+        server.services.config, "company_auth_mode", "local"
+    ) == "client" and not payload.get("company_session"):
+        raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company login required")
     assert server.user_manager is not None
     user = server.user_manager.get_by_id(int(payload["sub"]))
     if user is None:
         raise OctopError(ErrorCode.USER_DISABLED, "user not active")
+    if getattr(server.services.config, "company_auth_mode", "local") == "authority":
+        from octop.infra.company_accounts.service import CompanyAccounts
+
+        CompanyAccounts(server.services, server.user_manager).require_operator(user)
     return user
+
+
+async def ensure_company_access(
+    server: Any, user: User, token: str, *, force: bool = False
+) -> None:
+    from octop.infra.company_accounts.client import client_for
+
+    client = client_for(server)
+    if client is not None:
+        claims = _decode(server, token)
+        await client.verify(str(claims.get("company_session") or ""), user.id, force=force)
+
+
+def company_session_reference(server: Any, token: str) -> str:
+    return str(_decode(server, token).get("company_session") or "")
 
 
 def maybe_sliding_renew_token(server: OctopServer, token: str, user: User) -> str | None:
@@ -139,6 +189,7 @@ def maybe_sliding_renew_token(server: OctopServer, token: str, user: User) -> st
         uname=user.username,
         role=user.role,
         ttl_seconds=ttl,
+        company_session=payload.get("company_session"),
     )
 
 
@@ -164,7 +215,9 @@ async def current_user(
     raw = extract_raw_token(authorization=authorization, access_token=access_token)
     if not raw:
         raise OctopError(ErrorCode.AUTH_FAILED, "missing credentials")
-    return resolve_user_from_token(server, raw)
+    user = resolve_user_from_token(server, raw)
+    await ensure_company_access(server, user, raw, force=request.url.path == "/api/auth/me")
+    return user
 
 
 def require_permission(key: str) -> Callable[..., Awaitable[User]]:

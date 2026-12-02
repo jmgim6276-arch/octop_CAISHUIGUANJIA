@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Spin } from "antd";
 import { clearAuthToken, getAuthToken } from "../api/request";
 import { authApi, type OctopUser } from "../api/modules/auth";
@@ -7,6 +7,7 @@ import { applyUserLocale } from "../utils/locale";
 import { isNetworkFetchError } from "../utils/networkError";
 import { CurrentUserProvider } from "../hooks/useCurrentUser";
 import BootOfflinePanel from "./BootOfflinePanel";
+import { parseApiError } from "../utils/apiError";
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -36,6 +37,7 @@ interface AuthGuardProps {
  */
 export default function AuthGuard({ children }: AuthGuardProps) {
   const navigate = useNavigate();
+  const initialPath = useRef(useLocation().pathname);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 
@@ -43,6 +45,7 @@ export default function AuthGuard({ children }: AuthGuardProps) {
   const [authed, setAuthed] = useState(false);
   const [user, setUser] = useState<OctopUser | null>(null);
   const [offline, setOffline] = useState(false);
+  const [companyOffline, setCompanyOffline] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
@@ -80,13 +83,30 @@ export default function AuthGuard({ children }: AuthGuardProps) {
           const me = await authApi.me();
           await applyUserLocale(me.locale);
           if (!cancelled) {
+            if (
+              me.company_auth_mode === "authority" &&
+              initialPath.current !== "/company-accounts"
+            ) {
+              navigateRef.current("/company-accounts", { replace: true });
+              return;
+            }
+            if (
+              me.company_auth_mode !== "authority" &&
+              initialPath.current === "/company-accounts"
+            ) {
+              navigateRef.current("/chat", { replace: true });
+              return;
+            }
             setUser(me);
             setAuthed(true);
             setChecking(false);
           }
         } catch (err) {
           if (cancelled) return;
-          if (isNetworkFetchError(err)) {
+          const unavailable =
+            parseApiError(err)?.code === "COMPANY_AUTH_UNAVAILABLE";
+          if (isNetworkFetchError(err) || unavailable) {
+            setCompanyOffline(unavailable);
             setOffline(true);
             setChecking(false);
             setAuthed(false);
@@ -116,6 +136,9 @@ export default function AuthGuard({ children }: AuthGuardProps) {
   if (offline) {
     return (
       <BootOfflinePanel
+        subtitleKey={
+          companyOffline ? "companyAccounts.onlineRequired" : undefined
+        }
         onRetry={() => {
           setChecking(true);
           setAuthed(false);

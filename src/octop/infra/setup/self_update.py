@@ -33,7 +33,7 @@ _PYPI_URL = f"https://pypi.org/pypi/{_PACKAGE_NAME}/json"
 _PYPI_SIMPLE = "https://pypi.org/simple"
 _PYPI_UA = {"User-Agent": f"{_PACKAGE_NAME}-updater/1.0"}
 _GREEN_PACKAGES_ENV = "OCTOP_GREEN_PACKAGES"
-_STASH_SUFFIX = ".octop-old"
+_STASH_SUFFIX = ".kxcz-old"
 _PROBE_TIMEOUT_S = 8
 _PROBE_PREFIX = "__OCTOP_PROBE__"
 _INSTALL_TIMEOUT_S = 90
@@ -83,8 +83,8 @@ def green_packages_dir() -> Path | None:
 
 
 def resolve_venv_python() -> str:
-    """Return the Python executable for the managed ~/.octop/venv install."""
-    # Green portable: always the interpreter that launched launch.py, never ~/.octop/venv.
+    """Return the Python executable for the managed ~/.kxcz/venv install."""
+    # Green portable: always the interpreter that launched launch.py, never ~/.kxcz/venv.
     if green_packages_dir() is not None:
         return sys.executable
 
@@ -536,7 +536,8 @@ def stash_console_scripts(python_exe: str) -> list[tuple[Path, Path]]:
     script_dir = Path(python_exe).parent
     _purge_stale_stashes(script_dir)
     moved: list[tuple[Path, Path]] = []
-    for script in sorted(script_dir.glob(f"{_PACKAGE_NAME}*.exe")):
+    launchers = {*script_dir.glob(f"{_PACKAGE_NAME}*.exe"), *script_dir.glob("kxcz*.exe")}
+    for script in sorted(launchers):
         stash = script.with_name(script.name + _STASH_SUFFIX)
         try:
             script.replace(stash)
@@ -565,8 +566,9 @@ def discard_console_script_stashes(moved: list[tuple[Path, Path]]) -> None:
 
 
 def _purge_stale_stashes(script_dir: Path) -> None:
-    for stale in script_dir.glob(f"*{_STASH_SUFFIX}"):
-        _unlink_quietly(stale)
+    for suffix in (_STASH_SUFFIX, ".octop-old"):
+        for stale in script_dir.glob(f"*{suffix}"):
+            _unlink_quietly(stale)
 
 
 def _unlink_quietly(path: Path) -> None:

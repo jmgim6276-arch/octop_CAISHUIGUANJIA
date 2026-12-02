@@ -1,0 +1,451 @@
+{
+  "version": "1.0.0",
+  "description": "民间非营利组织审计程序数据 - 供生成脚本调用",
+  "audit_objectives": {
+    "existence": "存在/发生：资产负债表列示的资产、负债在资产负债表日确实存在；业务活动表列示的收入、费用确实发生",
+    "completeness": "完整性：所有应当列示的交易和余额均已列入",
+    "rights_obligations": "权利和义务：资产属于组织所有，负债属于组织的义务",
+    "valuation": "计价和分摊：以恰当金额列入报表",
+    "presentation": "列报和披露：符合制度要求"
+  },
+  "business_cycles": [
+    {
+      "id": "monetary_funds",
+      "name": "货币资金循环",
+      "code": "C-002",
+      "risk_level": "high",
+      "key_controls": ["现金管理制度", "银行对账制度", "授权审批制度", "票据管理制度", "受托代理资金专户管理制度"],
+      "test_methods": ["检查", "观察"],
+      "sample_size_range": "25-40"
+    },
+    {
+      "id": "donation_revenue",
+      "name": "捐赠收入循环",
+      "code": "C-003",
+      "risk_level": "high",
+      "key_controls": ["捐赠协议管理制度", "捐赠票据开具制度", "收入分类制度（限定/非限定）", "实物捐赠验收制度"],
+      "test_methods": ["检查"],
+      "sample_size_range": "25-40"
+    },
+    {
+      "id": "membership_fees",
+      "name": "会费收入循环",
+      "code": "C-004",
+      "risk_level": "medium",
+      "key_controls": ["会费标准审批制度（会员大会通过）", "会员管理制度", "收费授权制度", "减免管理制度"],
+      "test_methods": ["检查"],
+      "sample_size_range": "15-25"
+    },
+    {
+      "id": "government_subsidy",
+      "name": "政府补助循环",
+      "code": "C-005",
+      "risk_level": "high",
+      "key_controls": ["补助协议管理制度", "资金专户管理制度", "专款专用控制制度", "项目结余处理制度"],
+      "test_methods": ["检查"],
+      "sample_size_range": "15-25"
+    },
+    {
+      "id": "expense_disbursement",
+      "name": "费用支出循环",
+      "code": "C-006",
+      "risk_level": "high",
+      "key_controls": ["费用审批制度（分类归集）", "预算控制制度", "报销流程制度", "费用分类标准"],
+      "test_methods": ["检查"],
+      "sample_size_range": "25-40"
+    },
+    {
+      "id": "procurement_payment",
+      "name": "采购与付款循环",
+      "code": "C-007",
+      "risk_level": "medium",
+      "key_controls": ["采购审批制度", "合同管理制度", "付款控制制度", "供应商管理制度", "公开采购制度"],
+      "test_methods": ["检查"],
+      "sample_size_range": "15-25"
+    }
+  ],
+  "subject_procedures": {
+    "ZA": {
+      "name": "货币资金",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZA-P01", "name": "获取货币资金明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "客户科目余额表"},
+        {"id": "ZA-P02", "name": "银行存款函证", "objectives": ["existence", "rights_obligations"], "method": "向所有开户银行函证（含受托代理资金专户）", "evidence": "银行回函"},
+        {"id": "ZA-P03", "name": "现金盘点监盘", "objectives": ["existence"], "method": "资产负债表日现金盘点", "evidence": "现金盘点表"},
+        {"id": "ZA-P04", "name": "银行对账单核对", "objectives": ["existence", "completeness"], "method": "核对对账单余额与账面余额，编制余额调节表", "evidence": "银行对账单"},
+        {"id": "ZA-P05", "name": "大额收支检查", "objectives": ["existence", "completeness"], "method": "抽查大额收支凭证，核对审批手续", "evidence": "会计凭证"},
+        {"id": "ZA-P06", "name": "受托代理资金专户检查", "objectives": ["existence", "rights_obligations", "presentation"], "method": "检查专户管理，确认与自有资金区分", "evidence": "专户对账单、协议"},
+        {"id": "ZA-P07", "name": "截止测试", "objectives": ["completeness"], "method": "检查资产负债表日后收支是否跨期", "evidence": "资产负债表日后凭证"}
+      ]
+    },
+    "ZB": {
+      "name": "短期投资",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZB-P01", "name": "获取短期投资明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZB-P02", "name": "投资合规性检查", "objectives": ["rights_obligations"], "method": "检查投资是否符合非营利性限制", "evidence": "投资决策文件"},
+        {"id": "ZB-P03", "name": "公允价值检查", "objectives": ["valuation"], "method": "核对公允价值确定方法", "evidence": "市场价格数据"},
+        {"id": "ZB-P04", "name": "收益确认检查", "objectives": ["existence"], "method": "核对投资收益确认时点", "evidence": "收益凭证"}
+      ]
+    },
+    "ZC": {
+      "name": "应收账款",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZC-P01", "name": "获取应收账款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZC-P02", "name": "账龄分析", "objectives": ["valuation"], "method": "编制账龄分析表，评估可收回性", "evidence": "明细账"},
+        {"id": "ZC-P03", "name": "函证", "objectives": ["existence", "rights_obligations"], "method": "选择重要债务人函证", "evidence": "函证回函"},
+        {"id": "ZC-P04", "name": "应收捐赠款专项检查", "objectives": ["existence", "completeness"], "method": "检查捐赠协议，确认应收捐赠款", "evidence": "捐赠协议"},
+        {"id": "ZC-P05", "name": "关联方应收检查", "objectives": ["existence", "valuation"], "method": "检查关联方应收，评估公允性", "evidence": "关联方交易记录"},
+        {"id": "ZC-P06", "name": "坏账准备检查", "objectives": ["valuation"], "method": "检查坏账准备计提方法、比例", "evidence": "坏账准备明细"},
+        {"id": "ZC-P07", "name": "截止测试", "objectives": ["completeness"], "method": "检查资产负债表日后收入确认", "evidence": "资产负债表日后凭证"}
+      ]
+    },
+    "ZD": {
+      "name": "其他应收款",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZD-P01", "name": "获取其他应收款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZD-P02", "name": "函证", "objectives": ["existence", "rights_obligations"], "method": "选择重要项目函证", "evidence": "函证回函"},
+        {"id": "ZD-P03", "name": "关联方检查", "objectives": ["existence", "valuation"], "method": "检查关联方暂借款", "evidence": "关联方交易记录"},
+        {"id": "ZD-P04", "name": "账龄分析", "objectives": ["valuation"], "method": "编制账龄分析表", "evidence": "明细账"},
+        {"id": "ZD-P05", "name": "坏账准备检查", "objectives": ["valuation"], "method": "检查坏账准备计提", "evidence": "坏账准备明细"}
+      ]
+    },
+    "ZE": {
+      "name": "预付账款",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZE-P01", "name": "获取预付账款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZE-P02", "name": "合同检查", "objectives": ["existence"], "method": "检查预付款对应的合同", "evidence": "采购合同"},
+        {"id": "ZE-P03", "name": "账龄分析", "objectives": ["valuation"], "method": "分析长期挂账原因", "evidence": "明细账"}
+      ]
+    },
+    "ZF": {
+      "name": "存货",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZF-P01", "name": "获取存货明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZF-P02", "name": "存货监盘", "objectives": ["existence", "valuation"], "method": "资产负债表日实地监盘", "evidence": "存货盘点表"},
+        {"id": "ZF-P03", "name": "存货计价测试", "objectives": ["valuation"], "method": "检查发出计价方法", "evidence": "存货明细账"},
+        {"id": "ZF-P04", "name": "存货减值测试", "objectives": ["valuation"], "method": "检查存货跌价准备计提", "evidence": "减值测试表"},
+        {"id": "ZF-P05", "name": "截止测试", "objectives": ["completeness"], "method": "检查资产负债表日前后入库/出库", "evidence": "入库/出库凭证"}
+      ]
+    },
+    "ZG": {
+      "name": "待摊费用",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZG-P01", "name": "获取待摊费用明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZG-P02", "name": "摊销检查", "objectives": ["valuation"], "method": "检查摊销期限合理性", "evidence": "摊销计算表"}
+      ]
+    },
+    "ZH": {
+      "name": "长期股权投资",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZH-P01", "name": "获取长期股权投资明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZH-P02", "name": "投资合规性检查", "objectives": ["rights_obligations"], "method": "检查投资是否符合非营利性限制", "evidence": "投资决策文件"},
+        {"id": "ZH-P03", "name": "权益法核算检查", "objectives": ["valuation"], "method": "核对权益法核算结果", "evidence": "被投资单位报表"},
+        {"id": "ZH-P04", "name": "减值测试", "objectives": ["valuation"], "method": "检查长期投资减值准备", "evidence": "减值测试表"}
+      ]
+    },
+    "ZI": {
+      "name": "固定资产及累计折旧",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZI-P01", "name": "获取固定资产明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "固定资产明细表"},
+        {"id": "ZI-P02", "name": "固定资产盘点", "objectives": ["existence"], "method": "抽盘重要固定资产", "evidence": "盘点表"},
+        {"id": "ZI-P03", "name": "折旧测算", "objectives": ["valuation"], "method": "重新计算折旧，核对账面数", "evidence": "折旧计算表"},
+        {"id": "ZI-P04", "name": "增减变动检查", "objectives": ["existence", "completeness"], "method": "检查本期新增/减少的固定资产", "evidence": "凭证、发票"},
+        {"id": "ZI-P05", "name": "减值测试", "objectives": ["valuation"], "method": "检查固定资产减值准备", "evidence": "减值测试表"},
+        {"id": "ZI-P06", "name": "产权检查", "objectives": ["rights_obligations"], "method": "检查产权证明文件", "evidence": "产权证书"}
+      ]
+    },
+    "ZJ": {
+      "name": "在建工程",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZJ-P01", "name": "获取在建工程明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZJ-P02", "name": "完工进度检查", "objectives": ["valuation"], "method": "检查完工进度确认", "evidence": "工程进度报告"},
+        {"id": "ZJ-P03", "name": "资本化利息检查", "objectives": ["valuation"], "method": "检查资本化利息计算", "evidence": "利息计算表"}
+      ]
+    },
+    "ZK": {
+      "name": "无形资产",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZK-P01", "name": "获取无形资产明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZK-P02", "name": "摊销检查", "objectives": ["valuation"], "method": "检查摊销方法和期限", "evidence": "摊销计算表"},
+        {"id": "ZK-P03", "name": "减值测试", "objectives": ["valuation"], "method": "检查无形资产减值准备", "evidence": "减值测试表"}
+      ]
+    },
+    "ZL": {
+      "name": "受托代理资产",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZL-P01", "name": "获取受托代理资产明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZL-P02", "name": "受托代理协议审查", "objectives": ["rights_obligations"], "method": "检查受托代理协议，确认代理关系", "evidence": "代理协议"},
+        {"id": "ZL-P03", "name": "代管资金收支检查", "objectives": ["existence", "completeness"], "method": "检查代管资金收支凭证，确认授权", "evidence": "会计凭证"},
+        {"id": "ZL-P04", "name": "与自有资金区分检查", "objectives": ["presentation"], "method": "确认受托代理资金与自有资金严格区分", "evidence": "银行对账单"},
+        {"id": "ZL-P05", "name": "与受托代理负债平衡验证", "objectives": ["completeness"], "method": "验证受托代理资产=受托代理负债", "evidence": "勾稽验证表"}
+      ]
+    },
+    "ZM": {
+      "name": "长期待摊费用",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZM-P01", "name": "获取长期待摊费用明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZM-P02", "name": "摊销检查", "objectives": ["valuation"], "method": "检查摊销期限合理性", "evidence": "摊销计算表"}
+      ]
+    },
+    "ZN": {
+      "name": "其他资产",
+      "board": "Z",
+      "procedures": [
+        {"id": "ZN-P01", "name": "获取其他资产明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "ZN-P02", "name": "明细检查", "objectives": ["existence"], "method": "逐项检查其他资产构成", "evidence": "明细账"}
+      ]
+    },
+    "FA": {
+      "name": "短期借款",
+      "board": "F",
+      "procedures": [
+        {"id": "FA-P01", "name": "获取短期借款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FA-P02", "name": "借款合同检查", "objectives": ["rights_obligations"], "method": "检查借款合同", "evidence": "借款合同"},
+        {"id": "FA-P03", "name": "利息测算", "objectives": ["valuation"], "method": "重新计算利息", "evidence": "利息计算表"},
+        {"id": "FA-P04", "name": "合规性检查", "objectives": ["presentation"], "method": "检查借款用途是否符合非营利性限制", "evidence": "用途审批文件"}
+      ]
+    },
+    "FB": {
+      "name": "应付账款",
+      "board": "F",
+      "procedures": [
+        {"id": "FB-P01", "name": "获取应付账款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FB-P02", "name": "函证", "objectives": ["existence"], "method": "选择重要供应商函证", "evidence": "函证回函"},
+        {"id": "FB-P03", "name": "账龄分析", "objectives": ["valuation"], "method": "编制账龄分析表", "evidence": "明细账"},
+        {"id": "FB-P04", "name": "截止测试", "objectives": ["completeness"], "method": "检查入账时点", "evidence": "凭证"}
+      ]
+    },
+    "FC": {
+      "name": "其他应付款",
+      "board": "F",
+      "procedures": [
+        {"id": "FC-P01", "name": "获取其他应付款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FC-P02", "name": "函证", "objectives": ["existence"], "method": "选择重要项目函证", "evidence": "函证回函"},
+        {"id": "FC-P03", "name": "关联方检查", "objectives": ["valuation"], "method": "检查关联方应付款", "evidence": "关联方交易记录"}
+      ]
+    },
+    "FD": {
+      "name": "应交税金",
+      "board": "F",
+      "procedures": [
+        {"id": "FD-P01", "name": "获取应交税金明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FD-P02", "name": "增值税计算检查", "objectives": ["valuation"], "method": "重新计算增值税，核对申报数", "evidence": "增值税申报表"},
+        {"id": "FD-P03", "name": "企业所得税计算检查", "objectives": ["valuation"], "method": "重新计算所得税，核对免税部分", "evidence": "所得税申报表"},
+        {"id": "FD-P04", "name": "免税资格条件检查", "objectives": ["presentation"], "method": "确认免税资格持续有效", "evidence": "免税资格证书"},
+        {"id": "FD-P05", "name": "税款缴纳检查", "objectives": ["completeness"], "method": "检查税款缴纳凭证", "evidence": "缴款凭证"}
+      ]
+    },
+    "FE": {
+      "name": "预收账款",
+      "board": "F",
+      "procedures": [
+        {"id": "FE-P01", "name": "获取预收账款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FE-P02", "name": "预收会费检查", "objectives": ["valuation"], "method": "检查预收会费确认时点", "evidence": "凭证"}
+      ]
+    },
+    "FF": {
+      "name": "长期借款",
+      "board": "F",
+      "procedures": [
+        {"id": "FF-P01", "name": "获取长期借款明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FF-P02", "name": "借款合同检查", "objectives": ["rights_obligations"], "method": "检查借款合同", "evidence": "借款合同"},
+        {"id": "FF-P03", "name": "还款计划检查", "objectives": ["valuation"], "method": "核对还款计划", "evidence": "还款计划表"}
+      ]
+    },
+    "FG": {
+      "name": "受托代理负债",
+      "board": "F",
+      "procedures": [
+        {"id": "FG-P01", "name": "获取受托代理负债明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FG-P02", "name": "受托代理协议审查", "objectives": ["rights_obligations"], "method": "检查代理协议，确认偿还义务", "evidence": "代理协议"},
+        {"id": "FG-P03", "name": "代管资金支出检查", "objectives": ["existence", "completeness"], "method": "检查代管资金支出凭证", "evidence": "会计凭证"},
+        {"id": "FG-P04", "name": "与受托代理资产平衡验证", "objectives": ["completeness"], "method": "验证受托代理负债=受托代理资产", "evidence": "勾稽验证表"}
+      ]
+    },
+    "FH": {
+      "name": "其他负债",
+      "board": "F",
+      "procedures": [
+        {"id": "FH-P01", "name": "获取其他负债明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "FH-P02", "name": "明细检查", "objectives": ["existence"], "method": "逐项检查其他负债构成", "evidence": "明细账"}
+      ]
+    },
+    "QA": {
+      "name": "限定性净资产",
+      "board": "Q",
+      "procedures": [
+        {"id": "QA-P01", "name": "获取限定性净资产明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "QA-P02", "name": "限定条件识别", "objectives": ["completeness"], "method": "识别所有限定条件（用途/时间）", "evidence": "捐赠协议、补助协议"},
+        {"id": "QA-P03", "name": "限定条件解除检查", "objectives": ["existence", "presentation"], "method": "检查限定条件解除的时点和金额", "evidence": "协议、批准文件"},
+        {"id": "QA-P04", "name": "净资产变动检查", "objectives": ["completeness"], "method": "检查本期限定性净资产的增减变动", "evidence": "明细账"},
+        {"id": "QA-P05", "name": "用途合规性检查", "objectives": ["presentation"], "method": "检查限定性净资产是否用于限定用途", "evidence": "支出凭证"}
+      ]
+    },
+    "QB": {
+      "name": "非限定性净资产",
+      "board": "Q",
+      "procedures": [
+        {"id": "QB-P01", "name": "获取非限定性净资产明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "QB-P02", "name": "来源分析", "objectives": ["completeness"], "method": "分析非限定性净资产来源", "evidence": "明细账"},
+        {"id": "QB-P03", "name": "挪用检查", "objectives": ["presentation"], "method": "检查非限定性净资产是否被挪用于限定用途", "evidence": "支出凭证"},
+        {"id": "QB-P04", "name": "净资产变动检查", "objectives": ["completeness"], "method": "检查本期非限定性净资产的增减变动", "evidence": "明细账"}
+      ]
+    },
+    "QC": {
+      "name": "净资产变动表",
+      "board": "Q",
+      "procedures": [
+        {"id": "QC-P01", "name": "编制净资产变动表", "objectives": ["completeness"], "method": "汇总本期净资产变动", "evidence": "科目余额表"},
+        {"id": "QC-P02", "name": "与业务活动表核对", "objectives": ["presentation"], "method": "核对净资产变动额一致性", "evidence": "业务活动表"}
+      ]
+    },
+    "QD": {
+      "name": "净资产重分类明细",
+      "board": "Q",
+      "procedures": [
+        {"id": "QD-P01", "name": "获取重分类明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总", "evidence": "科目余额表"},
+        {"id": "QD-P02", "name": "审批文件检查", "objectives": ["existence"], "method": "检查重分类审批文件", "evidence": "批准文件"},
+        {"id": "QD-P03", "name": "合规性检查", "objectives": ["presentation"], "method": "检查限定→非限定重分类的合规性", "evidence": "协议、批准文件"}
+      ]
+    },
+    "SA": {
+      "name": "捐赠收入",
+      "board": "S",
+      "procedures": [
+        {"id": "SA-P01", "name": "获取捐赠收入明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SA-P02", "name": "捐赠协议审查", "objectives": ["existence", "rights_obligations"], "method": "检查所有捐赠协议", "evidence": "捐赠协议"},
+        {"id": "SA-P03", "name": "捐赠票据检查", "objectives": ["completeness"], "method": "检查捐赠票据开具情况", "evidence": "捐赠票据存根"},
+        {"id": "SA-P04", "name": "限定性分类检查", "objectives": ["presentation"], "method": "确认捐赠收入按限定性/非限定性正确分类", "evidence": "捐赠协议"},
+        {"id": "SA-P05", "name": "捐赠承诺确认", "objectives": ["existence"], "method": "向重要捐赠方函证捐赠承诺", "evidence": "函证回函"},
+        {"id": "SA-P06", "name": "实物捐赠估值检查", "objectives": ["valuation"], "method": "检查实物捐赠的公允价值确定方法", "evidence": "估值依据"},
+        {"id": "SA-P07", "name": "大额捐赠专项检查", "objectives": ["existence"], "method": "抽查大额捐赠凭证", "evidence": "会计凭证"},
+        {"id": "SA-P08", "name": "截止测试", "objectives": ["completeness"], "method": "检查资产负债表日后捐赠收入确认", "evidence": "资产负债表日后凭证"}
+      ]
+    },
+    "SB": {
+      "name": "会费收入",
+      "board": "S",
+      "procedures": [
+        {"id": "SB-P01", "name": "获取会费收入明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SB-P02", "name": "会费标准合规性检查", "objectives": ["existence", "presentation"], "method": "检查会费标准是否经会员大会通过", "evidence": "会员大会决议"},
+        {"id": "SB-P03", "name": "会员名册核对", "objectives": ["completeness"], "method": "核对实际缴费会员与会员名册", "evidence": "会员名册"},
+        {"id": "SB-P04", "name": "减免管理检查", "objectives": ["existence"], "method": "检查会费减免的审批和记录", "evidence": "减免审批文件"},
+        {"id": "SB-P05", "name": "截止测试", "objectives": ["completeness"], "method": "检查会费收入确认时点", "evidence": "凭证"}
+      ]
+    },
+    "SC": {
+      "name": "提供服务收入",
+      "board": "S",
+      "procedures": [
+        {"id": "SC-P01", "name": "获取提供服务收入明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SC-P02", "name": "完工进度检查", "objectives": ["valuation"], "method": "检查完工百分比法计算", "evidence": "完工进度表"},
+        {"id": "SC-P03", "name": "合同检查", "objectives": ["existence"], "method": "检查服务合同", "evidence": "服务合同"},
+        {"id": "SC-P04", "name": "截止测试", "objectives": ["completeness"], "method": "检查收入确认时点", "evidence": "凭证"}
+      ]
+    },
+    "SD": {
+      "name": "政府补助收入",
+      "board": "S",
+      "procedures": [
+        {"id": "SD-P01", "name": "获取政府补助收入明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SD-P02", "name": "补助协议审查", "objectives": ["existence", "rights_obligations"], "method": "检查所有政府补助协议", "evidence": "补助协议"},
+        {"id": "SD-P03", "name": "专款专用检查", "objectives": ["presentation"], "method": "确认补助资金用于指定用途", "evidence": "支出凭证"},
+        {"id": "SD-P04", "name": "项目结余处理检查", "objectives": ["valuation"], "method": "检查项目结余的处理方式", "evidence": "项目结余资料"},
+        {"id": "SD-P05", "name": "限定性分类检查", "objectives": ["presentation"], "method": "确认政府补助按限定性/非限定性正确分类", "evidence": "补助协议"}
+      ]
+    },
+    "SE": {
+      "name": "商品销售收入",
+      "board": "S",
+      "procedures": [
+        {"id": "SE-P01", "name": "获取商品销售收入明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SE-P02", "name": "销售明细检查", "objectives": ["existence"], "method": "抽查销售凭证", "evidence": "会计凭证"},
+        {"id": "SE-P03", "name": "成本结转检查", "objectives": ["valuation"], "method": "检查成本结转方法", "evidence": "成本明细表"},
+        {"id": "SE-P04", "name": "非营利性限制检查", "objectives": ["presentation"], "method": "确认销售活动不违反非营利性限制", "evidence": "经营活动审批文件"}
+      ]
+    },
+    "SF": {
+      "name": "投资收益",
+      "board": "S",
+      "procedures": [
+        {"id": "SF-P01", "name": "获取投资收益明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SF-P02", "name": "投资清单核对", "objectives": ["existence"], "method": "核对投资收益与投资清单", "evidence": "投资清单"},
+        {"id": "SF-P03", "name": "收益计算检查", "objectives": ["valuation"], "method": "重新计算投资收益", "evidence": "收益计算表"},
+        {"id": "SF-P04", "name": "投资合规性检查", "objectives": ["presentation"], "method": "确认投资活动不违反非营利性限制", "evidence": "投资决策文件"}
+      ]
+    },
+    "SG": {
+      "name": "其他收入",
+      "board": "S",
+      "procedures": [
+        {"id": "SG-P01", "name": "获取其他收入明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "SG-P02", "name": "明细检查", "objectives": ["existence"], "method": "逐项检查其他收入构成", "evidence": "明细账"}
+      ]
+    },
+    "SH": {
+      "name": "收入截止测试",
+      "board": "S",
+      "procedures": [
+        {"id": "SH-P01", "name": "截止测试", "objectives": ["completeness"], "method": "检查资产负债表日前后收入确认", "evidence": "凭证"}
+      ]
+    },
+    "TA": {
+      "name": "业务活动成本",
+      "board": "T",
+      "procedures": [
+        {"id": "TA-P01", "name": "获取业务活动成本明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "TA-P02", "name": "成本归集检查", "objectives": ["completeness"], "method": "检查成本归集的分类标准", "evidence": "费用分配表"},
+        {"id": "TA-P03", "name": "配比分析", "objectives": ["valuation"], "method": "分析业务活动成本与服务收入的配比关系", "evidence": "分析表"},
+        {"id": "TA-P04", "name": "大额支出检查", "objectives": ["existence"], "method": "抽查大额支出凭证", "evidence": "会计凭证"},
+        {"id": "TA-P05", "name": "截止测试", "objectives": ["completeness"], "method": "检查费用确认时点", "evidence": "凭证"}
+      ]
+    },
+    "TB": {
+      "name": "管理费用",
+      "board": "T",
+      "procedures": [
+        {"id": "TB-P01", "name": "获取管理费用明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "TB-P02", "name": "费用明细分析", "objectives": ["completeness"], "method": "分析各费用项目的变动情况", "evidence": "分析表"},
+        {"id": "TB-P03", "name": "管理费用占比检查", "objectives": ["presentation"], "method": "计算管理费用占总支出比例（基金会≤10%）", "evidence": "计算表"},
+        {"id": "TB-P04", "name": "薪酬合理性检查", "objectives": ["valuation"], "method": "检查工作人员工资福利是否超规定水平", "evidence": "薪酬表"},
+        {"id": "TB-P05", "name": "大额支出检查", "objectives": ["existence"], "method": "抽查大额支出凭证", "evidence": "会计凭证"}
+      ]
+    },
+    "TC": {
+      "name": "筹资费用",
+      "board": "T",
+      "procedures": [
+        {"id": "TC-P01", "name": "获取筹资费用明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "TC-P02", "name": "明细检查", "objectives": ["existence"], "method": "逐项检查筹资费用构成", "evidence": "明细账"},
+        {"id": "TC-P03", "name": "合理性分析", "objectives": ["valuation"], "method": "分析筹资费用合理性", "evidence": "分析表"}
+      ]
+    },
+    "TD": {
+      "name": "其他费用",
+      "board": "T",
+      "procedures": [
+        {"id": "TD-P01", "name": "获取其他费用明细表", "objectives": ["existence", "completeness"], "method": "核对明细加总=总账=报表", "evidence": "科目余额表"},
+        {"id": "TD-P02", "name": "明细检查", "objectives": ["existence"], "method": "逐项检查其他费用构成", "evidence": "明细账"}
+      ]
+    },
+    "TE": {
+      "name": "费用截止测试",
+      "board": "T",
+      "procedures": [
+        {"id": "TE-P01", "name": "截止测试", "objectives": ["completeness"], "method": "检查资产负债表日前后费用确认", "evidence": "凭证"}
+      ]
+    }
+  }
+}

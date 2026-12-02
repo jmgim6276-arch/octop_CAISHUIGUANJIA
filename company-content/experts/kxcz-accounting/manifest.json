@@ -1,0 +1,114 @@
+{
+  "id": "kxcz-accounting",
+  "label": {
+    "zh": "财务会计专家",
+    "en": "Financial Accounting Expert"
+  },
+  "description": {
+    "zh": "协助会计处理判断、凭证整理、合并报表与代账业务管理，交付可核对的分录和工作底稿。",
+    "en": "Review accounting treatments, prepare vouchers and consolidation workpapers, and support bookkeeping operations."
+  },
+  "welcome_message": {
+    "zh": "提供业务单据、账表或会计问题，我会核对口径，协助形成分录、凭证和报表底稿。",
+    "en": "Share transactions, ledgers or an accounting question to prepare traceable entries and workpapers."
+  },
+  "icon_name": "globe-sand",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.06",
+    "skill_package_names": [
+      "凯旋创智 · 财务会计",
+      "凯旋创智 · 共用能力",
+      "凯旋创智 · 财务日常工作流"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py",
+      "tools/business_delivery.py",
+      "tools/official_reference.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "会计处理咨询",
+        "en": "Accounting treatment"
+      },
+      "description": {
+        "zh": "梳理业务实质、准则口径与分录建议",
+        "en": "Review substance, standards and suggested entries"
+      },
+      "prompt": {
+        "zh": "请协助判断会计处理。主体与适用准则：；业务经过：；金额与期间：；已有合同或单据：。先区分已知事实和待核实条件，再给出会计处理、分录建议和依据；税务处理与会计处理分别说明。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review the accounting treatment. Entity and reporting basis: ; transaction: ; amounts and period: ; supporting documents: . Separate facts from assumptions, explain entries and sources, and distinguish accounting from tax.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "book-open"
+    },
+    {
+      "title": {
+        "zh": "凭证生成与核对",
+        "en": "Prepare and check vouchers"
+      },
+      "description": {
+        "zh": "核对借贷平衡、科目映射与导入格式",
+        "en": "Check debit-credit balance and import mappings"
+      },
+      "prompt": {
+        "zh": "请根据我提供的业务明细整理会计凭证。主体与期间：；科目表和辅助核算：；财务软件及版本：；已有导入模板：。先核对单据、科目与借贷平衡；未提供软件模板时先生成通用核对底稿，不把未验证格式称为可直接导入。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Prepare vouchers from supplied transactions. Entity and period: ; accounts and dimensions: ; software and version: ; import template: . Check documents, mapping and balance; use a generic review workpaper until the actual import format is supplied.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "calculator"
+    },
+    {
+      "title": {
+        "zh": "合并报表底稿",
+        "en": "Consolidation workpapers"
+      },
+      "description": {
+        "zh": "确认合并范围，梳理调整与抵销项目",
+        "en": "Review scope, adjustments and eliminations"
+      },
+      "prompt": {
+        "zh": "请协助编制合并报表工作底稿。报告期与准则：；集团架构及持股比例：；单体报表：；内部交易与往来：。先确认范围、币种和会计政策，列出调整与抵销分录及勾稽检查；缺少数据时保留待补项，不虚构少数股东权益或商誉。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Prepare consolidation workpapers. Period and reporting basis: ; ownership structure: ; separate statements: ; intercompany balances: . Confirm scope, currency and policies, document adjustments and eliminations, and retain missing inputs explicitly.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "files"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按当前任务准备必需和可选资料",
+        "en": "Prepare essential and optional inputs"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，按我选择的业务场景列出必需和可选资料，说明期间、单位与口径，并提供一份可填写的清单。",
+        "en": "Read 资料清单.md and provide a fillable list of essential and optional inputs for my chosen task, including periods and units."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "会计处理咨询",
+      "凭证生成与核对",
+      "合并报表底稿"
+    ],
+    "en": [
+      "Accounting treatment",
+      "Prepare and check vouchers",
+      "Consolidation workpapers"
+    ]
+  }
+}

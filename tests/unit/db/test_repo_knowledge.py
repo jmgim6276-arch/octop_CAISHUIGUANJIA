@@ -15,7 +15,7 @@ from octop.infra.utils.paths import PathLayout
 
 @pytest.fixture
 def db(tmp_path: Path) -> SqlitePool:
-    pool = SqlitePool(tmp_path / "octop.db")
+    pool = SqlitePool(tmp_path / "kxcz.db")
     run_migrations(pool)
     return pool
 
@@ -50,7 +50,7 @@ def test_knowledge_tables_migrated(db: SqlitePool) -> None:
         "knowledge_bases",
         "knowledge_documents",
     }.issubset(names)
-    assert v == 21
+    assert v == 25
     assert "knowledge_base_members" not in names
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(knowledge_bases)").fetchall()}
     assert "knowledge_base_id" in cols
@@ -58,8 +58,8 @@ def test_knowledge_tables_migrated(db: SqlitePool) -> None:
 
 
 def test_path_layout_knowledge_dir(tmp_path: Path) -> None:
-    paths = PathLayout(tmp_path / ".octop")
-    assert paths.knowledge_dir == tmp_path / ".octop" / "knowledge"
+    paths = PathLayout(tmp_path / ".kxcz")
+    assert paths.knowledge_dir == tmp_path / ".kxcz" / "knowledge"
 
 
 def test_knowledge_migrate_and_create(
@@ -162,7 +162,7 @@ def test_create_document_applies_limit_within_insert_transaction(
 
 
 def test_migration_007_rebuilds_text_primary_keys(tmp_path: Path) -> None:
-    db_path = tmp_path / "octop.db"
+    db_path = tmp_path / "kxcz.db"
     pool = SqlitePool(db_path)
     with pool.connect() as conn:
         conn.executescript(

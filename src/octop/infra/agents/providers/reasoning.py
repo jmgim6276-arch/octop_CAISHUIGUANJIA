@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
+
+# Alibaba's OpenAI-compatible GLM 5.2 supports these tiers. No default tier
+# is imposed: auto still delegates to the provider unless the user selects one.
+ALIYUN_GLM_52_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 REASONING_MODES = frozenset({"auto", "enabled", "disabled"})
 REASONING_ADAPTERS = frozenset(
@@ -25,6 +30,9 @@ TOKEN_PLAN_REASONING_MODELS = frozenset(
         "minimax-m2.7",
         "glm-5",
         "glm-5.1",
+        "glm-5.2",
+        "glm-5.2-fast-preview",
+        "glm-5.3",
         "kimi-k2.5",
         "deepseek-v4-flash-202605",
         "deepseek-v4-pro-202606",
@@ -81,7 +89,7 @@ def reasoning_capability(
             else "auto",
             "adapter": _legacy_adapter(model_id, base_url=base_url),
         }
-        if model_id in {"minimax-m2.5", "minimax-m2.7"}:
+        if model_id in {"minimax-m2.5", "minimax-m2.7", "glm-5.3"}:
             raw.update(
                 {
                     "toggle": False,
@@ -101,6 +109,18 @@ def reasoning_capability(
                     else "thinking",
                 }
             )
+
+    try:
+        hostname = (urlsplit(base_url or "").hostname or "").lower()
+    except ValueError:
+        hostname = ""
+    if (
+        model_id in {"glm-5.2", "glm-5.2-fast-preview"}
+        and (hostname == "dashscope.aliyuncs.com" or hostname.endswith(".maas.aliyuncs.com"))
+        and raw.get("adapter", "dashscope") == "dashscope"
+        and "efforts" not in raw
+    ):
+        raw = {**raw, "efforts": list(ALIYUN_GLM_52_EFFORTS)}
 
     if raw.get("supported", True) is not True:
         return None

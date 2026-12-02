@@ -19,7 +19,7 @@ TEAM_TEMPLATE_NAME = "team-host"
 TEAM_MIN_MEMBERS = 2
 TEAM_AVATAR_URL = "/experts/avatars/team-host.svg"
 TEMPLATE_DIR = Path(__file__).resolve().parent / "template"
-TEAM_MANIFEST_WORKSPACE = ".octop/manifest.json"
+TEAM_MANIFEST_WORKSPACE = ".kxcz/manifest.json"
 
 # Hosts only dispatch and keep light memory/time — members do the work.
 HOST_TOOLS_ALLOWED: frozenset[str] = frozenset(
@@ -98,17 +98,20 @@ async def _read_workspace_manifest(workspace: Any) -> dict[str, Any]:
     reader = getattr(workspace, "aread_text", None)
     if reader is None:
         return {}
-    try:
-        text = await reader(TEAM_MANIFEST_WORKSPACE)
-    except Exception:
-        return {}
-    if not text or not str(text).strip():
-        return {}
-    try:
-        data = json.loads(str(text))
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+    for path in (TEAM_MANIFEST_WORKSPACE, ".octop/manifest.json"):
+        try:
+            text = await reader(path)
+        except Exception:
+            continue
+        if not text or not str(text).strip():
+            continue
+        try:
+            data = json.loads(str(text))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            return data
+    return {}
 
 
 class TeamService:

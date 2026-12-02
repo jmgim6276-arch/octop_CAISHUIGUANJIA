@@ -31,7 +31,7 @@ def manager(tmp_path: Path) -> AgentManager:
     from octop.infra.db.services import build_shared_services
     from octop.infra.utils.paths import PathLayout
 
-    paths = PathLayout(tmp_path / ".octop")
+    paths = PathLayout(tmp_path / ".kxcz")
     paths.ensure_root()
     db = SqlitePool(paths.db)
     run_migrations(db)
@@ -156,6 +156,8 @@ async def test_resume_hitl_binds_thread_scope() -> None:
             yield {}
 
     manager = AgentManager.__new__(AgentManager)
+    manager._content_update_hold = None
+    manager._content_editors = 0
     manager._harness_manager = SimpleNamespace(resume_hitl=fake_resume)
     manager._history_backfills = {}
     manager._reclaim_pending = set()

@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from octop.api.deps import (
     ACCESS_TOKEN_RESPONSE_HEADER,
     authenticate_request,
+    ensure_company_access,
     extract_raw_token,
     is_jwt_exempt_request,
     maybe_sliding_renew_token,
@@ -41,7 +42,10 @@ def install(app: Any, server: Any) -> None:
     ) -> Any:
         path = request.url.path
         if not path.startswith("/api/") or is_jwt_exempt_request(request):
-            return await call_next(request)
+            response = await call_next(request)
+            if path.startswith(("/api/auth/", "/api/company-auth/")):
+                response.headers["Cache-Control"] = "no-store"
+            return response
 
         raw = extract_raw_token(
             authorization=request.headers.get("authorization"),
@@ -49,6 +53,10 @@ def install(app: Any, server: Any) -> None:
         )
         try:
             request.state.octop_user = authenticate_request(request, server)
+            if raw and path != "/api/auth/logout":
+                await ensure_company_access(
+                    server, request.state.octop_user, raw, force=path == "/api/auth/me"
+                )
         except OctopError as exc:
             # Middleware returns directly (skips FastAPI exception handlers).
             if exc.status >= 500:
@@ -62,6 +70,8 @@ def install(app: Any, server: Any) -> None:
             return JSONResponse(status_code=exc.status, content=exc.to_envelope())
 
         response = await call_next(request)
+        if path.startswith(("/api/auth/", "/api/company-accounts")):
+            response.headers["Cache-Control"] = "no-store"
         if raw is not None:
             try:
                 renewed = maybe_sliding_renew_token(server, raw, request.state.octop_user)

@@ -4,22 +4,22 @@
 
 * ``root_dir`` — local backend rootfs (agent-visible ``/``).
 * ``workspace_dir`` — the agent's working directory. After create, the DB value
-  is authoritative and is what harness receives **verbatim** (never
-  ``root_dir``-joined).
+  is authoritative. The harness adapter maps company scoped paths to host
+  paths because the upstream runtime recognizes only its legacy namespace.
 
 Create-time defaults when unset:
 
 * Host-rooted backend → on-disk ``{OCTOP_HOME}/agents/<id>/``, persist that
   host absolute path.
-* Scoped ``root_dir`` → on-disk ``{root_dir}/.octop/workspaces/<id>/`` (so files
-  land inside the jail), but persist ``/.octop/workspaces/<id>`` — the
-  agent-facing workspace path. Harness gets that persisted string as-is.
+* Scoped ``root_dir`` → on-disk ``{root_dir}/.kxcz/workspaces/<id>/`` (so files
+  land inside the jail), but persist ``/.kxcz/workspaces/<id>`` — the
+  agent-facing workspace path. Harness receives its on-disk host mapping.
 
 User-assigned ``workspace_dir`` always wins (strip only).
 
 :func:`resolve_workspace_host_path` is only for Octop host FS ops (delete,
 memory sqlite path, etc.) when the persisted value is the agent-facing
-``/.octop/workspaces/…`` form.
+``/.kxcz/workspaces/…`` form.
 """
 
 from __future__ import annotations
@@ -33,7 +33,9 @@ from typing import Any
 
 from octop.infra.utils.paths import PathLayout
 
-DEFAULT_SYSTEM_FILES_PATH = ".octop"
+DEFAULT_SYSTEM_FILES_PATH = ".kxcz"
+LEGACY_SYSTEM_FILES_PATH = ".octop"
+_SCOPED_PREFIXES = ("/.kxcz/", "/.octop/")
 SCOPED_WORKSPACE_DIRNAME = "workspaces"
 
 _WINDOWS_HOST_PATH_RE = re.compile(r"^(?:[A-Za-z]:[/\\]|\\\\|//)")
@@ -50,7 +52,7 @@ def _is_host_root_sentinel(root: str | Path | None) -> bool:
 
     POSIX uses ``/``. Windows uses a drive root such as ``C:/`` (what
     :func:`host_fs_tree_root` returns). Treating drive roots as scoped jails
-    would put default workspaces under ``{drive}/.octop/workspaces/…`` instead
+    would put default workspaces under ``{drive}/.kxcz/workspaces/…`` instead
     of ``{OCTOP_HOME}/agents/<id>/``.
     """
     if root is None:
@@ -133,8 +135,8 @@ def agent_host_data_dirs(
 ) -> list[Path]:
     """Every on-disk directory that belongs to this agent and may be removed.
 
-    Covers the persisted workspace, ``~/.octop/agents/<id>``, a scoped jail
-    workspace, and ``~/.octop/workspaces/<id>``. Roots such as ``/``, the
+    Covers the persisted workspace, ``~/.kxcz/agents/<id>``, a scoped jail
+    workspace, and ``~/.kxcz/workspaces/<id>``. Roots such as ``/``, the
     home directory, and ``OCTOP_HOME`` itself are never included.
     """
     candidates: list[Path] = []
@@ -298,9 +300,8 @@ def _path_under(child: Path, root: Path) -> bool:
 def resolve_workspace_host_path(raw: str, cfg: dict[str, Any] | None = None) -> Path:
     """Map persisted ``workspace_dir`` to an on-disk path for Octop host FS ops.
 
-    Harness receives the persisted string as-is (no join here). When the DB
-    holds agent-facing ``/.octop/workspaces/…`` and the backend has a scoped
-    ``root_dir``, the on-disk tree is ``{root_dir}/.octop/workspaces/…``.
+    When the DB holds agent-facing ``/.kxcz/workspaces/…`` and the backend has a scoped
+    ``root_dir``, the on-disk tree is ``{root_dir}/.kxcz/workspaces/…``.
     """
     text = raw.strip()
     if not text:
@@ -316,7 +317,7 @@ def resolve_workspace_host_path(raw: str, cfg: dict[str, Any] | None = None) -> 
     normalized = text.replace("\\", "/").strip()
     candidate = Path(text).expanduser()
 
-    if normalized == "/" or normalized.startswith("/.octop/"):
+    if normalized == "/" or normalized.startswith(_SCOPED_PREFIXES):
         rel = normalized.lstrip("/")
         return (root / rel).resolve() if rel else root
 
@@ -339,14 +340,17 @@ def resolve_workspace_host_path(raw: str, cfg: dict[str, Any] | None = None) -> 
 def harness_workspace_path(raw: str, cfg: dict[str, Any] | None = None) -> Path:
     """Path handed to harness as ``workspace_dir``.
 
-    The persisted value goes through as-is whenever the platform can express it
-    as an absolute path. Windows cannot: the agent-facing
-    ``/.octop/workspaces/<id>`` form has no drive letter, and harness rejects a
-    non-absolute workspace — fall back to the on-disk host mapping there.
+    Company scoped paths use the on-disk host mapping on all platforms; the
+    upstream runtime recognizes only its old namespace. Other absolute paths
+    remain unchanged. Relative paths also need the host mapping on Windows.
     """
     text = raw.strip()
     if not text:
         raise ValueError("workspace_dir is empty")
+    # The upstream runtime recognizes only the old scoped prefix. Give it the
+    # host mapping for the new prefix; it derives the same visible rootfs path.
+    if text.replace("\\", "/").startswith("/.kxcz/"):
+        return resolve_workspace_host_path(text, cfg)
     candidate = Path(text)
     if candidate.is_absolute():
         return candidate
@@ -379,13 +383,13 @@ def agent_facing_workspace_root(
     """Agent-visible workspace directory (never ``root_dir``-joined).
 
     Scoped virtual backends map the on-disk workspace back to a rootfs path
-    such as ``/.octop/workspaces/<id>``. Host-rooted layouts keep the workspace
+    such as ``/.kxcz/workspaces/<id>``. Host-rooted layouts keep the workspace
     path string as-is.
     """
     text = str(workspace_dir).strip().replace("\\", "/")
     if not text:
         return ""
-    if text == "/" or text.startswith("/.octop/"):
+    if text == "/" or text.startswith(_SCOPED_PREFIXES):
         return text if text != "/" else "/"
     if not virtual_mode or root_dir is None or _is_host_root_sentinel(root_dir):
         return text
@@ -406,7 +410,7 @@ def agent_facing_workspace_dir_from_config(cfg: dict[str, Any] | None) -> str:
     if not isinstance(raw, str) or not raw.strip():
         return ""
     text = raw.strip().replace("\\", "/")
-    if text == "/" or text.startswith("/.octop/"):
+    if text == "/" or text.startswith(_SCOPED_PREFIXES):
         return text
     return agent_facing_workspace_root(
         text,
@@ -438,7 +442,7 @@ def workspace_dir_from_config(
     agent_id: str,
     ensure: bool = True,
 ) -> Path:
-    """On-disk workspace for Octop host ops (may map ``/.octop/…`` under root_dir).
+    """On-disk workspace for Octop host ops (may map ``/.kxcz/…`` under root_dir).
 
     Read-only callers (backup) pass ``ensure=False`` so a stale or unwritable
     ``workspace_dir`` is not created.
@@ -471,23 +475,35 @@ def host_system_dir(workspace_dir: Path, cfg: dict[str, Any] | None) -> Path:
 
 def agent_auth_dir(workspace_dir: Path, cfg: dict[str, Any] | None) -> Path:
     prefix = system_files_path_from_config(cfg)
-    legacy = workspace_dir / ".octop-auth"
+    fallback = workspace_dir / ".kxcz-auth"
+    populated: Path | None = None
+    for candidate in (workspace_dir / ".octop-auth", fallback):
+        try:
+            if candidate.is_dir() and any(candidate.iterdir()):
+                populated = candidate
+                break
+        except OSError:
+            continue
     if not prefix:
-        return legacy
+        return populated or fallback
     canonical = workspace_dir / prefix / "auth"
     try:
-        legacy_has_files = legacy.is_dir() and any(legacy.iterdir())
         canonical_empty = not canonical.exists() or not any(canonical.iterdir())
     except OSError:
-        legacy_has_files = False
         canonical_empty = True
-    if legacy_has_files and canonical_empty:
-        return legacy
+    if populated is not None and canonical_empty:
+        return populated
     return canonical
 
 
 def skills_discovery_roots(workspace_dir: Path) -> list[Path]:
-    return [workspace_dir / DEFAULT_SYSTEM_FILES_PATH / "skills", workspace_dir / "skills"]
+    from octop.infra.utils.workspace_location import SYSTEM_FILES_DIRNAME
+
+    return [
+        workspace_dir / SYSTEM_FILES_DIRNAME / "skills",
+        workspace_dir / LEGACY_SYSTEM_FILES_PATH / "skills",
+        workspace_dir / "skills",
+    ]
 
 
 def workspace_dir_from_config_json(

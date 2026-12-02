@@ -63,7 +63,7 @@ def _normalize_listed_path(storage: str, workspace_dir: Path) -> str | None:
 
 
 def _list_local_file_paths(workspace_dir: Path) -> list[str]:
-    """Walk the host workspace tree, including hidden dirs like ``.octop``."""
+    """Walk the host workspace tree, including hidden dirs like ``.kxcz``."""
     root = workspace_dir.resolve()
     if not root.is_dir():
         return []
@@ -133,7 +133,7 @@ async def _list_via_aglob(workspace: BackendWorkspace) -> list[str]:
 
 
 async def _list_file_paths(workspace: BackendWorkspace) -> list[str]:
-    """List every packable workspace file, including ``.octop`` / ``outbound`` / ``.env``."""
+    """List every packable workspace file, including ``.kxcz`` / ``outbound`` / ``.env``."""
     if _local_mount(workspace) is not None:
         return await asyncio.to_thread(_list_local_file_paths, Path(workspace.workspace_dir))
     via_als = await _list_via_als(workspace)
@@ -145,7 +145,7 @@ async def _list_file_paths(workspace: BackendWorkspace) -> list[str]:
 def _clear_local_workspace(workspace_dir: Path) -> None:
     """Clear visible local workspace content before a replace import.
 
-    Hidden entries (``.octop``, ``.env``, …) stay on disk: older archives may omit
+    Hidden entries (``.kxcz``, ``.env``, …) stay on disk: older archives may omit
     them, and wiping system state that the zip never restores would destroy
     sessions/auth. Files present in the archive under those paths are still
     overwritten by the subsequent upload.

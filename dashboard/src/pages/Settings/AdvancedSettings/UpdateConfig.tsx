@@ -24,6 +24,8 @@ import {
 } from "../../../utils/updateStatusCache";
 import { TabPanelHeader } from "./TabPanelHeader";
 import styles from "./UpdateConfig.module.less";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import CompanyProgramUpdatePanel from "../../../components/CompanyProgramUpdate";
 
 /** Shell snippets shown in the manual upgrade guide (commands are locale-agnostic). */
 const UPGRADE_GUIDE_CODE = {
@@ -51,7 +53,7 @@ bash docker/docker_build.sh
 docker run -d \\
   --name octop \\
   -p 8088:8088 \\
-  -v octop-data:/data/.octop \\
+  -v octop-data:/data/.kxcz \\
   -e HOME=/data \\
   octop:latest`,
   restart: `# system service (systemd / launchd / Windows service)
@@ -148,6 +150,15 @@ function UpgradeGuide() {
 }
 
 export default function UpdateConfig() {
+  const user = useCurrentUser();
+  return user?.company_auth_mode === "client" ? (
+    <CompanyProgramUpdatePanel />
+  ) : (
+    <LegacyUpdateConfig />
+  );
+}
+
+function LegacyUpdateConfig() {
   const { t } = useTranslation();
   const { modal } = App.useApp();
   const [status, setStatus] = useState<UpdateStatus | null>(null);

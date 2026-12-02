@@ -1,0 +1,107 @@
+{
+  "version": "2026.11.06",
+  "package_name": "凯旋创智 · 财务日常工作流",
+  "target_expert": "kxcz-accounting",
+  "skills": [
+    {
+      "slug": "kxcz-customer-files",
+      "title": "客户建档",
+      "source_skill": "01/建档技能/SKILL.md",
+      "source_sha256": "212d05dc5e765d086e24aa2a312633028cf36e37eb138ecc28ecc30d0d91d0f2",
+      "status": "business_cases_verified",
+      "files": {
+        "scripts/customer_files.py": "195cf50ce1ac57688b3ab9f48dc1d3324104c7c61dfc5d625878f2b77a54b338",
+        "SKILL.md": "00d264e027bf8004ea022a4e86bfe32047652609edfd6c37499f08bed1535fcf"
+      }
+    },
+    {
+      "slug": "kxcz-invoice-archive",
+      "title": "发票识别与归档",
+      "source_skill": "08/归档技能/SKILL.md",
+      "source_sha256": "c380af539077cf9dacb7fbb24727db54f6884bf137266ef687c55dc3e4de5033",
+      "status": "business_cases_verified",
+      "files": {
+        "scripts/check_invoices.py": "68a27be474d58fbd33eda919485a27abdbf840833af3ee37d7d8bb0c092481c6",
+        "SKILL.md": "e1e5f3cdddb57018a7c4264a66e3fe5b36fdfe80fea535982eae91f438cd9376"
+      }
+    },
+    {
+      "slug": "kxcz-expense-reimbursement",
+      "title": "报销票据核对",
+      "source_skill": "09/报销票据技能/SKILL.md",
+      "source_sha256": "c8212faeb98912beebaa32a2714551ab1105b006666e4e5e0bb846efcb6a9302",
+      "status": "business_cases_verified",
+      "files": {
+        "SKILL.md": "5afd06299d03948bb97dcbf80c2414262d524081a6d900b16eb1a494e4dcfdf4"
+      }
+    },
+    {
+      "slug": "kxcz-bank-reconciliation",
+      "title": "银行余额调节",
+      "source_skill": "10/银行对账技能/SKILL.md",
+      "source_sha256": "e0f099822846329c5246581a7dc15d048960c735ba43e645261f1c979b535ab9",
+      "status": "business_cases_verified",
+      "files": {
+        "scripts/build_recon_v2.py": "70fe0e0f6e0d67af700bbc39becb6ce4a1a60a9efc0f8d2669e4fd8a0cf9ccc5",
+        "scripts/build_xlsx_v2.py": "6e9de6a8b711b7646ff132da4f460bbc7005c4f35671ebd6640ce1bd6048c2a9",
+        "SKILL.md": "bd46a5e1698b363db499c2eb941f4993d313c684b8a805eb48a9b2e1b6244d73",
+        "templates/银行余额调节表模板_v2.xlsx": "a344598c956c675c7eb2e89c0afb67cab730a43c2f27f953f718d6cb428bd77f"
+      }
+    },
+    {
+      "slug": "kxcz-ar-ap-reconciliation",
+      "title": "应收应付对账",
+      "source_skill": "11/往来对账技能/SKILL.md",
+      "source_sha256": "e29178a5d80b6a8982cf8d4171426332e7fcaba4977da91e9061a79ce6c471ad",
+      "status": "business_cases_verified",
+      "files": {
+        "SKILL.md": "10c02da15b6e229773275b21a285df7e1d9b0f8ead0fbac43ded1b39ead8dc08"
+      }
+    },
+    {
+      "slug": "kxcz-customer-statements",
+      "title": "代账客户对账与运营",
+      "source_skill": "12/代账公司客户运营技能/SKILL.md",
+      "source_sha256": "f00dfe32b47b2545df8efca08f156a376ac1af60ce57e849c0358ae692ee4484",
+      "status": "business_cases_verified",
+      "files": {
+        "SKILL.md": "d7769c01b402df4c7346bb3925564765b4a76c368c0c61e9f2ac2ca34a2897f5"
+      }
+    },
+    {
+      "slug": "kxcz-financial-contract-review",
+      "title": "合同财务条款审查",
+      "source_skill": "13/合同审核技能/SKILL.md",
+      "source_sha256": "3fa686f2f0960e8c80995845f2c56e59e39171a4080036a363e5de75f388fa3b",
+      "status": "business_cases_verified",
+      "files": {
+        "SKILL.md": "002e7a69af5a757d88f4748a73fed4bffcd4858abeb2801f35a374e62fd7317f"
+      }
+    },
+    {
+      "slug": "kxcz-voucher-month-end",
+      "title": "凭证与月末报表流程",
+      "source_skill": "14/凭证分录+月末报表技能/SKILL.md",
+      "source_sha256": "629527d260d42a8a5fb8b1ea3ddfd19575e92bc5268a8ab1941f7ed00fe9c373",
+      "status": "business_cases_verified",
+      "files": {
+        "SKILL.md": "3195c520686c39c8e0138ccc2a113ac9264c435985978790b94591abefd02898"
+      }
+    },
+    {
+      "slug": "kxcz-consolidation-templates",
+      "title": "合并报表资料与模板",
+      "source_skill": "15/SKILL.md",
+      "source_sha256": "4f5dd5c6228a335fb29f01ffd8163533a993f5c8850aa23749dc68637ec3e586",
+      "status": "business_cases_verified",
+      "files": {
+        "SKILL.md": "944afd291fd2a463384749d95b8a58834853082d77c21d988ca07485b090f021",
+        "templates/01_内部往来明细表.xlsx": "a4a469f1940b0722b297fa68f5ff841af4a752fd95733aec682b63938e0bf425",
+        "templates/02_内部交易明细表.xlsx": "610bd97b1954e8c87d3fc0e7cd7a7b54aafa19bda355868e00ed19f71c3beaa9",
+        "templates/03_子公司资料汇总表.xlsx": "fae5a3d113d56e0023f098f2708015f2769cc7f5d7d962599f9fa81b21ae142e",
+        "templates/04_会计政策对照表.xlsx": "fe37c2df3f83934e04eb2d928c03ddd679899699546e91b7a4067f11cb2b64de",
+        "templates/05_合并抵消分录模板.xlsx": "bf8277e682849b4b7fd62a5826a578922274d3eb9c34b335d4e42f4809cc71ea"
+      }
+    }
+  ]
+}

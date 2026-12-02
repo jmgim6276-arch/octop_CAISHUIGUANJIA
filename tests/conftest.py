@@ -78,11 +78,14 @@ def _isolated_user_home(
 
     Keeping HOME off ``tmp_path`` avoids polluting directory listings and
     colliding with tests that create ``tmp_path / \"home\"`` themselves.
-    Required for xdist so workers never share ``~/.octop`` / CLI state.
+    Required for xdist so workers never share ``~/.kxcz`` / CLI state.
     """
     home = tmp_path_factory.mktemp("user-home")
+    # A caller's data-home override must not defeat the per-test HOME isolation.
+    monkeypatch.delenv("OCTOP_HOME", raising=False)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("OCTOP_WORKSPACES_DIR", str(home / "Downloads" / ".kxcz"))
     for key in (
         "OCTOP_CAPTCHA_PROVIDER",
         "OCTOP_CAPTCHA_SITE_KEY",
@@ -95,7 +98,7 @@ def _isolated_user_home(
 
 @pytest.fixture
 def tmp_octop_home(_isolated_user_home: Path) -> Iterator[Path]:
-    """Redirect ``~/.octop`` under the autouse isolated HOME."""
-    octop = _isolated_user_home / ".octop"
+    """Redirect ``~/.kxcz`` under the autouse isolated HOME."""
+    octop = _isolated_user_home / ".kxcz"
     octop.mkdir(exist_ok=True)
     yield octop

@@ -83,7 +83,7 @@ def test_welcome_from_row_requires_nonempty_text() -> None:
 
 
 def test_migration_007_backfills_profile_columns(tmp_path: Path) -> None:
-    db_path = tmp_path / "octop.db"
+    db_path = tmp_path / "kxcz.db"
     pool = SqlitePool(db_path)
     with pool.connect() as conn:
         conn.executescript(
@@ -119,7 +119,7 @@ def test_migration_007_backfills_profile_columns(tmp_path: Path) -> None:
     with pool.connect() as conn:
         version = conn.execute("SELECT version FROM _schema_version").fetchone()[0]
         row = conn.execute("SELECT * FROM agents WHERE agent_id = ?", ("ag1",)).fetchone()
-    assert version == 21
+    assert version == 25
     assert row["template_name"] == "general-assistant"
     assert row["icon_name"] == "zap"
     assert row["icon_url"] == "https://cdn.example.com/a.png"
@@ -134,7 +134,7 @@ def test_migration_007_backfills_profile_columns(tmp_path: Path) -> None:
 
 
 def test_legacy_zh_en_welcome_collapses_to_single_column(tmp_path: Path) -> None:
-    db_path = tmp_path / "octop.db"
+    db_path = tmp_path / "kxcz.db"
     pool = SqlitePool(db_path)
     with pool.connect() as conn:
         conn.executescript(

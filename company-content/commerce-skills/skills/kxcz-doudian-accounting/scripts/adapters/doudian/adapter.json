@@ -1,0 +1,89 @@
+{
+  "name": "doudian",
+  "label": "抖音电商",
+  "kind": "browser",
+  "site": "https://fxg.jinritemai.com/",
+  "adLabel": "推广费（千川）",
+  "defaultPlatformFeeRate": 0.6,
+  "feeRules": [
+    {
+      "match": "配送费",
+      "label": "配送费/运费险",
+      "include": true,
+      "note": "按本店实际费用流水归集，不使用固定每单费用假设"
+    },
+    {
+      "match": "评价有礼保证金",
+      "label": "评价有礼保证金",
+      "include": false,
+      "note": "冻结保证金先列资金占用；有实际没收依据时另行确认费用"
+    },
+    {
+      "match": "提现",
+      "label": "提现",
+      "include": false,
+      "note": "资金调拨，非费用"
+    },
+    {
+      "match": "订单结算",
+      "label": "订单结算入账",
+      "include": false,
+      "note": "货款到账，与结算收入重复，勿二次计入"
+    }
+  ],
+  "notes": [
+    "配送费、运费险按实际费用流水和退回记录核对。",
+    "退款判定必须用订单状态文本（order_status_info.order_status_text === '已完成'），数字型 order_status 各店含义不稳定。",
+    "财务页面（费用账单、结算明细）通常需要主账号权限，子账号常返回空数组。",
+    "账单接口 /bill_center/domestic/shop/query_item 的 size 上限为 100，传 200 会静默返回空。",
+    "结算金额单位是「分」，需除以 100 换算成元。"
+  ],
+  "fieldMap": {
+    "orders": {
+      "shop_order_id": "orderId",
+      "create_time": "createTime(unix秒)",
+      "pay_time": "payTime(unix秒，0=未支付)",
+      "order_status_info.order_status_text": "status",
+      "product_item[].product_id": "productId",
+      "product_item[].product_name": "productName",
+      "product_item[].quantity": "qty",
+      "product_item[].pay_amount": "payAmount(分)"
+    },
+    "settlements": {
+      "order_id": "orderId",
+      "order_time": "orderTime",
+      "settle_time": "settleTime",
+      "product_id": "productId",
+      "product_name": "productName",
+      "author_name": "channel",
+      "settled_pay_amount": "payAmount(分)",
+      "settled_subsidy_amount": "subsidyAmount(分)",
+      "platform_service_fee": "platformFee(分，负)",
+      "platform_service_fee_rate_percent": "platformFeeRate(如 \"0.6%\")",
+      "commission": "commission(分，负)",
+      "shop_net_earning": "netEarning(分)"
+    },
+    "fees": {
+      "bill_time": "time",
+      "remark": "category/remark（下划线前段为科目）",
+      "fund_flow": "direction(出账/入账)",
+      "account_amount": "amount(分)",
+      "shop_order_id": "orderId",
+      "account_type_name": "account"
+    }
+  },
+  "apiReference": {
+    "orderList": "GET https://fxg.jinritemai.com/api/order/searchlist?page=N&pageSize=100&order_by=create_time&order=desc&tab=all&appid=1&__token=<token>",
+    "orderPage": "https://fxg.jinritemai.com/ffa/morder/order/list",
+    "billCenter": "POST https://fxg.jinritemai.com/bill_center/domestic/shop/query_item",
+    "billPage": "https://fxg.jinritemai.com/ffa/fxg-bill/fund-detail-bill",
+    "billQueryTypes": [
+      "CHARGE_BILL_ITEM",
+      "SHOP_SETTLE_ORDERS",
+      "SHOP_SETTLE_BILLS"
+    ],
+    "adEntry": "https://fxg.jinritemai.com/ffa/ad/promotion-v2",
+    "adChoose": "https://fxg.jinritemai.com/ffa/ad/promotion-v2/account/choose",
+    "adBalance": "GET https://qianchuan.jinritemai.com/ad/api/v1/account/home/total-balance?aavid=<id>"
+  }
+}

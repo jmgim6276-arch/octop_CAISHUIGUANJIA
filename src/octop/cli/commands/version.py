@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import click
 
+from octop.i18n import tr
 
-@click.command("version")
+
+@click.command("version", help=tr("brand.cli_version_help"))
 def version() -> None:
     """Show the installed octop version."""
     try:
@@ -14,4 +16,4 @@ def version() -> None:
         v = _v("octop")
     except Exception:
         v = "unknown"
-    click.echo(f"octop v{v}")
+    click.echo(f"KXCZ v{v}")

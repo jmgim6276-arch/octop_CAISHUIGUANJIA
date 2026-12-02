@@ -21,6 +21,7 @@ def sign_token(
     uname: str,
     role: str,
     ttl_seconds: int = 86400,
+    company_session: str | None = None,
 ) -> str:
     now = int(time.time())
     payload = {
@@ -30,6 +31,8 @@ def sign_token(
         "iat": now,
         "exp": now + ttl_seconds,
     }
+    if company_session:
+        payload["company_session"] = company_session
     return jwt.encode(payload, secret, algorithm="HS256")
 
 

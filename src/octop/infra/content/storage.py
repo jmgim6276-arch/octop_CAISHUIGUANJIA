@@ -1,0 +1,116 @@
+"""Atomic content metadata and cross-process publication locks on Windows and Linux."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from .catalog import ContentError, canonical_json, content_path
+
+
+def store_path(root: Path) -> Path:
+    """Content trees can exceed Win32 MAX_PATH even under an ordinary user profile."""
+    absolute = str(root.resolve())
+    if sys.platform != "win32" or absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
+@contextmanager
+def content_lock(root: Path) -> Iterator[None]:
+    """One writer per content store; fail promptly so API callers can retry."""
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".write.lock").open("a+b") as handle:
+        if handle.seek(0, os.SEEK_END) == 0:
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ContentError("content store is busy; retry shortly") from exc
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if sys.platform == "win32":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def atomic_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def atomic_json(path: Path, data: Any) -> None:
+    atomic_bytes(path, canonical_json(data))
+
+
+def write_new_tree(root: Path, files: dict[str, bytes]) -> None:
+    """Only materialize already validated files into a fresh private directory."""
+    root.mkdir(parents=True, exist_ok=False)
+    for relative, data in files.items():
+        path = root / content_path(relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(data)
+
+
+def atomic_new_tree(root: Path, files: dict[str, bytes]) -> None:
+    """Publish a complete tree by same-filesystem rename; partial staging stays invisible."""
+    parent = root.parent.resolve()
+    parent.mkdir(parents=True, exist_ok=True)
+    destination = parent / root.name
+    if sys.platform == "win32":
+        # mkdtemp uses a protected 0700 ACL. An elevated install's OWNER RIGHTS
+        # then means Administrators; the moved tree stays unreadable to normal
+        # users. Inherit this store's ACL, without granting any additional access.
+        temporary_parent = parent / f".staging-{uuid.uuid4().hex}"
+        temporary_parent.mkdir()
+    else:
+        temporary_parent = Path(tempfile.mkdtemp(prefix=".staging-", dir=parent))
+    temporary = temporary_parent / "content"
+    if not temporary.resolve().is_relative_to(parent) or destination.parent != parent:
+        raise ContentError("content staging escaped its store")
+    write_new_tree(temporary, files)
+    # Windows indexers/virus scanners can briefly hold a newly written child
+    # without FILE_SHARE_DELETE. Keep the complete staged tree and retry only
+    # that platform's access/sharing errors, never replace an existing version.
+    for delay in (0.05, 0.1, 0.2, 0.4, 0.8, 0.8, None):
+        if destination.exists():
+            raise ContentError("immutable content directory already exists")
+        try:
+            temporary.rename(destination)
+            break
+        except PermissionError as exc:
+            if sys.platform != "win32" or exc.winerror not in {5, 32, 33} or delay is None:
+                raise
+            time.sleep(delay)
+    temporary_parent.rmdir()

@@ -30,7 +30,7 @@ import click
     "--force",
     is_flag=True,
     default=False,
-    help="Wipe existing ~/.octop contents before bootstrapping.",
+    help="Wipe existing ~/.kxcz contents before bootstrapping.",
 )
 @click.option(
     "--yes",
@@ -46,7 +46,7 @@ def init(
     force: bool,
     non_interactive: bool,
 ) -> None:
-    """Bootstrap an Octop server (~/.octop dir, DB migrations, first admin)."""
+    """Bootstrap an Octop server (~/.kxcz dir, DB migrations, first admin)."""
     from octop.config import load_config
     from octop.infra.agents.plugins.manager import PluginManager
     from octop.infra.db.factory import open_database
@@ -60,9 +60,9 @@ def init(
     paths = PathLayout.from_env()
     home = paths.root
 
-    # Sidecar files (octop-login.txt, NAS share metadata) must not block first
+    # Sidecar files (kxcz-login.txt, NAS share metadata) must not block first
     # bootstrap. Only an existing control-plane DB counts as an install.
-    has_db = (home / "octop.db").is_file()
+    has_db = (home / "kxcz.db").is_file()
     if home.exists() and any(home.iterdir()):
         if has_db and not force:
             click.echo(
@@ -114,8 +114,8 @@ def init(
 
         user_repo = UserRepo(db)
         if user_repo.get_by_username(username) is not None:
-            # 幂等引导（issue #1866）：外部数据库（PostgreSQL）不会在 ~/.octop
-            # 生成 octop.db，容器重启后 entrypoint 会重跑 init；此时跳过创建，
+            # 幂等引导（issue #1866）：外部数据库（PostgreSQL）不会在 ~/.kxcz
+            # 生成 kxcz.db，容器重启后 entrypoint 会重跑 init；此时跳过创建，
             # 避免管理员 INSERT 撞 UNIQUE(username) 直接崩溃。
             click.echo(f"  admin user '{username}' already exists, skipping.")
         else:

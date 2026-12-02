@@ -3,7 +3,7 @@
 # Octop 容器入口脚本
 #
 # 环境变量:
-#   HOME                      — 必须为 /data，使 ~/.octop 映射到数据卷
+#   HOME                      — 必须为 /data，使 ~/.kxcz 映射到数据卷
 #   OCTOP_DEFAULT_PASSWORD    — 首次管理员密码（须 ≥8 位且含字母和数字）。
 #                               合格则 octop init 建账号；未设置或未通过
 #                               策略则不建管理员，启动后走 Web 设置向导。
@@ -13,22 +13,22 @@
 #
 # 首次引导（issue #502）：容器不得因弱默认密码重启循环。未设置或不合格
 # 的 OCTOP_DEFAULT_PASSWORD 不再静默换成随机管理员密码，而是把向导口令
-# 写到数据卷（/data/.octop/octop-login.txt），打开页面走设置向导。
+# 写到数据卷（/data/.kxcz/kxcz-login.txt），打开页面走设置向导。
 #
 # 初始化标记（issue #1866）：PostgreSQL 等外部数据库不会在数据卷生成
-# octop.db，仅凭 DB_FILE 判断会在每次重启重复执行 octop init（管理员
+# kxcz.db，仅凭 DB_FILE 判断会在每次重启重复执行 octop init（管理员
 # INSERT 撞 UNIQUE 约束直接崩溃）。octop init 成功后写入
-# /data/.octop/.initialized，重启命中该标记即跳过引导直接启动。
+# /data/.kxcz/.initialized，重启命中该标记即跳过引导直接启动。
 # =============================================================================
 set -euo pipefail
 
 export HOME="${HOME:-/data}"
-OCTOP_HOME="${OCTOP_HOME:-${HOME}/.octop}"
+OCTOP_HOME="${OCTOP_HOME:-${HOME}/.kxcz}"
 export OCTOP_HOME
-DB_FILE="${OCTOP_HOME}/octop.db"
+DB_FILE="${OCTOP_HOME}/kxcz.db"
 INIT_MARKER="${OCTOP_HOME}/.initialized"
 CREDENTIAL_FILE="${OCTOP_HOME}/credential.txt"
-WIZARD_FILE="${OCTOP_HOME}/octop-login.txt"
+WIZARD_FILE="${OCTOP_HOME}/kxcz-login.txt"
 ADMIN_USERNAME="${OCTOP_ADMIN_USERNAME:-admin}"
 ADMIN_DISPLAY_NAME="${OCTOP_ADMIN_DISPLAY_NAME:-Admin}"
 PORT="${OCTOP_PORT:-8088}"
@@ -81,14 +81,14 @@ octop_validate_password() {
     return 0
 }
 
-# 向导口令写到数据卷，并让 $HOME/octop-login.txt 指向同一文件（服务端读 HOME）。
+# 向导口令写到数据卷，并让 $HOME/kxcz-login.txt 指向同一文件（服务端读 HOME）。
 octop_seed_wizard_password() {
     mkdir -p "$OCTOP_HOME" "$HOME"
     if [ ! -s "$WIZARD_FILE" ]; then
         octop_random_password > "$WIZARD_FILE"
         chmod 600 "$WIZARD_FILE"
     fi
-    local home_file="${HOME}/octop-login.txt"
+    local home_file="${HOME}/kxcz-login.txt"
     if [ "$home_file" = "$WIZARD_FILE" ]; then
         return 0
     fi
@@ -113,7 +113,7 @@ Open the dashboard and complete the setup wizard.
 
 Wizard password: ${pw}
 
-This password only unlocks the wizard (same value as octop-login.txt).
+This password only unlocks the wizard (same value as kxcz-login.txt).
 Choose the admin username and password in the browser.
 EOF
     chmod 600 "$CREDENTIAL_FILE"
@@ -186,7 +186,7 @@ octop_entrypoint_main() {
             else
                 cat "$init_log" >&2 || true
                 rm -f "$init_log"
-                echo "[entrypoint] 初始化失败（不是密码策略问题）。若数据目录已有文件但没有 octop.db（或使用外部数据库后端），请检查卷挂载与数据库连接。" >&2
+                echo "[entrypoint] 初始化失败（不是密码策略问题）。若数据目录已有文件但没有 kxcz.db（或使用外部数据库后端），请检查卷挂载与数据库连接。" >&2
                 exit 1
             fi
         else

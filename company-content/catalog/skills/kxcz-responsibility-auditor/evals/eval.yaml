@@ -1,0 +1,37 @@
+# skill-up 评测配置 schema 版本，勿改
+schema_version: v1alpha1
+
+environment:
+  # 纯文档型 skill，无需沙箱
+  # 可选: none | opensandbox | docker
+  type: none
+
+skills:
+  # 被测 skill 以本地路径安装进 Agent 引擎
+  - source: local_path
+    path: .
+
+engine:
+  # 执行引擎；skill 为中文语境
+  # 可选: claude_code | codex | qodercli | qwen_code
+  name: claude_code
+
+cases:
+  # 用例文件，相对 skill 根目录
+  files:
+    - evals/cases/dingze-sifa.yaml
+    - evals/cases/bianjie-nianbao.yaml
+    - evals/cases/jiukoujing-zhuguan.yaml
+    - evals/cases/sanzhongyida-chuanqian.yaml
+  # 全部用例继承的默认约束
+  defaults:
+    timeout_seconds: 300
+    max_turns: 10
+
+  # 无状态用例并行数
+  parallelism: 2
+
+report:
+  # 每次运行后输出的报告格式
+  # 可选: json | junit | html
+  formats: [json]

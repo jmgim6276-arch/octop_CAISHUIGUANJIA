@@ -23,6 +23,9 @@ class HitlSessionPolicyBody(BaseModel):
 class ChatTurnBody(BaseModel):
     """User turn payload — same fields for WebSocket ``user_turn`` and legacy HTTP bodies."""
 
+    customer_id: str | None = Field(
+        default=None, description="Personal customer to retrieve for this turn only."
+    )
     messages: list[dict[str, Any]] = Field(
         default_factory=list,
         description="OpenAI-style message list for the turn.",
@@ -92,6 +95,7 @@ class ChatTurnBody(BaseModel):
             messages = [{"role": "user", "content": text}] if text else []
         model = payload.get("model") or payload.get("default_model")
         return cls(
+            customer_id=str(payload["customer_id"]) if payload.get("customer_id") else None,
             messages=messages,
             thread_id=str(payload["thread_id"]) if payload.get("thread_id") else None,
             session_key=str(payload["session_key"]) if payload.get("session_key") else None,
@@ -144,6 +148,7 @@ class UserTurnWsFrame(BaseModel):
     """Inbound WebSocket frame from the dashboard."""
 
     type: Literal["user_turn", "ping"] = "user_turn"
+    customer_id: str | None = None
     text: str | None = None
     session_key: str | None = None
     thread_id: str | None = None

@@ -9,7 +9,9 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -32,6 +34,9 @@ type App struct {
 	cmd            *exec.Cmd
 	mu             sync.Mutex
 	quitting       bool
+	bootCtx        context.Context
+	cancelBoot     context.CancelFunc
+	shutdownOnce   sync.Once
 
 	trayClickMu    sync.Mutex
 	lastTrayClick  time.Time
@@ -45,18 +50,53 @@ func (a *App) ServiceName() string { return "desktop" }
 func (a *App) ServiceStartup(context.Context, application.ServiceOptions) error { return nil }
 
 func (a *App) ServiceShutdown() error {
-	a.sleep.stop()
-	a.mu.Lock()
-	cmd := a.cmd
-	a.cmd = nil
-	ownsPort := a.ownsListenPort
-	a.ownsListenPort = false
-	a.mu.Unlock()
-	stopOctop(cmd)
-	if ownsPort {
-		clearDesktopPort()
-	}
+	a.shutdownOnce.Do(func() {
+		a.mu.Lock()
+		a.quitting = true
+		if a.cancelBoot != nil {
+			a.cancelBoot()
+		}
+		cmd := a.cmd
+		a.cmd = nil
+		ownsPort := a.ownsListenPort
+		a.ownsListenPort = false
+		a.mu.Unlock()
+		if a.sleep != nil {
+			a.sleep.stop()
+		}
+		stopOctop(cmd)
+		if ownsPort {
+			clearDesktopPort()
+		}
+	})
 	return nil
+}
+
+func (a *App) startupContext() context.Context {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.quitting {
+		return nil
+	}
+	if a.bootCtx == nil {
+		a.bootCtx, a.cancelBoot = context.WithCancel(context.Background())
+	}
+	return a.bootCtx
+}
+
+func (a *App) isQuitting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.quitting
+}
+
+func (a *App) handleFrameworkError(err error) {
+	var fatal *application.FatalError
+	if errors.As(err, &fatal) {
+		// Wails calls os.Exit after this handler, bypassing service defers.
+		_ = a.ServiceShutdown()
+	}
+	log.Printf("desktop: %v", err)
 }
 
 func (a *App) GetSettings() Settings {
@@ -142,7 +182,7 @@ func (a *App) setAutostart(on bool) (bool, error) {
 }
 
 func (a *App) applyDashboardPrefs(s Settings) {
-	if a.window == nil {
+	if a.window == nil || a.isQuitting() {
 		return
 	}
 	js := fmt.Sprintf(
@@ -165,17 +205,38 @@ func (a *App) setStatus(msg string) {
 }
 
 func (a *App) boot() {
+	ctx := a.startupContext()
+	if ctx == nil {
+		return
+	}
 	locale := LocaleEN
 	if a.store != nil {
 		locale = a.store.get().Locale
 	}
 	if url := os.Getenv("OCTOP_DESKTOP_URL"); url != "" {
 		a.setStatus(desktopText(locale, copyStatusConnecting))
-		if err := waitHealth(locale, url, 60*time.Second); err != nil {
-			a.setStatus(err.Error())
+		if err := waitHealth(ctx, locale, url, 60*time.Second); err != nil {
+			if ctx.Err() == nil {
+				a.setStatus(err.Error())
+			}
 			return
 		}
 		a.showDashboard(url)
+		return
+	}
+	waited, err := waitForCompanyInstallation(ctx, octopHome(), func() {
+		a.setStatus(desktopText(locale, copyStatusUpdatingRuntime))
+	})
+	if err != nil {
+		if ctx.Err() == nil {
+			a.setStatus(err.Error())
+		}
+		return
+	}
+	if waited {
+		// The owning helper starts the verified/restored app. This waiting
+		// shortcut must not race it by opening another backend on the same DB.
+		a.requestQuit()
 		return
 	}
 	a.setStatus(desktopText(locale, copyStatusCheckingRuntime))
@@ -183,16 +244,22 @@ func (a *App) boot() {
 		a.setStatus(err.Error())
 		return
 	}
-	root := portableDir()
+	root := desktopRuntimeDir()
 	a.mu.Lock()
+	if a.quitting {
+		a.mu.Unlock()
+		return
+	}
 	stopOctop(a.cmd)
 	a.cmd = nil
 	a.mu.Unlock()
 	host, preferred := resolveListen()
 	if existing := findRunningDashboard(host, preferred); existing != "" {
 		a.setStatus(desktopText(locale, copyStatusUsingExisting))
-		if err := waitHealth(locale, existing, 30*time.Second); err != nil {
-			a.setStatus(err.Error())
+		if err := waitHealth(ctx, locale, existing, 30*time.Second); err != nil {
+			if ctx.Err() == nil {
+				a.setStatus(err.Error())
+			}
 			return
 		}
 		a.showDashboard(existing)
@@ -213,6 +280,10 @@ func (a *App) boot() {
 		return
 	}
 	a.mu.Lock()
+	if a.quitting {
+		a.mu.Unlock()
+		return
+	}
 	cmd, err := startOctop(root, port)
 	a.cmd = cmd
 	a.mu.Unlock()
@@ -222,25 +293,36 @@ func (a *App) boot() {
 	}
 	base := dashboardURL(host, port)
 	a.setStatus(desktopText(locale, copyStatusStartingService))
-	if err := waitHealth(locale, base, 2*time.Minute); err != nil {
-		a.setStatus(err.Error())
+	if err := waitHealth(ctx, locale, base, 2*time.Minute); err != nil {
+		if ctx.Err() == nil {
+			a.setStatus(err.Error())
+		}
 		return
 	}
-	if err := writeDesktopPort(port); err != nil {
-		log.Printf("desktop port: %v", err)
-	} else {
-		a.mu.Lock()
-		a.ownsListenPort = true
+	a.mu.Lock()
+	if a.quitting {
 		a.mu.Unlock()
+		return
+	}
+	err = writeDesktopPort(port)
+	if err == nil {
+		a.ownsListenPort = true
+	}
+	a.mu.Unlock()
+	if err != nil {
+		log.Printf("desktop port: %v", err)
 	}
 	a.showDashboard(base)
 }
 
 func (a *App) showDashboard(base string) {
-	if a.window == nil {
+	if a.window == nil || a.isQuitting() {
 		return
 	}
 	a.window.SetURL(base)
+	if ctx := a.startupContext(); ctx != nil {
+		go a.watchProgramUpdate(ctx)
+	}
 	a.scheduleDragOverlay()
 	s := a.store.get()
 	go func() {
@@ -302,7 +384,7 @@ func (a *App) onTrayLeftClick() {
 }
 
 func (a *App) installDragOverlay() {
-	if a.window == nil {
+	if a.window == nil || a.isQuitting() {
 		return
 	}
 	a.window.ExecJS(dragOverlayJS())
@@ -313,6 +395,9 @@ func (a *App) scheduleDragOverlay() {
 	go func() {
 		for range 40 {
 			time.Sleep(250 * time.Millisecond)
+			if a.isQuitting() {
+				return
+			}
 			a.installDragOverlay()
 			a.installExternalLinks()
 		}
@@ -322,22 +407,20 @@ func (a *App) scheduleDragOverlay() {
 func (a *App) requestQuit() {
 	a.mu.Lock()
 	a.quitting = true
+	if a.cancelBoot != nil {
+		a.cancelBoot()
+	}
 	a.mu.Unlock()
 	if a.app != nil {
 		a.app.Quit()
 	}
 }
 
-func main() {
-	store := &settingsStore{cur: loadSettings()}
-	api := &App{
-		store: store,
-		sleep: &sleepGuard{},
-	}
-
-	app := application.New(application.Options{
-		Name:        "Octop",
-		Description: "Octop desktop",
+func desktopOptions(api *App) application.Options {
+	return application.Options{
+		Name:         "财税管家",
+		Description:  "凯旋创智财税管家",
+		ErrorHandler: api.handleFrameworkError,
 		Services: []application.Service{
 			application.NewService(api),
 		},
@@ -353,7 +436,50 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
-	})
+	}
+}
+
+func main() {
+	if len(os.Args) == 5 && os.Args[1] == "--apply-company-update" {
+		parent, err := strconv.Atoi(os.Args[4])
+		if err != nil || parent <= 0 {
+			os.Exit(1)
+		}
+		if err := applyCompanyUpdate(os.Args[2], os.Args[3], parent); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if (len(os.Args) == 2 || len(os.Args) == 3) && os.Args[1] == "--prepare-runtime" {
+		if len(os.Args) == 3 {
+			_ = os.Setenv("OCTOP_DESKTOP_PORTABLE_ZIP", os.Args[2])
+		}
+		if err := prepareInstalledRuntime(); err != nil {
+			if exe, pathErr := os.Executable(); pathErr == nil {
+				_ = os.WriteFile(filepath.Join(filepath.Dir(exe), "runtime-prepare-error.log"), []byte(err.Error()), 0o600)
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if exe, err := os.Executable(); err == nil {
+			_ = os.Remove(filepath.Join(filepath.Dir(exe), "runtime-prepare-error.log"))
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--remove-installed-runtime" {
+		exe, err := os.Executable()
+		if err != nil || removeInstalledRuntime(filepath.Join(filepath.Dir(exe), "portable")) != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	store := &settingsStore{cur: loadSettings()}
+	api := &App{
+		store: store,
+		sleep: &sleepGuard{},
+	}
+
+	app := application.New(desktopOptions(api))
 	api.app = app
 	attachOpenURLEventListener(app, api.OpenExternal)
 	attachFileDropEventListener(app, api)
@@ -362,7 +488,7 @@ func main() {
 	})
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:                "Octop",
+		Title:                "财税管家",
 		Width:                1200,
 		Height:               800,
 		URL:                  "/",
@@ -386,7 +512,7 @@ func main() {
 	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, installDragOverlay)
 	win.OnWindowEvent(events.Linux.WindowLoadFinished, installDragOverlay)
 	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Octop 设置",
+		Title:            "财税管家设置",
 		Width:            settingsWindowWidth,
 		Height:           settingsWindowOuterHeight(),
 		URL:              "/?settings=1",
@@ -430,7 +556,7 @@ func main() {
 
 	tray := app.SystemTray.New()
 	applyTrayIcon(tray)
-	tray.SetTooltip("Octop")
+	tray.SetTooltip("财税管家 · 凯旋创智")
 	tray.AttachWindow(settingsWin).WindowOffset(6)
 	showSettings := func() { tray.ShowWindow() }
 	if trayLeftClickShowsSettings(runtime.GOOS) {
@@ -447,10 +573,17 @@ func main() {
 		log.Printf("enable sleep prevention: %v", err)
 	}
 
-	api.scheduleDragOverlay()
-	go api.boot()
+	// Navigation can complete before WebView2 has created its controller on a
+	// fast backend reconnect. Start boot only after the shell runtime is ready.
+	var bootOnce sync.Once
+	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		bootOnce.Do(func() { go api.boot() })
+	})
 
-	if err := app.Run(); err != nil {
+	err := app.Run()
+	// preRun failures can happen before Wails registers service cleanup.
+	_ = api.ServiceShutdown()
+	if err != nil {
 		log.Fatal(err)
 	}
 }

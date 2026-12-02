@@ -120,8 +120,8 @@ export function toMediaPreviewSource(
     if (agentId) {
       const idLower = agentId.toLowerCase();
       for (const marker of [
-        `/.octop/agents/${idLower}/`,
-        `.octop/agents/${idLower}/`,
+        `/.kxcz/agents/${idLower}/`,
+        `.kxcz/agents/${idLower}/`,
       ]) {
         const idx = lower.lastIndexOf(marker);
         if (idx >= 0) {
@@ -129,7 +129,7 @@ export function toMediaPreviewSource(
         }
       }
     }
-    const anyAgent = posix.match(/(?:^|\/)\.octop\/agents\/[^/]+\/(.+)$/i);
+    const anyAgent = posix.match(/(?:^|\/)\.kxcz\/agents\/[^/]+\/(.+)$/i);
     if (anyAgent?.[1]) return anyAgent[1];
     const stripped = stripVirtualWorkspaceRoot(posix);
     if (stripped !== posix) return stripped;

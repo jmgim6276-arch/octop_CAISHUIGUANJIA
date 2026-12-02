@@ -200,15 +200,24 @@ async def list_provider_presets(
     return load_provider_presets()
 
 
+async def _refresh_company_models(server: Any, user_id: int) -> None:
+    from octop.infra.company_accounts.client import client_for
+
+    client = client_for(server)
+    if client and await client.models.refresh(user_id) and server.app_runtime:
+        server.app_runtime.agent_registry.sync_company_model_catalog()
+
+
 @router.get("/resolved")
 async def list_resolved_models(
-    _: Any = Depends(current_user),
+    user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
     """Return all enabled models across all providers.
 
     Used by the Agent model selector to show available candidates.
     """
+    await _refresh_company_models(server, user.id)
     return _list_resolved_models(server.services.provider_repo.list_all())
 
 
@@ -219,10 +228,11 @@ class ActiveModelBody(BaseModel):
 
 @router.get("/active-model")
 async def get_active_model(
-    _: Any = Depends(current_user),
+    user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, str]:
     """Return the globally preferred model (provider_name + model id)."""
+    await _refresh_company_models(server, user.id)
     name, model = server.services.settings_repo.get_active_model()
     return {"provider_name": name, "model": model}
 
@@ -295,6 +305,8 @@ async def admin_patch_provider(
     row = server.services.provider_repo.get(provider_id)
     if row is None:
         raise OctopError(ErrorCode.NOT_FOUND, "provider not found")
+    if row.name == "kxcz-company" and server.services.config.company_auth_mode == "client":
+        raise OctopError(ErrorCode.FORBIDDEN, "company model catalog is managed by the company")
     server.services.provider_repo.update(
         provider_id,
         **_provider_patch_updates(body, current_extra_json=row.extra_json),
@@ -320,6 +332,8 @@ async def admin_delete_provider(
     row = server.services.provider_repo.get(provider_id)
     if row is None:
         raise OctopError(ErrorCode.NOT_FOUND, "provider not found")
+    if row.name == "kxcz-company" and server.services.config.company_auth_mode == "client":
+        raise OctopError(ErrorCode.FORBIDDEN, "company model catalog is managed by the company")
     if is_local_runtime_provider(
         row.name,
         provider_api_key=row.api_key,

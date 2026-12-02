@@ -7,7 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export OCTOP_HOME="${OCTOP_HOME:-${ROOT}/data}"
+export OCTOP_HOME="${OCTOP_HOME:-${ROOT}/.kxcz}"
 export OCTOP_GREEN_PACKAGES="${ROOT}/packages"
 
 HOST=""
@@ -38,7 +38,7 @@ Octop green portable launcher
 Usage: ./start.sh [--home DIR] [--host HOST] [--port PORT] [octop run args...]
 
 Defaults:
-  OCTOP_HOME / --home   ${ROOT}/data
+  OCTOP_HOME / --home   ${ROOT}/.kxcz
   bind_host / port      config.json (127.0.0.1:8088 when unset)
 
 --host and --port override config.json and are saved back to it.

@@ -14,7 +14,7 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.media.attachment_hints import sniff_image_media_type
 
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
-AVATAR_DIR = ".octop"
+AVATAR_DIR = ".kxcz"
 _AVATAR_NAMES: tuple[str, ...] = (
     "avatar.png",
     "avatar.jpg",
@@ -23,7 +23,10 @@ _AVATAR_NAMES: tuple[str, ...] = (
     "avatar.gif",
 )
 AVATAR_RELPATHS: tuple[str, ...] = tuple(f"{AVATAR_DIR}/{name}" for name in _AVATAR_NAMES)
-LEGACY_AVATAR_RELPATHS: tuple[str, ...] = _AVATAR_NAMES
+LEGACY_AVATAR_RELPATHS: tuple[str, ...] = (
+    *(f".octop/{name}" for name in _AVATAR_NAMES),
+    *_AVATAR_NAMES,
+)
 _ALL_AVATAR_RELPATHS: tuple[str, ...] = AVATAR_RELPATHS + LEGACY_AVATAR_RELPATHS
 _MEDIA_TO_RELPATH: dict[str, str] = {
     "image/png": f"{AVATAR_DIR}/avatar.png",
@@ -149,7 +152,7 @@ async def delete_workspace_avatar(workspace: WorkspaceAvatarIO) -> None:
 
 
 async def copy_workspace_avatar_to_dir(workspace: WorkspaceAvatarIO, dest: Path) -> str | None:
-    """Write the current avatar into a snapshot directory as ``.octop/avatar.*``."""
+    """Write the current avatar into a snapshot directory as ``.kxcz/avatar.*``."""
     found = await read_workspace_avatar(workspace)
     if found is None:
         return None
@@ -162,7 +165,7 @@ async def copy_workspace_avatar_to_dir(workspace: WorkspaceAvatarIO, dest: Path)
 
 
 def read_snapshot_avatar(snapshot_dir: Path) -> tuple[bytes, str] | None:
-    """Load ``.octop/avatar.*`` (or legacy root ``avatar.*``) from a published snapshot."""
+    """Load ``.kxcz/avatar.*`` (or legacy root ``avatar.*``) from a published snapshot."""
     for relpath in _ALL_AVATAR_RELPATHS:
         path = snapshot_dir.joinpath(*PurePosixPath(relpath).parts)
         if not path.is_file():

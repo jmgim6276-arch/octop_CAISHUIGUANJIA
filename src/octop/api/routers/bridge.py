@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketState
 
-from octop.api.deps import current_user, get_server, resolve_user_from_token
+from octop.api.deps import current_user, ensure_company_access, get_server, resolve_user_from_token
 from octop.infra.errors import ErrorCode, OctopError
 
 logger = logging.getLogger(__name__)
@@ -427,6 +427,7 @@ async def bridge_browser_stream_ws(
         return
     try:
         user = resolve_user_from_token(server, raw_token)
+        await ensure_company_access(server, user, raw_token)
     except OctopError as exc:
         await websocket.close(code=4001, reason=f"auth: {exc.code.value}")
         return
@@ -520,6 +521,7 @@ async def bridge_inbound_ws(
         return
     try:
         user = resolve_user_from_token(server, raw)
+        await ensure_company_access(server, user, raw)
     except OctopError as exc:
         await websocket.close(code=4001, reason=f"auth: {exc.code.value}")
         return

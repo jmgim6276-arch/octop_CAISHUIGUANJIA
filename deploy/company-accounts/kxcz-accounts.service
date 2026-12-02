@@ -1,0 +1,35 @@
+# Template only: install the service account, Python 3.12+ environment and
+# authority config, then create the operator before enabling this unit.
+[Unit]
+Description=KXCZ software account authority
+After=network.target
+
+[Service]
+Type=simple
+User=kxcz-accounts
+Group=kxcz-accounts
+WorkingDirectory=/opt/kxcz-accounts
+Environment=HOME=/var/lib/kxcz-accounts
+Environment=OCTOP_HOME=/var/lib/kxcz-accounts
+Environment=OCTOP_COMPANY_AUTH_MODE=authority
+Environment=OCTOP_BIND_HOST=127.0.0.1
+Environment=OCTOP_PORT=8094
+Environment=OCTOP_DEFAULT_TIMEZONE=Asia/Shanghai
+Environment=OCTOP_ENABLE_API_DOCS=false
+Environment=XDG_CACHE_HOME=/var/cache/kxcz-accounts
+Environment=PYTHONNOUSERSITE=1
+Environment=PYTHONUNBUFFERED=1
+StateDirectory=kxcz-accounts
+StateDirectoryMode=0700
+CacheDirectory=kxcz-accounts
+CacheDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/kxcz-accounts/.venv/bin/kxcz run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

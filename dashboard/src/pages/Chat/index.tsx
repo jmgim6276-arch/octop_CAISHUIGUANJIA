@@ -1,3 +1,4 @@
+import CompanyModelNotice from "./components/CompanyModelNotice";
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -61,6 +62,9 @@ import type { TokenUsage } from "../../api/types";
 import type { ChatAttachment } from "./hooks/useChat";
 import MessageList from "./components/MessageList";
 import ChatInput, { type ChatInputHandle } from "./components/ChatInput";
+import CustomerSelector from "../Customers/CustomerSelector";
+import { isBridgeAgentId } from "../../utils/remoteExpert";
+import { rememberChatModel } from "../Customers/selection";
 import WelcomeScreen from "./components/WelcomeScreen";
 import AgentNotReadyScreen from "./components/AgentNotReadyScreen";
 import ModelConfigEmpty from "./components/ModelConfigEmpty";
@@ -591,6 +595,9 @@ function ChatPageInner() {
     composerSession?.hitlPolicy,
   );
 
+  useEffect(() => {
+    rememberChatModel(selectedModel || activeModelRef);
+  }, [selectedModel, activeModelRef]);
   const { contextMaxTokens, contextUsedTokens } = useChatContextWindow(
     messages,
     contextUsage,
@@ -1824,6 +1831,30 @@ function ChatPageInner() {
                 </div>
               </div>
             ) : null}
+            {!sharedExpertViewer &&
+              resolvedAgentId &&
+              !isBridgeAgentId(resolvedAgentId) && (
+                <CustomerSelector
+                  disabled={isStreaming || membersStillTalking}
+                  agentId={resolvedAgentId}
+                  sessionId={activeThreadId || "__empty__"}
+                />
+              )}
+            {user?.company_auth_mode === "client" &&
+              !sharedExpertViewer &&
+              resolvedAgentId &&
+              !isBridgeAgentId(resolvedAgentId) && (
+                <CompanyModelNotice
+                  modelRef={
+                    selectedModel ||
+                    activeAgent?.default_model ||
+                    activeModelRef
+                  }
+                  scope={`${resolvedAgentId}:${activeThreadId || "new"}`}
+                  busy={isStreaming || membersStillTalking}
+                  onSelect={setSelectedModel}
+                />
+              )}
             <ChatInput
               ref={chatInputRef}
               onSend={wrappedHandleSend}

@@ -41,7 +41,7 @@ class DatabaseConfig:
     """Database connection settings (SQLite or PostgreSQL)."""
 
     driver: str = "sqlite"
-    sqlite_path: str = "octop.db"
+    sqlite_path: str = "kxcz.db"
     host: str = "127.0.0.1"
     port: int = 5432
     database: str = "octop"
@@ -134,7 +134,12 @@ class OctopConfig:
     enable_dashboard: bool = True
     enable_api_docs: bool = False
     history_v2_enabled: bool = False
-    require_setup_password: bool = True
+    require_setup_password: bool = False
+    company_model_file: str = ""
+    company_auth_mode: str = "local"
+    company_auth_url: str = ""
+    company_content_trust_file: str = ""
+    company_content_bundle_dir: str = ""
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
     # False when config.json omits ``database`` (use PathLayout.db unless env overrides).
     database_in_file: bool = False
@@ -147,6 +152,28 @@ class OctopConfig:
     @property
     def max_upload_bytes(self) -> int:
         return upload_mb_to_bytes(self.max_upload_mb)
+
+    def __post_init__(self) -> None:
+        if self.company_auth_mode not in {"local", "authority", "client"}:
+            raise ValueError("company_auth_mode must be local, authority or client")
+        if self.company_auth_mode == "client":
+            parsed = urlparse(self.company_auth_url)
+            _ = parsed.port  # Validate malformed or out-of-range ports at startup.
+            if (
+                (
+                    parsed.scheme != "https"
+                    and not (
+                        parsed.scheme == "http"
+                        and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+                    )
+                )
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("company_auth_url requires HTTPS (HTTP only on loopback)")
 
 
 def _defaults_for_file() -> dict[str, Any]:
@@ -333,7 +360,7 @@ def parse_database_config(merged: dict[str, Any]) -> DatabaseConfig:
         raise ValueError(msg)
 
     if driver == "sqlite":
-        sqlite_path = str(merged.get("sqlite_path", "octop.db")).strip()
+        sqlite_path = str(merged.get("sqlite_path", "kxcz.db")).strip()
         if not sqlite_path:
             raise ValueError("database.sqlite_path must not be empty")
         return DatabaseConfig(driver=driver, sqlite_path=sqlite_path)
@@ -495,6 +522,12 @@ def load_config(path: Path) -> OctopConfig:
         merged["require_setup_password"] = _coerce_bool(
             "OCTOP_REQUIRE_SETUP_PASSWORD", v, bool(merged["require_setup_password"])
         )
+    if v := os.environ.get("OCTOP_COMPANY_MODEL_FILE"):
+        merged["company_model_file"] = v
+    if v := os.environ.get("OCTOP_COMPANY_AUTH_MODE"):
+        merged["company_auth_mode"] = v
+    if v := os.environ.get("OCTOP_COMPANY_AUTH_URL"):
+        merged["company_auth_url"] = v
     if v := os.environ.get("OCTOP_MAX_UPLOAD_MB"):
         merged["max_upload_mb"] = parse_max_upload_mb(
             v, default=int(merged.get("max_upload_mb", DEFAULT_MAX_UPLOAD_MB))
@@ -615,6 +648,11 @@ def load_config(path: Path) -> OctopConfig:
             False,
         ),
         require_setup_password=bool(merged["require_setup_password"]),
+        company_model_file=str(merged.get("company_model_file") or ""),
+        company_auth_mode=str(merged.get("company_auth_mode") or "local"),
+        company_auth_url=str(merged.get("company_auth_url") or ""),
+        company_content_trust_file=str(merged.get("company_content_trust_file") or ""),
+        company_content_bundle_dir=str(merged.get("company_content_bundle_dir") or ""),
         database=parse_database_config(merged_db),
         database_in_file=database_in_file,
         tls=_parse_tls_section(raw.get("tls")),

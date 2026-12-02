@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Windows-native equivalent of the upstream quality gate; no GNU make required.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+staged=()
+while IFS= read -r -d '' file; do
+  staged+=("$file")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+uv run --frozen --no-sync python scripts/windows/dev.py check --format
+for file in "${staged[@]}"; do
+  if [[ -f "$file" ]]; then
+    git add -- "$file"
+  fi
+done

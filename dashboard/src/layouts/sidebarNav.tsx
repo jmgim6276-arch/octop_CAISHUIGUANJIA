@@ -67,6 +67,7 @@ export interface NavSection {
 export const SIDEBAR_NAV_KEYS = [
   "chat",
   "experts",
+  "customers",
   "tasks",
   "token-usage",
   "personalization",
@@ -183,6 +184,12 @@ export function buildNavSections(
       labelKey: "nav.tokenUsage",
     });
   }
+  topItems.splice(2, 0, {
+    key: "customers",
+    path: "/customers",
+    icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
+    labelKey: "nav.customers",
+  });
   const sections: NavSection[] = [{ items: topItems }];
 
   const settingsItems: NavItem[] = [];

@@ -1,0 +1,11 @@
+{
+  "assetType": "skill",
+  "name": "opc-solo-company",
+  "displayName": "OPC一人公司经营助理",
+  "semver": "1.0.0",
+  "description": "专为一人公司设计的管理助手，覆盖8大核心维度，帮助用户系统化、杠杆化、轻资产化运营一人公司。",
+  "author": "your-name",
+  "tags": ["solo-business", "one-person-company", "entrepreneurship", "business-management"],
+  "category": "productivity",
+  "entry": "SKILL.md"
+}

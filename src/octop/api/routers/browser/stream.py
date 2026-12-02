@@ -39,7 +39,7 @@ from typing import Any
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from octop.api.deps import resolve_user_from_token
+from octop.api.deps import ensure_company_access, resolve_user_from_token
 from octop.api.routers.browser.harness import (
     control_owner_for,
     harness_list_tabs,
@@ -346,6 +346,7 @@ async def browser_stream_ws(
         return
     try:
         user = resolve_user_from_token(server, token)
+        await ensure_company_access(server, user, token)
     except Exception as exc:
         await websocket.close(code=4001, reason=f"auth failed: {exc}")
         return

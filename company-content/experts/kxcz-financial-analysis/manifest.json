@@ -1,0 +1,114 @@
+{
+  "id": "kxcz-financial-analysis",
+  "label": {
+    "zh": "财务经营分析专家",
+    "en": "Financial and Business Analyst"
+  },
+  "description": {
+    "zh": "分析财务报表、利润、现金流与成本变化，形成面向经营决策的报告和行动建议。",
+    "en": "Analyze financial statements, profitability, cash flow and costs for practical business decisions."
+  },
+  "welcome_message": {
+    "zh": "上传财务报表或经营数据，我会核对口径，分析利润、现金流和成本变化。",
+    "en": "Share statements or business data. I will check consistency and analyze profit, cash flow and costs."
+  },
+  "icon_name": "globe-sand",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.06",
+    "skill_package_names": [
+      "凯旋创智 · 财务经营分析",
+      "凯旋创智 · 共用能力",
+      "凯旋创智 · 抖店电商核算"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py",
+      "tools/business_delivery.py",
+      "tools/official_reference.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "经营分析报告",
+        "en": "Business performance report"
+      },
+      "description": {
+        "zh": "从报表提炼经营变化、原因与行动建议",
+        "en": "Turn statements into findings and actions"
+      },
+      "prompt": {
+        "zh": "请根据我提供的财务报表和经营数据编制经营分析报告。企业及行业：；分析期间：；对比口径：；重点关注：。先核对单位、期间和数据勾稽，再分析经营变化，区分数据事实与原因假设，最后给出可执行建议和待补充资料。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Prepare a performance report from supplied financial and operating data. Entity and industry: ; period: ; comparison: ; focus: . Validate units and consistency, distinguish facts from hypotheses, and propose practical actions.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "chart-no-axes-combined"
+    },
+    {
+      "title": {
+        "zh": "现金流分析",
+        "en": "Cash flow analysis"
+      },
+      "description": {
+        "zh": "核对资金变化，识别回款与周转问题",
+        "en": "Review cash movements and working capital"
+      },
+      "prompt": {
+        "zh": "请分析企业现金流和营运资金。分析期间：；已有现金流量表、资产负债表及收付款明细：；重点问题：。请核对现金变化，按证据分析回款、存货、应付款和资金缺口；缺少数据时先列出计算框架，不虚构余额或预测结果。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Analyze cash flow and working capital. Period: ; available statements and transaction summaries: ; concerns: . Reconcile cash changes, inspect collections, inventory, payables and funding gaps, and make missing assumptions explicit.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "wallet"
+    },
+    {
+      "title": {
+        "zh": "成本与预算分析",
+        "en": "Cost and budget analysis"
+      },
+      "description": {
+        "zh": "比较预算与实际，追溯差异和责任口径",
+        "en": "Compare budget and actual costs with clear assumptions"
+      },
+      "prompt": {
+        "zh": "请分析成本和预算执行情况。业务或成本中心：；期间：；预算及实际明细：；分摊口径：。请先确认数据范围，列出差异与计算过程，区分价格、数量、结构等可能因素，并给出需要业务核实的问题和改进建议。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review costs and budget performance. Business or cost center: ; period: ; budget and actuals: ; allocation basis: . Quantify variances, separate possible drivers, and list verification questions and improvements.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "calculator"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按经营、现金流或成本分析准备数据",
+        "en": "Prepare statements and operating inputs"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，列出经营分析、现金流分析、成本与预算分析所需的必需和可选资料，说明期间、单位与对比口径，并给我一份可填写的数据清单。",
+        "en": "Read 资料清单.md and list essential and optional inputs for performance, cash flow and budget analysis, including periods, units and comparison bases."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "从财务报表生成经营分析报告",
+      "分析现金流与营运资金变化",
+      "比较成本预算与实际差异"
+    ],
+    "en": [
+      "Prepare a performance report",
+      "Analyze cash flow and working capital",
+      "Explain budget variances"
+    ]
+  }
+}

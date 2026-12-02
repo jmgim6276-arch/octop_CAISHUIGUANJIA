@@ -228,7 +228,7 @@ async def _guard_package_only_skill_write(
                     repo=server.services.skill_package_repo,
                     root=server.paths.skill_packages_dir,
                 )
-                origin_row = store.repo.get(origin)
+                origin_row = store.get(origin)
                 # Unknown origin stays locked for regular users (fail-safe)
                 # but admins keep an escape hatch for orphaned copies.
                 allowed = bool(getattr(user, "is_admin", False)) or (
@@ -482,7 +482,11 @@ async def validate_chat_skills(
 # --- read endpoints ---------------------------------------------------------
 
 
-@router.get("/agents/{agent_id}/skills")
+@router.get(
+    "/agents/{agent_id}/skills",
+    summary="List installed agent skills",
+    description="Read installed skills even when the agent has no configured model or is stopped.",
+)
 async def list_skills(
     agent_id: str,
     request: Request,
@@ -490,7 +494,7 @@ async def list_skills(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
-    await _ctx(agent_id, user=user, as_user=as_user, server=server, owner_only=False)
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     assert server.app_runtime is not None
     return cast(
         list[dict[str, Any]],
@@ -543,7 +547,7 @@ async def list_skill_package_mounts(
     locale = resolve_request_locale(request)
     packages: list[dict[str, Any]] = []
     for package_id in package_ids:
-        package = store.repo.get(package_id)
+        package = store.get(package_id)
         if package is None:
             continue
         packages.append(
@@ -611,7 +615,7 @@ async def copy_skill_package_to_workspace(
 ) -> dict[str, list[str]]:
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
     store = _skill_package_store(server)
-    package_row = store.repo.get(package_id)
+    package_row = store.get(package_id)
     if package_row is None:
         raise OctopError.localized(
             ErrorCode.SKILL_PACKAGE_NOT_FOUND,
@@ -670,7 +674,7 @@ async def push_workspace_skill_to_package(
 ) -> dict[str, str]:
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
     store = _skill_package_store(server)
-    row = store.repo.get(body.package_id)
+    row = store.get(body.package_id)
     if row is None:
         raise OctopError.localized(
             ErrorCode.SKILL_PACKAGE_NOT_FOUND,

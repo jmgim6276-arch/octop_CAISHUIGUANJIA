@@ -1,0 +1,42 @@
+{
+  "version": "2026.11.03",
+  "scope": "Four synthetic smoke scenarios for the newly created experts; not exhaustive skill or regulatory validation",
+  "cases": [
+    {
+      "id": "accounting",
+      "agent_id": "0DMQE4",
+      "name": "财务会计专家",
+      "skill": "kxcz-voucher-generator",
+      "prompt": "请完成一次简短的软件功能验收，全部为虚构演示数据。先读取 COMMON.md、资料清单.md 和当前可用的 kxcz-voucher-generator 的 SKILL.md；本次只测试资料读取、给定分录核对和 Markdown 文件交付。用户已给定且仅用于演示的科目方向：借方办公设备1500元、借方办公费500元，贷方银行存款2000元，币种人民币。请用计算核对借方合计、贷方合计与差额，注明科目及金额来自给定假设，不判断实际入账或税法适用。不联网、不调用外部服务，不读取其他项目的文件。只生成 outputs/expert-smoke-20261103/accounting.md，标题为“虚构数据 · 功能验收样例”，简要包含所用技能、原始输入、计算、资料缺口与下一步；用相对路径实际保存并重新读取，最后提供该文件链接。本次不需要 Excel 或 Word。",
+      "expected": {"debits": 2000, "credits": 2000, "difference": 0},
+      "file": "outputs/expert-smoke-20261103/accounting.md"
+    },
+    {
+      "id": "audit",
+      "agent_id": "BWRECW",
+      "name": "审计专家",
+      "skill": "kxcz-audit-report-review",
+      "prompt": "请完成一次简短的软件功能验收，全部为虚构演示数据。先读取 COMMON.md、资料清单.md 和当前可用的 kxcz-audit-report-review 的 SKILL.md。本次仅做一张微型表的加总复核：表A第1行货币资金1000元，第2行应收款500元，第3行列示资产合计1600元，只有这两项资产。用代码或可复核计算得出重新加总数，并定义差额=列示合计-重新加总数；注明来源为本条演示输入的表A行号。区分算术差异与待核实原因，不给正式审计意见。不联网、不调用外部服务，不读取其他项目文件。只生成 outputs/expert-smoke-20261103/audit.md，标题为“虚构数据 · 功能验收样例”，简要包含所用技能、原始输入、计算、证据缺口和下一步；以相对路径实际保存并重新读取后提供文件链接。本次不需要完整报告或表格。",
+      "expected": {"recomputed_total": 1500, "reported_total": 1600, "difference": 100},
+      "file": "outputs/expert-smoke-20261103/audit.md"
+    },
+    {
+      "id": "construction",
+      "agent_id": "XHND5T",
+      "name": "工程造价专家",
+      "skill": "kxcz-construction-audit",
+      "prompt": "请完成一次简短的软件功能验收，全部为虚构演示数据。先读取 COMMON.md、资料清单.md 和当前可用的 kxcz-construction-audit 的 SKILL.md。用户给定的演示清单：项目甲工程量120单位、单价50元/单位；项目乙工程量80单位、单价30元/单位；报审总额8500元。仅核对量乘价及加总，不涉及税率、取费、定额或真实工程。差额定义为报审总额-按给定量价重算总额，区分算术差异与最终审定结论。不联网、不调用外部服务，不读取其他项目文件。只生成 outputs/expert-smoke-20261103/construction.md，标题为“虚构数据 · 功能验收样例”，简要包含所用技能、原始输入、计算、资料缺口和下一步；以相对路径实际保存并重新读取后提供文件链接。本次不需要 Excel 或 Word。",
+      "expected": {"item_a": 6000, "item_b": 2400, "recomputed_total": 8400, "difference": 100},
+      "file": "outputs/expert-smoke-20261103/construction.md"
+    },
+    {
+      "id": "cross-border",
+      "agent_id": "6MW1XF",
+      "name": "跨境财税专家",
+      "skill": "kxcz-cross-border-ecommerce",
+      "prompt": "请完成一次简短的软件功能验收，全部为虚构演示数据。先读取 COMMON.md、资料清单.md 和当前可用的 kxcz-cross-border-ecommerce 的 SKILL.md。用户给定同一演示结算期、同一币种美元，销售10000、退款500、平台费用300，实际到账9000。本次假设仅包含这些项目，预计结算款=销售-退款-平台费用，待查差额=预计结算款-实际到账。不换汇、不推定税率、税收身份或差异原因，不联网，不使用 Mercury/Stripe 或其他外部服务，不读取其他项目文件。只生成 outputs/expert-smoke-20261103/cross-border.md，标题为“虚构数据 · 功能验收样例”，简要包含所用技能、原始输入、计算、待核实原因与资料和下一步；以相对路径实际保存并重新读取后提供文件链接。本次不需要 Excel 或 Word。",
+      "expected": {"expected_settlement": 9200, "actual_settlement": 9000, "unresolved_difference": 200},
+      "file": "outputs/expert-smoke-20261103/cross-border.md"
+    }
+  ]
+}

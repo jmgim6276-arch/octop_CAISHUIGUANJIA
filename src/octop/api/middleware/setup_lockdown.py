@@ -28,6 +28,25 @@ def install(app: Any, server: Any) -> None:
         if not path.startswith("/api/"):
             return await call_next(request)
         cfg = server.services.config if server.services else getattr(server, "config", None)
+        if (
+            cfg
+            and getattr(cfg, "company_auth_mode", "local") == "client"
+            and path
+            in {
+                "/api/auth/login",
+                "/api/auth/register",
+                "/api/auth/phone-code",
+                "/api/auth/registration",
+                "/api/auth/captcha",
+                "/api/auth/oauth/status",
+                "/api/auth/ldap/status",
+                "/api/auth/oidc/status",
+                # Login hydrates public labels before a company identity exists.
+                "/api/i18n/tools",
+                "/api/i18n/skills",
+            }
+        ):
+            return await call_next(request)
         open_exact = ["/api/health"]
         if cfg and cfg.enable_api_docs:
             open_exact.extend(("/api/docs", "/api/openapi.json"))

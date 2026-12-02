@@ -49,7 +49,7 @@ def _server(ws: BackendWorkspace) -> SimpleNamespace:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prefix", ["", ".octop"])
+@pytest.mark.parametrize("prefix", ["", ".kxcz"])
 @pytest.mark.parametrize("filename", ["MEMORY.md", "USER.md"])
 async def test_strong_memory_roundtrip_and_clear_for_stopped_agent(
     tmp_path: Path, prefix: str, filename: str

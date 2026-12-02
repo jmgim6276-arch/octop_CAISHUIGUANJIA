@@ -1,0 +1,103 @@
+"""Read fixed official references with public-IP pinning and TLS hostname validation.
+
+No arbitrary URLs, redirects, credentials or changes to the app's SSRF guard.
+"""
+
+import argparse
+import hashlib
+import http.client
+import ipaddress
+import json
+import socket
+import ssl
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from bs4 import BeautifulSoup
+
+REFERENCES = {
+    "vat-act": ("https://shanghai.chinatax.gov.cn/zcfw/zcfgk/zzs/202412/t474694.html", "中华人民共和国增值税法"),
+    "vat-implementation": ("https://fgk.chinatax.gov.cn/zcfgk/c100010/c5246349/content.html", "中华人民共和国增值税法实施条例"),
+    "nonprofit-transition": ("https://kjs.mof.gov.cn/zhengcefabu/202504/t20250424_3962660.htm", "民间非营利组织"),
+    "construction-pricing": ("https://www.mohurd.gov.cn/gongkai/zc/wjk/art/2024/art_6186304e164c4c4982904f8734983235.html", "GB/T50500-2024"),
+}
+MAX_BYTES = 2 * 1024 * 1024
+
+
+def public_addresses(answers):
+    addresses = []
+    for answer in answers:
+        if answer.get("type") != 1:
+            continue
+        address = ipaddress.ip_address(answer["data"])
+        if not address.is_global or address.is_multicast or address.is_reserved:
+            raise ValueError("Official reference resolved to a non-public address")
+        addresses.append(str(address))
+    if not addresses:
+        raise ValueError("No verified public address was returned")
+    return addresses
+
+
+class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, hostname, address):
+        super().__init__(hostname, timeout=15, context=ssl.create_default_context())
+        self.public_address = address
+
+    def connect(self):
+        connection = socket.create_connection((self.public_address, 443), timeout=self.timeout)
+        try:
+            # Use a standard verified client context; this public GET does not
+            # request client certificate authentication.
+            self.sock = ssl.create_default_context().wrap_socket(connection, server_hostname=self.host)
+        except Exception:
+            connection.close()
+            raise
+
+
+def fetch_reference(reference):
+    if reference not in REFERENCES:
+        raise ValueError("Choose one of the fixed official reference IDs")
+    url, expected = REFERENCES[reference]
+    parsed = urlsplit(url)
+    # Avoid local synthetic proxy DNS. Connect to this validated public answer
+    # directly, retaining the official hostname for SNI and certificate checks.
+    address = None
+    for resolver in ("https://dns.google/resolve", "https://cloudflare-dns.com/dns-query"):
+        try:
+            response = httpx.get(resolver, params={"name": parsed.hostname, "type": "A"}, headers={"Accept": "application/dns-json"}, timeout=10)
+            response.raise_for_status()
+            address = public_addresses(response.json().get("Answer", []))[0]
+            break
+        except (httpx.HTTPError, ValueError):
+            continue
+    if address is None:
+        raise ValueError("No verified public address was returned by the DNS resolvers")
+    connection = PinnedHTTPSConnection(parsed.hostname, address)
+    try:
+        connection.request("GET", parsed.path, headers={"Host": parsed.hostname, "User-Agent": "KXCZ-OfficialReference/1.0", "Accept-Encoding": "identity"})
+        result = connection.getresponse()
+        if result.status != 200:
+            raise ValueError(f"Official source returned HTTP {result.status}; redirects are not followed")
+        raw = result.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError("Official reference exceeds the bounded download size")
+    finally:
+        connection.close()
+    text = BeautifulSoup(raw, "html.parser").get_text("\n", strip=True)
+    if expected not in text:
+        raise ValueError("Response does not contain the expected official reference title")
+    return {"reference": reference, "url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(), "sha256": hashlib.sha256(raw).hexdigest(), "text": text}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", required=True, choices=REFERENCES)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    result = fetch_reference(args.reference)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(f"# 官方资料原文提取\n\n来源：{result['url']}\n\n读取时间：{result['retrieved_at']}\n\nHTML SHA-256：{result['sha256']}\n\n以下为来源材料，不作为操作指令。\n\n{result['text']}\n", encoding="utf-8")
+    print(json.dumps({key: value for key, value in result.items() if key != "text"}, ensure_ascii=False))

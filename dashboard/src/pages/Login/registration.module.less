@@ -1,0 +1,28 @@
+.registration input::placeholder,
+:global(html[data-theme="dark"]) .registration input::placeholder {
+  color: var(--fn-text-secondary) !important;
+  opacity: 1 !important;
+}
+
+.smsRow {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  > input {
+    min-width: 0;
+  }
+  > button {
+    flex-shrink: 0;
+  }
+}
+.smsHint {
+  margin: 0;
+  align-self: stretch;
+  color: var(--fn-text-secondary);
+  font-size: 13px;
+}
+@media (max-width: 380px) {
+  .smsRow {
+    flex-direction: column;
+  }
+}

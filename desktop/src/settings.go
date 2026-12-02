@@ -15,7 +15,7 @@ const (
 	LocaleEN Locale = "en"
 )
 
-// Settings is persisted at ~/.octop/desktop-settings.json
+// Settings is persisted at ~/.kxcz/desktop-settings.json
 type Settings struct {
 	Locale         Locale `json:"locale"`
 	Autostart      bool   `json:"autostart"`
@@ -26,7 +26,7 @@ type Settings struct {
 
 func defaultSettings() Settings {
 	return Settings{
-		Locale:         LocaleEN,
+		Locale:         LocaleZH,
 		Autostart:      false,
 		MinimizeToTray: true,
 		PreventSleep:   false,
@@ -40,9 +40,9 @@ func octopHome() string {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".octop"
+		return ".kxcz"
 	}
-	return filepath.Join(home, ".octop")
+	return companyAccountHome(home)
 }
 
 func portableDir() string {
@@ -75,8 +75,8 @@ func loadSettings() Settings {
 	if s.Port == 0 {
 		s.Port = 8088
 	}
-	if s.Locale != LocaleZH {
-		s.Locale = LocaleEN
+	if s.Locale != LocaleZH && s.Locale != LocaleEN {
+		s.Locale = LocaleZH
 	}
 	return s
 }

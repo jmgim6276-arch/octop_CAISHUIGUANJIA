@@ -82,7 +82,7 @@ def _maybe_migrate_legacy_profiles(dest: Path) -> None:
 
 
 def octop_browser_profiles_dir(paths: PathLayout | None = None) -> Path:
-    """Shared Chrome profiles root: ``~/.octop/browser-profiles``.
+    """Shared Chrome profiles root: ``~/.kxcz/browser-profiles``.
 
     Profiles live under one Octop-owned root and are named ``user-<id>``.
     A pre-isolation ``default`` directory, if present, is left untouched.
@@ -122,8 +122,15 @@ def configure_browser_profiles_dir(profiles_dir: Path | None = None) -> Path:
     resolved = root.resolve()
     os.environ["BROWSER_USE_PROFILES_DIR"] = str(resolved)
     with contextlib.suppress(Exception):
+        from octop_browser import profile as browser_profile  # noqa: PLC0415
         from octop_browser.settings import settings as hb_settings  # noqa: PLC0415
 
+        # The pinned browser library exposes directory options, but its two
+        # state basenames are constants. Keep the adaptation at this boundary.
+        browser_profile._TARGET_STATE_FILE = ".kxcz-browser-target.json"
+        browser_profile._PROFILE_PORTS_FILE = ".kxcz-browser-profiles.json"
+        browser_profile._LEGACY_TARGET_STATE_FILE = ".octop-browser-target.json"
+        browser_profile._LEGACY_PROFILE_PORTS_FILE = ".octop-browser-profiles.json"
         hb_settings.profiles_dir = resolved
     logger.debug("BROWSER_USE_PROFILES_DIR=%s", resolved)
     return resolved

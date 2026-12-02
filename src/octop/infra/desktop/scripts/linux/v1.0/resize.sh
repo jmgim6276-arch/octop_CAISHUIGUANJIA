@@ -11,7 +11,7 @@ fi
 INSTALL_ROOT="/opt/octop-desktop"
 CONF_DIR="/etc/octop-desktop"
 DISPLAY_NUM=":99"
-OCTOP_HOME="${OCTOP_HOME:-/root/.octop}"
+OCTOP_HOME="${OCTOP_HOME:-/root/.kxcz}"
 DESKTOP_STATE_DIR="${OCTOP_HOME}/desktop"
 DESKTOP_ENV="${DESKTOP_STATE_DIR}/desktop.env"
 

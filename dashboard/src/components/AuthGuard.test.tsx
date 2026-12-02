@@ -32,6 +32,81 @@ describe("AuthGuard offline boot", () => {
     vi.mocked(getAuthToken).mockReturnValue(null);
   });
 
+  it("keeps a licensed client out of the shell when online verification is unavailable", async () => {
+    vi.mocked(getAuthToken).mockReturnValue("company-bound-token");
+    vi.mocked(authApi.getAuthStatus).mockResolvedValue({
+      setup_required: false,
+      setup_done: true,
+      enabled: true,
+      has_password: true,
+      wizard_password_exists: false,
+      wizard_password_required: false,
+      database_bound: true,
+      company_auth_mode: "client",
+    });
+    vi.mocked(authApi.me).mockRejectedValue(
+      new Error('HTTP 503 - {"error":{"code":"COMPANY_AUTH_UNAVAILABLE"}}'),
+    );
+    render(
+      <MemoryRouter>
+        <AuthGuard>
+          <div>business-shell</div>
+        </AuthGuard>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /companyAccounts.onlineRequired|联网/,
+    );
+    expect(screen.queryByText("business-shell")).not.toBeInTheDocument();
+  });
+
+  it("redirects authority users before mounting the business shell", async () => {
+    vi.mocked(getAuthToken).mockReturnValue("portal-token");
+    vi.mocked(authApi.getAuthStatus).mockResolvedValue({
+      setup_required: false,
+      setup_done: true,
+      enabled: true,
+      has_password: true,
+      wizard_password_exists: false,
+      wizard_password_required: false,
+      database_bound: true,
+      company_auth_mode: "authority",
+    });
+    vi.mocked(authApi.me).mockResolvedValue({
+      id: 1,
+      username: "operator",
+      display_name: null,
+      role: "admin",
+      locale: "zh",
+      company_auth_mode: "authority",
+    });
+    const businessMount = vi.fn();
+    function Business() {
+      businessMount();
+      return <div>business-shell</div>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <Routes>
+          <Route
+            path="/chat"
+            element={
+              <AuthGuard>
+                <Business />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/company-accounts"
+            element={<div>company-console</div>}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("company-console")).toBeInTheDocument();
+    expect(businessMount).not.toHaveBeenCalled();
+  });
+
   it("shows offline panel instead of the protected shell when setup/status fails", async () => {
     vi.mocked(authApi.getAuthStatus).mockRejectedValue(
       new TypeError("Failed to fetch"),

@@ -42,6 +42,32 @@ def _default_virtual_workspace(root: str) -> BackendWorkspace:
     return BackendWorkspace(resolve_backend(spec, workspace_dir=root), root)
 
 
+@pytest.mark.asyncio
+async def test_fixed_tax_result_delivers_verified_files_without_extra_model_tool_calls(tmp_path):
+    workspace = _workspace(str(tmp_path), virtual_mode=True)
+    paths = [
+        f"outputs/tax-calculation/test/{name}"
+        for name in ("calculation.json", "analysis.md", "verification.json")
+    ]
+    for path in paths:
+        await workspace.awrite_text(path, "fixture")
+    envelope = {"type": "tax_calculation_result", "status": "completed", "artifacts": paths}
+    chunk = {
+        "type": "tool_result",
+        "messages": [{"name": "run_tax_calculation", "content": json.dumps(envelope)}],
+    }
+    enriched = await enrich_tool_result_with_backend(chunk, agent_id="pilot", workspace=workspace)
+    frames = [
+        frame
+        async for frame in attachment_frames_from_tool_result(
+            enriched, agent_id="pilot", workspace=workspace
+        )
+    ]
+    assert [frame["path"] for frame in frames] == paths
+    assert all(frame["kind"] == "file" and "/api/agents/pilot/" in frame["url"] for frame in frames)
+    assert iter_media_blocks({**envelope, "status": "workflow_error"}) == []
+
+
 def test_iter_media_blocks_supports_workbuddy_generation_envelopes() -> None:
     content = json.dumps(
         {
@@ -403,7 +429,7 @@ async def test_enrich_send_file_rewrites_path_to_dashboard_api() -> None:
 def test_dashboard_media_url_uses_path_agent_id() -> None:
     from octop.infra.gateway.media.backend_files import dashboard_media_url
 
-    path = "file:///Users/me/.octop/agents/W4MFVJ/outbound/screenshots/harness.png"
+    path = "file:///Users/me/.kxcz/agents/W4MFVJ/outbound/screenshots/harness.png"
     url = dashboard_media_url("6X3Z7C", path)
     assert url is not None
     assert url.startswith("/api/agents/W4MFVJ/media/preview?")
@@ -442,7 +468,7 @@ async def test_enrich_plain_text_screenshot_output() -> None:
     from octop.infra.gateway.media.tool_media import enrich_tool_output_string
 
     text = (
-        "Screenshot saved to /Users/me/.octop/agents/A1/outbound/screenshots/harness.png "
+        "Screenshot saved to /Users/me/.kxcz/agents/A1/outbound/screenshots/harness.png "
         "(116 KB, 1440x900)"
     )
     enriched = await enrich_tool_output_string(

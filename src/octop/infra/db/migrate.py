@@ -1940,9 +1940,34 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
         with db.connect() as conn:
             conn.execute("UPDATE _schema_version SET version = ?", (version,))
         return
+    if version == 24:
+        _ensure_company_accounts_schema(db)
+        _ensure_company_trials_schema(db)
+        with db.connect() as conn:
+            conn.execute("UPDATE _schema_version SET version = ?", (version,))
+        return
+    if version == 25:
+        _ensure_company_accounts_schema(db)
+        _ensure_company_trials_schema(db)
     sql = path.read_text(encoding="utf-8")
+    if version == 22 and not _table_exists(db, "usage_log"):
+        # Some repaired pre-squash homes contain users but no usage ledger.
+        # Create the canonical new ledger without copying a nonexistent source.
+        sql = "\n".join(
+            stmt + ";"
+            for stmt in _split_pg_sql(sql)
+            if not stmt.startswith("INSERT INTO usage_log_customer_upgrade")
+        )
     with db.connect() as conn:
-        conn.executescript(sql)
+        try:
+            conn.executescript(sql)
+        except Exception:
+            if version in (22, 25) and conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            if version == 25:
+                conn.execute("PRAGMA foreign_keys = ON")
 
 
 _NAV_PAGE_PERMISSIONS = ("experts", "tasks", "token_usage")
@@ -2054,6 +2079,29 @@ def _grant_personalization_tab_permissions(db: DatabasePool) -> None:
     )
 
 
+def _ensure_company_accounts_schema(db: DatabasePool) -> None:
+    """Repair pre-squash backups whose watermark exceeds their physical schema."""
+    if all(
+        _table_exists(db, name)
+        for name in ("company_accounts", "company_members", "company_sessions")
+    ):
+        return
+    suffix = ".pg.sql" if db.dialect == "postgresql" else ".sql"
+    path = Path(__file__).parent / "migrations" / ("023_company_accounts" + suffix)
+    sql = path.read_text(encoding="utf-8").replace("UPDATE _schema_version SET version=23;", "")
+    if db.dialect == "postgresql":
+        with db.connect() as conn, conn.transaction():
+            _apply_postgresql_migration(conn, sql)
+    else:
+        with db.connect() as conn:
+            conn.executescript(sql)
+
+
+def _ensure_company_trials_schema(db: DatabasePool) -> None:
+    _ensure_column(db, "company_accounts", "trial_expires_at", "BIGINT")
+    _ensure_column(db, "company_accounts", "activated_at", "BIGINT")
+
+
 def run_migrations(db: DatabasePool) -> None:
     if db.dialect == "sqlite":
         _repair_legacy_schema(db)
@@ -2106,5 +2154,7 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_sso_provider_kind_schema(db)
     _ensure_user_role_schema(db)
     _ensure_bridge_connections_schema(db)
+    _ensure_company_accounts_schema(db)
+    _ensure_company_trials_schema(db)
     _grant_default_nav_permissions(db)
     _grant_personalization_tab_permissions(db)

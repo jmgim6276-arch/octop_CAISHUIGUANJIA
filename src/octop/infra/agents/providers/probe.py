@@ -51,7 +51,7 @@ def build_probe_chat_model(row: Any, *, model_id: str | None = None) -> Any:
     base_url = row.base_url or "https://api.openai.com/v1"
     headers = ensure_opencode_session_header(row.name, provider_headers(row), base_url=base_url)
     models = row.get_models() if hasattr(row, "get_models") else []
-    mid = model_id or (models[0]["id"] if models else "gpt-4o-mini")
+    mid = _probe_model_id(row, model_id)
     entry = next((m for m in models if m.get("id") == mid), None)
     display_name = (entry or {}).get("name") or mid
     model = ModelConfig(id=mid, name=display_name)
@@ -116,15 +116,16 @@ def _probe_model_id(row: Any, model_id: str | None) -> str:
     if model_id:
         return model_id
     if models:
-        return str(models[0].get("id") or "gpt-4o-mini")
+        chosen = next((model for model in models if model.get("enabled", True)), models[0])
+        return str(chosen.get("id") or "gpt-4o-mini")
     return "gpt-4o-mini"
 
 
 def _onnx_probe_model_id(row: Any, model_id: str | None) -> str:
     """Explicit request wins, then the row's enabled entry, then the first one.
 
-    ``_probe_model_id`` would take ``models[0]``, which for the ONNX row is
-    rarely the model the service is actually configured with.
+    Unlike cloud probes, no configured model must return an empty ID so the
+    local runtime can report its own configuration state.
     """
     if model_id:
         return model_id

@@ -4,22 +4,99 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from octop.api.common.client_ip import resolve_client_ip
 from octop.api.deps import current_user, get_server, sign_token
+from octop.api.routers.company_accounts import (
+    PhoneCodeDraft,
+    PhoneCodeOut,
+    RegistrationConfig,
+    RegistrationDraft,
+    RegistrationOut,
+)
 from octop.infra.auth.captcha import current_env, ensure_captcha, load_effective, public_config
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.email import normalize_email
 from octop.infra.users.permissions import effective_permissions
 from octop.infra.utils.locale import normalize_locale
 
+if TYPE_CHECKING:
+    from octop.infra.company_accounts.client import CompanyClient
+    from octop.infra.users.identity import User
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.post(
+    "/phone-code",
+    response_model=PhoneCodeOut,
+    summary="Request a company registration SMS verification code",
+)
+async def phone_code(
+    body: PhoneCodeDraft, request: Request, server: Any = Depends(get_server)
+) -> Any:
+    from octop.infra.company_accounts.client import client_for
+    from octop.infra.company_accounts.registration import issue_phone_code
+
+    client = client_for(server)
+    if client:
+        return await client.request("phone-code", body=body.model_dump(), timeout=20)
+    return await issue_phone_code(
+        server.services, server.user_manager, source=_client_ip(request), **body.model_dump()
+    )
+
+
+@router.get(
+    "/registration",
+    response_model=RegistrationConfig,
+    summary="Company self-registration availability and captcha",
+)
+async def registration(server: Any = Depends(get_server)) -> Any:
+    from octop.infra.company_accounts.client import client_for
+    from octop.infra.company_accounts.registration import registration_config
+
+    client = client_for(server)
+    if client:
+        return await client.request("registration", method="GET")
+    if server.services.config.company_auth_mode != "authority":
+        raise OctopError(ErrorCode.NOT_FOUND, "company registration disabled")
+    return registration_config(server.services)
+
+
+@router.post(
+    "/register",
+    response_model=RegistrationOut,
+    status_code=201,
+    summary="Register for a server-timed 24-hour company software trial",
+)
+async def register(
+    body: RegistrationDraft, request: Request, server: Any = Depends(get_server)
+) -> Any:
+    from octop.infra.company_accounts.client import client_for
+    from octop.infra.company_accounts.registration import register_trial
+
+    client = client_for(server)
+    if client:
+        result = await client.request("register", body=body.model_dump())
+        # Registration already proved possession of the phone. Bootstrap this
+        # client's session without requiring another interactive captcha.
+        try:
+            user, company_ref = await _company_login(server, client, body.username, body.password)
+            result["login"] = _login_payload(server, user, company_ref)
+        except OctopError as exc:
+            # The account exists even if content/model preparation is unavailable.
+            # Keep registration successful so the customer retries login, not signup.
+            result["login_error"] = exc.code.value
+        return result
+    return await register_trial(
+        server.services, server.user_manager, source=_client_ip(request), **body.model_dump()
+    )
 
 
 def _user_json(user: Any, *, locale: str | None = None) -> dict[str, Any]:
@@ -37,6 +114,17 @@ def _user_json(user: Any, *, locale: str | None = None) -> dict[str, Any]:
 def me_payload(user: Any, server: Any) -> dict[str, Any]:
     """Profile JSON for ``/auth/me`` and OAuth bind/unbind responses."""
     payload = _user_json(user, locale=user.locale)
+    mode = getattr(server.services.config, "company_auth_mode", "local")
+    if mode != "local":
+        payload["company_auth_mode"] = mode
+    if mode == "client":
+        from octop.infra.company_accounts.client import client_for
+
+        client = client_for(server)
+        identity = client.profile(user.id) if client else {}
+        if identity:
+            payload["username"] = identity["username"]
+            payload["company_account"] = identity
     row = server.user_manager.get_row(user.id)
     if row is None:
         payload["sso_linked"] = False
@@ -64,6 +152,7 @@ class LoginBody(BaseModel):
     username: str
     password: str
     captcha_token: str | None = Field(default=None, max_length=4096)
+    device_id: str | None = Field(default=None, min_length=16, max_length=128)
 
 
 class CaptchaPublicResponse(BaseModel):
@@ -84,7 +173,10 @@ class ChangePasswordBody(BaseModel):
 )
 async def get_captcha(server: Any = Depends(get_server)) -> CaptchaPublicResponse:
     """Return the active login captcha provider and public site key. No secret."""
-    if server.user_manager.count() == 0:
+    if (
+        server.user_manager.count() == 0
+        and getattr(server.services.config, "company_auth_mode", "local") != "client"
+    ):
         raise OctopError(ErrorCode.SETUP_REQUIRED, "initial admin not created")
     effective = load_effective(
         server.services.settings_repo,
@@ -167,6 +259,45 @@ def _raise_if_throttled(retry_after: int) -> None:
     )
 
 
+async def _company_login(
+    server: Any, client: CompanyClient, username: str, password: str
+) -> tuple[User, str]:
+    if server.services.config.company_content_bundle_dir:
+        from octop.infra.content.catalog import ContentError
+        from octop.infra.content.service import client_error, updates_for
+
+        try:
+            return await updates_for(server).login(username, password)
+        except (ContentError, ValueError, OSError) as exc:
+            raise client_error(exc) from exc
+    return await client.login(username, password)
+
+
+def _login_payload(server: Any, user: Any, company_ref: str | None) -> dict[str, Any]:
+    if (
+        company_ref
+        and server.services.settings_repo.get("company:model:status:" + str(user.id)) == "ready"
+        and server.app_runtime
+    ):
+        server.app_runtime.agent_registry.sync_company_model_catalog()
+    secret = server.services.secret_repo.get("jwt")
+    ttl = server.services.config.access_token_ttl_seconds
+    token = sign_token(
+        secret,
+        sub=user.id,
+        uname=user.username,
+        role=user.role,
+        ttl_seconds=ttl,
+        company_session=company_ref,
+    )
+    return {
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": ttl,
+        "user": me_payload(user, server) if company_ref else _user_json(user, locale=user.locale),
+    }
+
+
 @router.post("/login", summary="Sign in")
 async def login(
     body: LoginBody, request: Request, server: Any = Depends(get_server)
@@ -179,7 +310,10 @@ async def login(
     check, so a mistyped local password is never forwarded to the directory nor
     counted against the directory's lockout policy.
     """
-    if server.user_manager.count() == 0:
+    from octop.infra.company_accounts.client import client_for
+
+    company_client = client_for(server)
+    if server.user_manager.count() == 0 and company_client is None:
         raise OctopError(ErrorCode.SETUP_REQUIRED, "initial admin not created")
     server.user_manager.raise_if_login_locked(body.username)
     effective = load_effective(
@@ -189,28 +323,39 @@ async def login(
     )
     client_ip = _client_ip(request)
     await ensure_captcha(effective, body.captcha_token, client_ip)
-    user = await server.user_manager.authenticate(body.username, body.password)
-    if user is None:
+    company_ref = None
+    if company_client is not None:
+        user, company_ref = await _company_login(
+            server, company_client, body.username, body.password
+        )
+    else:
+        user = await server.user_manager.authenticate(body.username, body.password)
+    if user is None and company_client is None:
         local_row = _local_row(server, body.username)
         if _directory_may_own(local_row):
             user = await _authenticate_ldap(server, body.username, body.password, client_ip)
     if user is None:
         raise OctopError(ErrorCode.AUTH_FAILED, "invalid credentials")
-    secret = server.services.secret_repo.get("jwt")
-    ttl = server.services.config.access_token_ttl_seconds
-    token = sign_token(secret, sub=user.id, uname=user.username, role=user.role, ttl_seconds=ttl)
-    return {
-        "access_token": token,
-        "token_type": "Bearer",
-        "expires_in": ttl,
-        "user": _user_json(user, locale=user.locale),
-    }
+    if getattr(server.services.config, "company_auth_mode", "local") == "authority":
+        from octop.infra.company_accounts.service import CompanyAccounts
+
+        CompanyAccounts(server.services, server.user_manager).require_operator(user)
+    return _login_payload(server, user, company_ref)
 
 
 @router.post("/logout", status_code=204, summary="Sign out")
-async def logout(user: Any = Depends(current_user), server: Any = Depends(get_server)) -> Response:
+async def logout(
+    request: Request, user: Any = Depends(current_user), server: Any = Depends(get_server)
+) -> Response:
     """Record an audit event for the current session. JWTs are stateless and not revoked server-side."""
     server.services.audit_repo.write(actor=user.username, action="auth.logout")
+    from octop.api.deps import company_session_reference, extract_raw_token
+    from octop.infra.company_accounts.client import client_for
+
+    client = client_for(server)
+    if client:
+        raw = extract_raw_token(authorization=request.headers.get("authorization")) or ""
+        await client.logout(company_session_reference(server, raw), user.id)
     return Response(status_code=204)
 
 
@@ -225,11 +370,29 @@ async def me(
 @router.post("/change-password", status_code=204, summary="Change password")
 async def change_password(
     body: ChangePasswordBody,
+    request: Request,
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Response:
     """Verify the old password and set a new one for the current user."""
-    await server.user_manager.change_password(user.username, body.old_password, body.new_password)
+    from octop.api.deps import company_session_reference, extract_raw_token
+    from octop.infra.company_accounts.client import client_for
+
+    client = client_for(server)
+    if client:
+        raw = extract_raw_token(authorization=request.headers.get("authorization")) or ""
+        ref = company_session_reference(server, raw)
+        binding = client.binding(ref, user.id)
+        await client.request(
+            "password",
+            token=binding["remote_token"],
+            body={"old_password": body.old_password, "new_password": body.new_password},
+        )
+        await client.logout(ref, user.id)
+    else:
+        await server.user_manager.change_password(
+            user.username, body.old_password, body.new_password
+        )
     return Response(status_code=204)
 
 

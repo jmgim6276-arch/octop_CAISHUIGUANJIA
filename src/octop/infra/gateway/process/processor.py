@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -31,7 +32,8 @@ from octop.infra.agents.teams.team_manager import (
 from octop.infra.agents.teams.team_manager import (
     stamp_team_host_chunk as _maybe_stamp_team_host,
 )
-from octop.infra.errors import OctopError
+from octop.infra.db.services import SharedServices
+from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.cli.events import message_event_to_cli_chunks
 from octop.infra.gateway.hitl.coordinator import (
     HitlAnswerOutcome,
@@ -163,6 +165,7 @@ class GlobalProcessor:
         hitl: HitlChannelCoordinator | None = None,
         trajectory_service: Any | None = None,
         history_archive: Any | None = None,
+        customer_services: SharedServices | None = None,
     ) -> None:
         self._agent_manager = agent_manager
         self._thread_registry = thread_registry
@@ -186,6 +189,7 @@ class GlobalProcessor:
         self._hitl = hitl or HitlChannelCoordinator()
         self._trajectory_service = trajectory_service
         self._history_archive = history_archive
+        self._customer_services = customer_services
         self.teams = TeamManager(
             agent_manager=agent_manager,
             thread_registry=thread_registry,
@@ -566,10 +570,27 @@ class GlobalProcessor:
         )
         automatic = False
         if model_ref and not providers.is_model_ref_usable(model_ref):
+            if model_ref.startswith("kxcz-company/"):
+                raise OctopError(
+                    ErrorCode.COMPANY_MODEL_RETIRED,
+                    "confirm a replacement model before sending",
+                    details={"model": model_ref},
+                )
             model_ref = None
         if not model_ref:
             row = self._agent_repo.get(agent_id)
             if row is not None:
+                explicit = row.default_model
+                if (
+                    isinstance(explicit, str)
+                    and explicit.startswith("kxcz-company/")
+                    and not providers.is_model_ref_usable(explicit)
+                ):
+                    raise OctopError(
+                        ErrorCode.COMPANY_MODEL_RETIRED,
+                        "confirm a replacement model before sending",
+                        details={"model": explicit},
+                    )
                 model_ref = providers.resolve_explicit_default_model(
                     row,
                     self._agent_manager.get_config(agent_id),
@@ -579,6 +600,16 @@ class GlobalProcessor:
             preferred = get_preferred_model_from_json(
                 user_row.preferences_json if user_row is not None else None
             )
+            if (
+                preferred
+                and preferred.startswith("kxcz-company/")
+                and not providers.is_model_ref_usable(preferred)
+            ):
+                raise OctopError(
+                    ErrorCode.COMPANY_MODEL_RETIRED,
+                    "confirm a replacement model before sending",
+                    details={"model": preferred},
+                )
             if preferred and self._agent_manager.is_auto_route_model_available(preferred):
                 model_ref = preferred
                 automatic = True
@@ -655,6 +686,11 @@ class GlobalProcessor:
             msg,
             agent_owner_id=agent_row.user_id if agent_row is not None else None,
         )
+        if (
+            self._customer_services is not None
+            and self._customer_services.company_client is not None
+        ):
+            await self._customer_services.company_client.verify_user(user_id)
         session_key = session_key_from_message(msg, agent_id=agent_id)
         channel_type = msg.channel_type or "unknown"
         im_meta = session_metadata_from_message(msg)
@@ -850,6 +886,7 @@ class GlobalProcessor:
             locale=locale,
             agent_id=agent_id,
         )
+
         request = self._stamp_turn_conversation_mode(
             request,
             agent_id=agent_id,
@@ -970,6 +1007,11 @@ class GlobalProcessor:
             msg,
             agent_owner_id=agent_row.user_id if agent_row is not None else None,
         )
+        if (
+            self._customer_services is not None
+            and self._customer_services.company_client is not None
+        ):
+            await self._customer_services.company_client.verify_user(user_id)
         session_key = session_key_from_message(msg, agent_id=agent_id)
         channel_type = msg.channel_type or "unknown"
         im_meta = session_metadata_from_message(msg)
@@ -1423,6 +1465,8 @@ class GlobalProcessor:
         )
 
         message_kwargs: dict[str, Any] = {}
+        if meta.get("customer_id"):
+            message_kwargs["customer_id"] = str(meta["customer_id"])
         composer = meta.get(COMPOSER_CTX_KEY)
         if isinstance(composer, dict) and composer:
             message_kwargs[COMPOSER_CTX_KEY] = composer
@@ -1495,6 +1539,28 @@ class GlobalProcessor:
 
         if mcp_servers:
             request["mcp_servers"] = mcp_servers
+        if self._customer_services is not None and meta.get("customer_id"):
+            from octop.infra.customers.service import CustomerArchive
+
+            CustomerArchive(self._customer_services).require(
+                "customers", user_id, str(meta["customer_id"])
+            )
+            request.setdefault("configurable", {})["customer_id"] = str(meta["customer_id"])
+
+        if self._customer_services is not None:
+            from octop.infra.customers.service import CustomerArchive
+
+            archive = CustomerArchive(self._customer_services)
+            if "initialized" not in archive.settings(user_id):
+                archive.set_settings(
+                    user_id,
+                    {
+                        "initialized": True,
+                        "enabled_at": int(time.time()),
+                        "model_ref": model_ref or "",
+                    },
+                )
+
         if "skills" in meta:
             request["skills"] = meta["skills"]
         self._apply_turn_hitl_policy(thread_id, meta)
@@ -1765,6 +1831,7 @@ class GlobalProcessor:
                 await tracker.finish(completed=completed)
             elif not completed:
                 await tracker.finish(completed=False)
+            await self._capture_customer_turn(thread_id)
             return
         if self._thread_message_repo is None:
             return
@@ -1778,6 +1845,32 @@ class GlobalProcessor:
                 thread_id,
                 exc_info=True,
             )
+
+        await self._capture_customer_turn(thread_id)
+
+    async def _capture_customer_turn(self, thread_id: str) -> None:
+        if self._customer_services is None:
+            return
+        from types import SimpleNamespace
+
+        from octop.infra.customers.history import capture_thread
+
+        thread = self._customer_services.thread_repo.get(thread_id)
+        if not thread or not thread.user_id or thread.channel_type != "dashboard":
+            return
+        adapter = SimpleNamespace(
+            services=self._customer_services,
+            app_runtime=SimpleNamespace(
+                history_archive=self._history_archive, agent_registry=self._agent_manager
+            ),
+        )
+        try:
+            await capture_thread(adapter, thread.user_id, thread_id)
+        except Exception:
+            logger.warning("Customer turn capture will retry thread=%s", thread_id, exc_info=True)
+
+    def replace_customer_services(self, services: SharedServices) -> None:
+        self._customer_services = services
 
     async def _append_slash_checkpoint(
         self,

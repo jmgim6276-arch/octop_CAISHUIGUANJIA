@@ -55,6 +55,7 @@ MEDIA_PUSH_TOOL_BASES = frozenset(
         "mobile_screenshot",
         "generate_image",
         "generate_video",
+        "run_tax_calculation",
     }
 )
 # browser_use / write_file / read_file may embed media-shaped payloads or
@@ -138,6 +139,15 @@ def _generated_media_blocks(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, dict):
         return []
     result_type = value.get("type")
+    if result_type == "tax_calculation_result":
+        artifacts = value.get("artifacts")
+        if value.get("status") != "completed" or not isinstance(artifacts, list):
+            return []
+        return [
+            {"type": "file", "path": path, "filename": Path(path).name}
+            for path in artifacts
+            if isinstance(path, str) and path.strip()
+        ]
     if result_type == "image_gen_tool_result":
         kind, field = "image", "images"
     elif result_type == "video_gen_tool_result":

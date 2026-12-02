@@ -123,8 +123,8 @@ function isProtectedPath(path: string): boolean {
   return (
     path === "/_builtin_skills" ||
     path.startsWith("/_builtin_skills/") ||
-    path === "/.octop/_builtin_skills" ||
-    path.startsWith("/.octop/_builtin_skills/")
+    path === "/.kxcz/_builtin_skills" ||
+    path.startsWith("/.kxcz/_builtin_skills/")
   );
 }
 

@@ -174,6 +174,8 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
   >([]);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
   const [testing, setTesting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const selectedPresetRef = useRef("");
   const [testPassed, setTestPassed] = useState(false);
   const [variantGroup, setVariantGroup] = useState<PresetGroup | null>(null);
   const apiKeySectionRef = useRef<HTMLDivElement>(null);
@@ -202,9 +204,11 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
           setPresets(data);
           const { featured } = buildWizardPresetDisplay(data);
           const initial =
+            data.find((item) => item.id === "dashscope") ??
             (featured[0] ? defaultPresetFromItem(featured[0]) : null) ??
             data[0];
           setSelectedPresetId(initial.id);
+          selectedPresetRef.current = initial.id;
           const modelIds = initial.models.map((m) => m.id);
           setSelectedModelIds(modelIds);
           presetForm.setFieldsValue({
@@ -261,6 +265,7 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
   const applyPreset = (p: ProviderPreset) => {
     resetTest();
     setSelectedPresetId(p.id);
+    selectedPresetRef.current = p.id;
     setExtraPresetModels([]);
     const modelIds = p.models.map((m) => m.id);
     setSelectedModelIds(modelIds);
@@ -291,6 +296,57 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
     setSelectedModelIds(ids);
     presetForm.setFieldsValue({ selectedModels: ids });
     resetTest();
+  };
+
+  const syncModels = async () => {
+    if (!preset || preset.protocol !== "openai" || syncing) return;
+    const values = presetForm.getFieldsValue(true);
+    const apiKey = String(values.api_key ?? "").trim();
+    if (!apiKey && !isOllama) return;
+    const targetId = preset.id;
+    resetTest();
+    setSyncing(true);
+    try {
+      const token = await resolveSetupProbeToken();
+      if (!token) throw new Error("setup session expired");
+      const result = await wizardApi.fetchModels(
+        {
+          name: values.name || preset.name,
+          base_url: values.base_url || preset.base_url,
+          api_key: apiKey || "ollama",
+        },
+        token,
+      );
+      if (!result.ok || !result.models?.length)
+        throw new Error("model sync failed");
+      const known = new Map(preset.models.map((model) => [model.id, model]));
+      const models = result.models.map(
+        (model) =>
+          known.get(model.id) ?? {
+            id: model.id,
+            name: model.name || model.id,
+            input: ["text"],
+          },
+      );
+      setPresets((previous) =>
+        previous.map((item) =>
+          item.id === targetId ? { ...item, models } : item,
+        ),
+      );
+      if (selectedPresetRef.current !== targetId) return;
+      const available = new Set(models.map((model) => model.id));
+      const ids = selectedModelIds.filter((id) => available.has(id));
+      setSelectedModelIds(ids);
+      setExtraPresetModels([]);
+      presetForm.setFieldsValue({ selectedModels: ids });
+      resetTest();
+      message.success(t("wizard.company.syncSuccess"));
+    } catch {
+      if (selectedPresetRef.current === targetId)
+        message.warning(t("wizard.company.syncFailed"));
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const buildWizardModels = (
@@ -579,13 +635,14 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
           htmlType="button"
           icon={<Zap size={14} />}
           loading={testing}
+          disabled={syncing}
           onClick={() => void handleTest()}
         >
           {t("wizard.model.testButton")}
         </Button>
         <Button
           type="primary"
-          disabled={!testPassed}
+          disabled={!testPassed || syncing}
           onClick={() => void handleContinue()}
         >
           {t("wizard.model.continue")}
@@ -958,6 +1015,9 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
               }
             >
               <Input.Password
+                onBlur={() => {
+                  void syncModels();
+                }}
                 placeholder={
                   preset.api_key_prefix
                     ? `${preset.api_key_prefix}...`
@@ -984,10 +1044,29 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
               {t("models.initialModelsLabel")}
             </Text>
             <Space size={4}>
-              <Button type="link" size="small" onClick={handleSelectAll}>
+              {preset.protocol === "openai" && (
+                <Button
+                  size="small"
+                  loading={syncing}
+                  onClick={() => void syncModels()}
+                >
+                  {t("wizard.company.sync")}
+                </Button>
+              )}
+              <Button
+                type="link"
+                size="small"
+                disabled={syncing}
+                onClick={handleSelectAll}
+              >
                 {t("models.selectAllModels")}
               </Button>
-              <Button type="link" size="small" onClick={handleDeselectAll}>
+              <Button
+                type="link"
+                size="small"
+                disabled={syncing}
+                onClick={handleDeselectAll}
+              >
                 {t("models.deselectAllModels")}
               </Button>
             </Space>
@@ -1003,6 +1082,7 @@ export default function ModelStep({ onBack, onSkip, onContinue }: Props) {
           <div style={{ marginBottom: 12 }}>
             <Checkbox.Group
               className={setupStyles.wizardModelGrid}
+              disabled={syncing}
               value={selectedModelIds}
               onChange={handleSelectedModelsChange}
             >

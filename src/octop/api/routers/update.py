@@ -333,6 +333,10 @@ async def trigger_upgrade(
             ErrorCode.FORBIDDEN,
             "editable installs must be upgraded manually (git pull / uv sync)",
         )
+    if getattr(getattr(server.services, "config", None), "company_auth_mode", "local") == "client":
+        raise OctopError(
+            ErrorCode.FORBIDDEN, "company clients must use signed company installer updates"
+        )
     stable_only = _read_stable_only(server)
     info = await asyncio.to_thread(fetch_pypi_info)
     requested = body.version if body is not None else None

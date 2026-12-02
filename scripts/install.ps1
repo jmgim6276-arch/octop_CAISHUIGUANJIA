@@ -2,13 +2,14 @@
 # Usage: irm <url>/install.ps1 | iex
 #    or: .\install.ps1 [-Version X.Y.Z] [-FromSource] [-SourceDir DIR] [-Extras "browser"]
 #
-# Installs Octop into ~/.octop with a uv-managed Python environment.
+# Installs Octop into ~/.kxcz with a uv-managed Python environment.
 
 & {
 param(
     [string]$Version   = "",
     [switch]$FromSource,
     [string]$SourceDir = "",
+    [string]$Package = $env:KXCZ_INSTALL_PACKAGE,
     [string]$Extras    = "",
     [string]$UvPath    = "",
     [switch]$Help
@@ -16,7 +17,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$OctopHome     = if ($env:OCTOP_HOME) { $env:OCTOP_HOME } else { Join-Path $HOME ".octop" }
+$OctopHome     = if ($env:OCTOP_HOME) { $env:OCTOP_HOME } else { Join-Path $HOME ".kxcz" }
 $OctopVenv     = Join-Path $OctopHome "venv"
 $OctopBin      = Join-Path $OctopHome "bin"
 $PythonVersion = "3.12"
@@ -36,6 +37,7 @@ Options:
   -Version <VER>        Install a specific version (e.g. 0.1.0)
   -FromSource           Install from source (requires git, or use -SourceDir)
   -SourceDir <DIR>      Local source directory (used with -FromSource)
+  -Package <PATH/URL>   Company wheel/package (or KXCZ_INSTALL_PACKAGE)
   -Extras <EXTRAS>      Extra optional components (e.g. desktop, browser)
   -UvPath <PATH>        Path to a pre-installed uv.exe
   -Help                 Show this help
@@ -45,13 +47,27 @@ to install it, or install later from the dashboard. If a system Chrome already
 exists, that download is skipped even with -Extras browser.
 
 Environment:
-  OCTOP_HOME            Installation directory (default: ~/.octop)
+  OCTOP_HOME            Installation directory (default: ~/.kxcz)
   OCTOP_REPO            Git clone URL for -FromSource without -SourceDir
 "@
     exit 0
 }
 
-Write-Host "[octop] Installing Octop into $OctopHome" -ForegroundColor Green
+# A company installer must use this fork, never silently fetch the upstream app.
+if (-not $FromSource -and -not $Package) {
+    $localSource = if ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent } else { "" }
+    if ($localSource -and (Test-Path (Join-Path $localSource 'src\octop\infra\utils\workspace_location.py'))) {
+        $FromSource = $true
+        $SourceDir = $localSource
+    } else {
+        Stop-WithError "Use the company installation package, -Package <company-wheel>, or -FromSource -SourceDir <company-source>."
+    }
+}
+if ($FromSource -and -not $SourceDir -and -not $env:OCTOP_REPO) {
+    Stop-WithError "Specify the company source using -SourceDir or OCTOP_REPO."
+}
+
+Write-Host "[KXCZ] Installing 财税管家 into $OctopHome" -ForegroundColor Green
 
 $policy = Get-ExecutionPolicy
 if ($policy -eq "Restricted") {
@@ -212,9 +228,11 @@ function Prepare-Console {
     }
 }
 
-$VenvOctop = Join-Path $OctopVenv "Scripts\octop.exe"
+$VenvOctop = Join-Path $OctopVenv "Scripts\kxcz.exe"
 
-if ($FromSource) {
+if ($Package) {
+    uv pip install $Package --python $VenvPython
+} elseif ($FromSource) {
     if ($SourceDir) {
         $SourceDir = (Resolve-Path $SourceDir).Path
         Write-Info "Installing from local source: $SourceDir"
@@ -306,11 +324,11 @@ if (-not $wantPlaywrightChromium) {
 
 New-Item -ItemType Directory -Path $OctopBin -Force | Out-Null
 
-$wrapperPs1 = Join-Path $OctopBin "octop.ps1"
+$wrapperPs1 = Join-Path $OctopBin "kxcz.ps1"
 @'
 $ErrorActionPreference = "Stop"
-$OctopHome = if ($env:OCTOP_HOME) { $env:OCTOP_HOME } else { Join-Path $HOME ".octop" }
-$RealBin = Join-Path $OctopHome "venv\Scripts\octop.exe"
+$OctopHome = if ($env:OCTOP_HOME) { $env:OCTOP_HOME } else { Join-Path $HOME ".kxcz" }
+$RealBin = Join-Path $OctopHome "venv\Scripts\kxcz.exe"
 if (-not (Test-Path $RealBin)) {
     Write-Error "Octop environment not found at $OctopHome\venv"
     exit 1
@@ -318,12 +336,12 @@ if (-not (Test-Path $RealBin)) {
 & $RealBin @args
 '@ | Set-Content -Path $wrapperPs1 -Encoding UTF8
 
-$cmdWrapper = Join-Path $OctopBin "octop.cmd"
+$cmdWrapper = Join-Path $OctopBin "kxcz.cmd"
 @'
 @echo off
 set "OCTOP_HOME=%OCTOP_HOME%"
-if "%OCTOP_HOME%"=="" set "OCTOP_HOME=%USERPROFILE%\.octop"
-set "REAL_BIN=%OCTOP_HOME%\venv\Scripts\octop.exe"
+if "%OCTOP_HOME%"=="" set "OCTOP_HOME=%USERPROFILE%\.kxcz"
+set "REAL_BIN=%OCTOP_HOME%\venv\Scripts\kxcz.exe"
 if not exist "%REAL_BIN%" (
     echo Error: Octop environment not found at %OCTOP_HOME%\venv >&2
     exit /b 1
@@ -373,9 +391,9 @@ if ($pathSavedForNewSessions) {
 }
 Write-Host ""
 Write-Host "Then run:"
-Write-Host "  octop init" -ForegroundColor White
-Write-Host "  octop run" -ForegroundColor White
-Write-Host "  octop service start" -ForegroundColor White
+Write-Host "  kxcz init" -ForegroundColor White
+Write-Host "  kxcz run" -ForegroundColor White
+Write-Host "  kxcz service start" -ForegroundColor White
 Write-Host "  http://127.0.0.1:8088" -ForegroundColor White
 
 } @args

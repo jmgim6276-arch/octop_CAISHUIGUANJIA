@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Input, Button, Checkbox } from "antd";
+import { Alert, Input, Button, Checkbox } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import { KeyRound, Lock, User } from "lucide-react";
@@ -18,7 +18,8 @@ import {
 import { apiErrorMessage } from "../../utils/apiError";
 import { refreshServerLabels } from "../../i18n";
 import { applyUserLocale, applyGuestLocale } from "../../utils/locale";
-import { useTheme } from "../../context/ThemeContext";
+import ProductBrand from "../../components/ProductBrand";
+import styles from "./registration.module.less";
 import {
   isSsoPopup,
   isSsoPopupMessage,
@@ -74,11 +75,42 @@ function providerIcon(provider: OauthProviderStatus): ReactNode {
 
 export default function LoginPage() {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [registerMode, setRegisterMode] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [contact, setContact] = useState("");
+  const [phone, setPhone] = useState("");
+  const [smsCode, setSmsCode] = useState("");
+  const [smsProof, setSmsProof] = useState<{
+    id: string;
+    phone: string;
+    expiresAt: number;
+  } | null>(null);
+  const [sendingSms, setSendingSms] = useState(false);
+  const smsPending = useRef(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [clockNow, setClockNow] = useState(Date.now());
+  const normalizedPhone = phone
+    .trim()
+    .replace(/[ -]/g, "")
+    .replace(/^\+86/, "");
+  const retrySeconds = Math.max(0, Math.ceil((retryAt - clockNow) / 1000));
+  const validSms =
+    smsProof?.phone === normalizedPhone &&
+    smsProof.expiresAt > clockNow &&
+    /^[0-9]{6}$/.test(smsCode);
+
+  useEffect(() => {
+    if (!registerMode) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [registerMode]);
+  const [registrationReady, setRegistrationReady] = useState(false);
+  const [registrationError, setRegistrationError] = useState("");
+  const [registeredExpiry, setRegisteredExpiry] = useState<number | null>(null);
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [providers, setProviders] = useState<OauthProviderStatus[]>([]);
@@ -87,10 +119,14 @@ export default function LoginPage() {
   const [captchaReady, setCaptchaReady] = useState(false);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [companyMode, setCompanyMode] = useState<
+    "local" | "authority" | "client"
+  >("local");
   const [captcha, setCaptcha] = useState<PublicCaptchaConfig>({
     provider: "slider",
   });
   const captchaRef = useRef<CaptchaFieldHandle>(null);
+  const loginPending = useRef(false);
 
   useEffect(() => {
     void applyGuestLocale();
@@ -102,6 +138,7 @@ export default function LoginPage() {
       .getAuthStatus()
       .then((status) => {
         if (cancelled) return;
+        setCompanyMode(status.company_auth_mode ?? "local");
         if (status.setup_required) {
           clearAuthToken();
           navigate("/setup", { replace: true });
@@ -184,6 +221,83 @@ export default function LoginPage() {
     setCaptchaResetKey((k) => k + 1);
   };
 
+  const switchRegistration = async () => {
+    if (loading || smsPending.current) return;
+    const next = !registerMode;
+    setRegisterMode(next);
+    setPassword("");
+    setConfirmPassword("");
+    setContact("");
+    setPhone("");
+    setSmsCode("");
+    setSmsProof(null);
+    setRegistrationError("");
+    setRegisteredExpiry(null);
+    setRegistrationReady(false);
+    resetCaptcha();
+    setLoading(true);
+    try {
+      if (next) {
+        const config = await authApi.getRegistration();
+        setCaptcha(config.captcha);
+        setRegistrationReady(config.sms_available);
+        if (!config.sms_available)
+          setRegistrationError(t("apiErrors.COMPANY_SMS_UNAVAILABLE"));
+      } else {
+        setCaptcha(await authApi.getCaptcha());
+        setRegistrationReady(true);
+      }
+    } catch (err) {
+      setRegistrationError(
+        apiErrorMessage(err, t("companyAccounts.registrationUnavailable"), t),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendPhoneCode = async () => {
+    if (
+      smsPending.current ||
+      loading ||
+      !registrationReady ||
+      !captchaReady ||
+      Date.now() < retryAt ||
+      !/^1[3-9][0-9]{9}$/.test(normalizedPhone)
+    )
+      return;
+    smsPending.current = true;
+    setSendingSms(true);
+    setRegistrationError("");
+    setSmsProof(null);
+    setSmsCode("");
+    try {
+      const token = await captchaRef.current?.getToken();
+      const result = await authApi.sendPhoneCode({
+        phone: normalizedPhone,
+        ...(token ? { captcha_token: token } : {}),
+      });
+      const now = Date.now();
+      setClockNow(now);
+      setRetryAt(now + result.retry_after * 1000);
+      setSmsProof({
+        id: result.challenge_id,
+        phone: normalizedPhone,
+        expiresAt: now + result.expires_in * 1000,
+      });
+    } catch (err) {
+      setRegistrationError(
+        apiErrorMessage(err, t("apiErrors.COMPANY_SMS_UNAVAILABLE"), t),
+      );
+      // An ambiguous timeout may still have sent the SMS. Avoid an immediate duplicate charge.
+      setRetryAt(Date.now() + 60000);
+    } finally {
+      smsPending.current = false;
+      setSendingSms(false);
+      resetCaptcha();
+    }
+  };
+
   const onSso = async (kind: string) => {
     setSsoLoadingKind(kind);
     setRememberLoginPreference(remember);
@@ -218,19 +332,94 @@ export default function LoginPage() {
   };
 
   const handleLogin = async () => {
-    if (!username || !password || !captchaReady) return;
+    if (
+      loginPending.current ||
+      smsPending.current ||
+      !username ||
+      !password ||
+      (!registerMode && !captchaReady)
+    )
+      return;
+    if (
+      registerMode &&
+      (!registrationReady || confirmPassword !== password || !validSms)
+    )
+      return;
+    loginPending.current = true;
     setLoading(true);
     try {
-      const token = await captchaRef.current?.getToken();
-      const res = await authApi.login(username, password, token);
+      const token = registerMode
+        ? undefined
+        : await captchaRef.current?.getToken();
+      if (registerMode) {
+        const result = await authApi.register({
+          username: username.trim(),
+          password,
+          contact: contact.trim(),
+          phone: normalizedPhone,
+          challenge_id: smsProof!.id,
+          sms_code: smsCode,
+        });
+        if (result.login) {
+          setAuthToken(result.login.access_token, remember);
+          await applyUserLocale(result.login.user.locale);
+          void refreshServerLabels(result.login.user.locale);
+          navigate("/chat", { replace: true });
+          return;
+        }
+        setRegisterMode(false);
+        setUsername(result.username);
+        setRegisteredExpiry(result.expires_at);
+        setRegistrationError(
+          result.login_error ? t("companyAccounts.registeredLoginRetry") : "",
+        );
+        setPassword("");
+        setConfirmPassword("");
+        setContact("");
+        resetCaptcha();
+        void authApi
+          .getCaptcha()
+          .then(setCaptcha)
+          .catch((err) =>
+            setRegistrationError(
+              apiErrorMessage(
+                err,
+                t("companyAccounts.loginCaptchaUnavailable"),
+                t,
+              ),
+            ),
+          );
+        return;
+      }
+      let deviceId: string | undefined;
+      if (companyMode === "authority") {
+        deviceId =
+          localStorage.getItem("kxcz:account-portal-device") ??
+          crypto.randomUUID();
+        localStorage.setItem("kxcz:account-portal-device", deviceId);
+      }
+      const res = await authApi.login(username, password, token, deviceId);
       setAuthToken(res.access_token, remember);
       await applyUserLocale(res.user.locale);
       void refreshServerLabels(res.user.locale);
-      navigate("/chat", { replace: true });
+      navigate(companyMode === "authority" ? "/company-accounts" : "/chat", {
+        replace: true,
+      });
     } catch (err) {
-      message.error(apiErrorMessage(err, t("login.failed"), t));
+      message.error(
+        apiErrorMessage(
+          err,
+          t(
+            registerMode
+              ? "companyAccounts.registrationFailed"
+              : "login.failed",
+          ),
+          t,
+        ),
+      );
       resetCaptcha();
     } finally {
+      loginPending.current = false;
       setLoading(false);
     }
   };
@@ -241,11 +430,14 @@ export default function LoginPage() {
 
   return (
     <div
+      className={registerMode ? styles.registration : undefined}
       style={{
         minHeight: "100dvh",
+        height: registerMode ? "100dvh" : undefined,
+        overflowY: registerMode ? "auto" : undefined,
         boxSizing: "border-box",
         display: "flex",
-        alignItems: "center",
+        alignItems: registerMode ? "safe center" : "center",
         justifyContent: "center",
         padding:
           "max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))",
@@ -256,7 +448,8 @@ export default function LoginPage() {
       <div
         style={{
           width: "100%",
-          maxWidth: 360,
+          maxWidth: 424,
+          boxSizing: "border-box",
           padding: "48px 32px 40px",
           background: "var(--fn-bg-elevated)",
           borderRadius: 16,
@@ -266,22 +459,10 @@ export default function LoginPage() {
           flexDirection: "column",
           alignItems: "center",
           gap: 20,
-          margin: "0 16px",
+          margin: 0,
         }}
       >
-        <img
-          src={
-            isDark ? "/logo_horizontal_white.png" : "/logo_horizontal_dark.png"
-          }
-          alt="Octop"
-          style={{
-            height: 48,
-            width: "auto",
-            maxWidth: 260,
-            objectFit: "contain",
-            display: "block",
-          }}
-        />
+        <ProductBrand variant="auth" />
 
         <h2
           style={{
@@ -292,16 +473,51 @@ export default function LoginPage() {
             textAlign: "center",
           }}
         >
-          {t("login.title")}
+          {t(
+            registerMode
+              ? "companyAccounts.registerTitle"
+              : companyMode === "authority"
+              ? "companyAccounts.consoleTitle"
+              : "login.title",
+          )}
         </h2>
+        {(companyMode === "client" || registerMode) && (
+          <p
+            style={{
+              color: "var(--fn-text-secondary)",
+              lineHeight: 1.6,
+              margin: 0,
+            }}
+          >
+            {t(
+              registerMode
+                ? "companyAccounts.trialHint"
+                : "companyAccounts.loginHint",
+            )}
+          </p>
+        )}
+        {registeredExpiry && (
+          <Alert
+            type="success"
+            role="status"
+            message={t("companyAccounts.registered")}
+          />
+        )}
+        {registrationError && (
+          <Alert type="error" role="alert" message={registrationError} />
+        )}
 
         <Input
           prefix={
             <User size={16} style={{ color: "var(--fn-text-quaternary)" }} />
           }
           placeholder={t("login.username")}
+          aria-label={t("login.username")}
+          maxLength={registerMode ? 64 : undefined}
+          autoComplete="username"
           size="large"
           value={username}
+          disabled={loading}
           onChange={(e) => setUsername(e.target.value)}
           autoFocus
           style={{ borderRadius: 10 }}
@@ -312,12 +528,124 @@ export default function LoginPage() {
             <Lock size={16} style={{ color: "var(--fn-text-quaternary)" }} />
           }
           placeholder={t("login.password")}
+          aria-label={t("login.password")}
+          autoComplete={registerMode ? "new-password" : "current-password"}
+          maxLength={registerMode ? 200 : undefined}
           size="large"
           value={password}
+          disabled={loading}
           onChange={(e) => setPassword(e.target.value)}
           onPressEnter={handleLogin}
           style={{ borderRadius: 10 }}
         />
+
+        {registerMode && (
+          <>
+            <p
+              style={{
+                margin: 0,
+                alignSelf: "stretch",
+                color: "var(--fn-text-secondary)",
+                fontSize: 13,
+              }}
+            >
+              {t("companyAccounts.passwordHint")}
+            </p>
+            <Input.Password
+              size="large"
+              placeholder={t("companyAccounts.confirmPassword")}
+              aria-label={t("companyAccounts.confirmPassword")}
+              autoComplete="new-password"
+              maxLength={200}
+              value={confirmPassword}
+              disabled={loading}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              status={
+                confirmPassword && confirmPassword !== password
+                  ? "error"
+                  : undefined
+              }
+              onPressEnter={handleLogin}
+            />
+            {confirmPassword && confirmPassword !== password && (
+              <p
+                role="alert"
+                style={{
+                  margin: 0,
+                  alignSelf: "stretch",
+                  color: "var(--ant-color-error-text)",
+                }}
+              >
+                {t("companyAccounts.passwordMismatch")}
+              </p>
+            )}
+            <Input
+              size="large"
+              type="tel"
+              autoComplete="tel"
+              maxLength={32}
+              placeholder={t("companyAccounts.phone")}
+              aria-label={t("companyAccounts.phone")}
+              value={phone}
+              disabled={loading || sendingSms}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setSmsProof(null);
+                setSmsCode("");
+              }}
+            />
+            <div className={styles.smsRow}>
+              <Input
+                size="large"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder={t("companyAccounts.smsCode")}
+                aria-label={t("companyAccounts.smsCode")}
+                value={smsCode}
+                disabled={loading || !smsProof}
+                onChange={(e) =>
+                  setSmsCode(e.target.value.replace(/[^0-9]/g, ""))
+                }
+                onPressEnter={handleLogin}
+              />
+              <Button
+                size="large"
+                loading={sendingSms}
+                onClick={() => void sendPhoneCode()}
+                disabled={
+                  loading ||
+                  !registrationReady ||
+                  !captchaReady ||
+                  retrySeconds > 0 ||
+                  !/^1[3-9][0-9]{9}$/.test(normalizedPhone)
+                }
+              >
+                {retrySeconds > 0
+                  ? t("companyAccounts.smsRetry", { seconds: retrySeconds })
+                  : t("companyAccounts.sendSms")}
+              </Button>
+            </div>
+            {smsProof && (
+              <p className={styles.smsHint} role="status">
+                {t(
+                  smsProof.expiresAt > clockNow
+                    ? "companyAccounts.smsSent"
+                    : "companyAccounts.smsExpired",
+                )}
+              </p>
+            )}
+            <Input
+              size="large"
+              placeholder={t("companyAccounts.registrationContact")}
+              aria-label={t("companyAccounts.registrationContact")}
+              maxLength={200}
+              value={contact}
+              disabled={loading}
+              onChange={(e) => setContact(e.target.value)}
+            />
+          </>
+        )}
 
         {ldap?.enabled && (
           <p
@@ -353,64 +681,116 @@ export default function LoginPage() {
           block
           loading={loading}
           onClick={handleLogin}
-          disabled={!username || !password || !captchaReady}
+          disabled={
+            !username.trim() ||
+            !password ||
+            (!registerMode && !captchaReady) ||
+            sendingSms ||
+            (registerMode &&
+              (!registrationReady ||
+                !validSms ||
+                password.length < 8 ||
+                password !== confirmPassword))
+          }
           style={{ borderRadius: 10, height: 44, fontWeight: 500 }}
         >
-          {t("login.submit")}
+          {t(registerMode ? "companyAccounts.registerSubmit" : "login.submit")}
         </Button>
 
-        <div
-          style={{
-            width: "100%",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-          }}
-        >
-          <div
+        {loading && companyMode === "client" && (
+          <p
+            role="status"
+            aria-live="polite"
             style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
+              margin: 0,
               width: "100%",
+              fontSize: 14,
+              lineHeight: 1.6,
+              color: "var(--fn-text-secondary)",
             }}
           >
-            <Checkbox
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
+            {t("companyAccounts.preparingWorkspace")}
+          </p>
+        )}
+
+        {companyMode !== "local" && (
+          <Button
+            type="link"
+            style={{
+              whiteSpace: "normal",
+              height: "auto",
+              padding: "8px 0",
+              lineHeight: 1.5,
+              width: "100%",
+            }}
+            onClick={() => void switchRegistration()}
+            disabled={loading || sendingSms}
+          >
+            {t(
+              registerMode
+                ? "companyAccounts.backToLogin"
+                : "companyAccounts.registerLink",
+            )}
+          </Button>
+        )}
+
+        {!registerMode && (
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div
               style={{
-                margin: 0,
-                fontSize: 13,
-                color: "var(--fn-text-tertiary)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                width: "100%",
               }}
             >
-              {t("login.remember")}
-            </Checkbox>
-            <button
-              type="button"
-              data-testid="login-forgot-password-toggle"
-              onClick={() => setShowForgotHelp(true)}
-              style={{
-                margin: 0,
-                padding: 0,
-                border: "none",
-                background: "none",
-                cursor: "pointer",
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: "var(--fn-text-tertiary)",
-                flexShrink: 0,
-              }}
-            >
-              {t("login.forgotPassword", "Forgot password?")}
-            </button>
+              <Checkbox
+                checked={remember}
+                disabled={loading}
+                onChange={(e) => setRemember(e.target.checked)}
+                style={{
+                  margin: 0,
+                  fontSize: 13,
+                  color: "var(--fn-text-tertiary)",
+                }}
+              >
+                {t("login.remember")}
+              </Checkbox>
+              <button
+                type="button"
+                data-testid="login-forgot-password-toggle"
+                disabled={loading}
+                onClick={() => setShowForgotHelp(true)}
+                style={{
+                  margin: 0,
+                  padding: 0,
+                  border: "none",
+                  background: "none",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                  color: "var(--fn-text-tertiary)",
+                  flexShrink: 0,
+                }}
+              >
+                {t("login.forgotPassword", "Forgot password?")}
+              </button>
+            </div>
+            <ForgotPasswordModal
+              companyAccount={companyMode === "client"}
+              open={showForgotHelp}
+              onClose={() => setShowForgotHelp(false)}
+            />
           </div>
-          <ForgotPasswordModal
-            open={showForgotHelp}
-            onClose={() => setShowForgotHelp(false)}
-          />
-        </div>
+        )}
 
         {providers.length > 0 && (
           <>

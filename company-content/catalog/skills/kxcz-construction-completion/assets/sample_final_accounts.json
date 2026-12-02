@@ -1,0 +1,64 @@
+{
+  "project": {
+    "name": "XX产业园基础设施建设项目(一期)",
+    "employer": "XX产业园开发有限公司",
+    "location": "湖南省邵阳市XX区",
+    "nature": "新建",
+    "start_date": "2024-03-15",
+    "finish_date": "2026-06-30",
+    "approval_no": "X发改〔2024〕28号",
+    "budget_total": 68000000.00,
+    "tail_work": 2100000.00,
+    "editor": " / 刘会计 / 陈总",
+    "date": "2026-08-20"
+  },
+  "costs": {
+    "jian_an": 42950000.00,
+    "equipment": 13000000.00,
+    "deferred": 6140000.00,
+    "other_inv": 2350000.00,
+    "writeoff": 180000.00,
+    "transfer_out": 650000.00,
+    "deferred_direct": 950000.00,
+    "deferred_direct_detail": [
+      {"asset": "3号厂房", "item": "专用工艺设计费", "amount": 450000.00},
+      {"asset": "园区办公楼", "item": "专用精装设计费", "amount": 500000.00}
+    ]
+  },
+  "budget": {
+    "jian_an": 43500000.00,
+    "equipment": 13200000.00,
+    "deferred": 6200000.00,
+    "other_inv": 2400000.00
+  },
+  "sources": [
+    {"name": "财政专项拨款", "amount": 30000000.00},
+    {"name": "项目资本金(法人资本)", "amount": 20000000.00},
+    {"name": "基建投资借款(银行贷款)", "amount": 16000000.00},
+    {"name": "留成收入及自筹", "amount": 2200000.00}
+  ],
+  "occupies": [
+    {"name": "结余资金(银行存款)", "amount": 2350000.00},
+    {"name": "应收款(质保金等)", "amount": 1230000.00}
+  ],
+  "assets": [
+    {"name": "3号厂房", "jian_an": 18500000.00, "equip_install": 5600000.00, "equip_no_install": 800000.00, "other": 0.00, "deferred_direct": 450000.00},
+    {"name": "园区办公楼", "jian_an": 9800000.00, "equip_install": 1200000.00, "equip_no_install": 500000.00, "other": 350000.00, "deferred_direct": 500000.00},
+    {"name": "园区道路及管网", "jian_an": 8600000.00, "equip_install": 0.00, "equip_no_install": 0.00, "other": 0.00, "deferred_direct": 0.00},
+    {"name": "配电及照明系统", "jian_an": 1500000.00, "equip_install": 4900000.00, "equip_no_install": 0.00, "other": 0.00, "deferred_direct": 0.00},
+    {"name": "园区绿化景观", "jian_an": 1800000.00, "equip_install": 0.00, "equip_no_install": 0.00, "other": 0.00, "deferred_direct": 0.00},
+    {"name": "土地使用权(园区用地)", "jian_an": 0.00, "equip_install": 0.00, "equip_no_install": 0.00, "other": 2000000.00, "deferred_direct": 0.00}
+  ],
+  "asset_categories": {
+    "固定资产": 59690000.00,
+    "无形资产": 2000000.00
+  },
+  "asset_details": [
+    {"name": "3号厂房", "category": "固定资产", "spec": "框架3层/12000m2", "unit": "栋", "qty": 1, "jian_an": 18500000.00, "equipment": 6400000.00, "other": 0.00, "direct_deferred": 450000.00, "common_share": 2410000.00, "to_unit": "产业园运营公司"},
+    {"name": "园区办公楼", "category": "固定资产", "spec": "框架6层/4800m2", "unit": "栋", "qty": 1, "jian_an": 9800000.00, "equipment": 1700000.00, "other": 350000.00, "direct_deferred": 500000.00, "common_share": 1100000.00, "to_unit": "产业园运营公司"},
+    {"name": "园区道路及管网", "category": "固定资产", "spec": "沥青路面/DN300-DN800", "unit": "项", "qty": 1, "jian_an": 8600000.00, "equipment": 0.00, "other": 0.00, "direct_deferred": 0.00, "common_share": 860000.00, "to_unit": "产业园运营公司"},
+    {"name": "配电及照明系统", "category": "固定资产", "spec": "10kV/箱变6台", "unit": "项", "qty": 1, "jian_an": 1500000.00, "equipment": 4900000.00, "other": 0.00, "direct_deferred": 0.00, "common_share": 640000.00, "to_unit": "产业园运营公司"},
+    {"name": "园区绿化景观", "category": "固定资产", "spec": "绿化35000m2", "unit": "项", "qty": 1, "jian_an": 1800000.00, "equipment": 0.00, "other": 0.00, "direct_deferred": 0.00, "common_share": 180000.00, "to_unit": "产业园运营公司"},
+    {"name": "土地使用权(园区用地)", "category": "无形资产", "spec": "出让/工业用地", "unit": "m2", "qty": 66000, "jian_an": 0.00, "equipment": 0.00, "other": 2000000.00, "direct_deferred": 0.00, "common_share": 0.00, "to_unit": "产业园运营公司"}
+  ]
+}

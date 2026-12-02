@@ -34,7 +34,7 @@ octop_version() {
 }
 
 portable_zip_basename() {
-  echo "Octop-portable-${1}-$(octop_version).zip"
+  echo "KXCZ-portable-${1}-$(octop_version).zip"
 }
 
 desktop_pkg_basename() {
@@ -42,9 +42,9 @@ desktop_pkg_basename() {
   local ver
   ver="$(octop_version)"
   case "$plat" in
-    darwin-*) echo "Octop-desktop-${plat}-${ver}.dmg" ;;
-    windows-*) echo "Octop-desktop-${plat}-${ver}.exe" ;;
-    linux-*) echo "Octop-desktop-${plat}-${ver}.tar.gz" ;;
+    darwin-*) echo "KXCZ-desktop-${plat}-${ver}.dmg" ;;
+    windows-*) echo "KXCZ-desktop-${plat}-${ver}.exe" ;;
+    linux-*) echo "KXCZ-desktop-${plat}-${ver}.tar.gz" ;;
     *)
       echo "unknown platform: ${plat}" >&2
       return 1

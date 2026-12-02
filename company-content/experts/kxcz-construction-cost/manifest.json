@@ -1,0 +1,113 @@
+{
+  "id": "kxcz-construction-cost",
+  "label": {
+    "zh": "工程造价专家",
+    "en": "Construction Cost Expert"
+  },
+  "description": {
+    "zh": "覆盖概预算、招投标、施工计价与竣工结算，协助对量对价、差异分析和造价审核。",
+    "en": "Support estimates, tender pricing, construction payments, final settlement and cost review."
+  },
+  "welcome_message": {
+    "zh": "提供工程阶段、合同或清单，我会核对工程量、单价和计价口径，整理计算与审核结果。",
+    "en": "Share the project stage, contract or bill of quantities to review quantities, prices and cost calculations."
+  },
+  "icon_name": "ruler",
+  "icon_url": "/branding/app-icon.png",
+  "color": "#1677ff",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "company": {
+    "version": "2026.11.03",
+    "skill_package_names": [
+      "凯旋创智 · 工程造价",
+      "凯旋创智 · 共用能力"
+    ],
+    "model_policy": "inherit",
+    "shared_files": [
+      "COMMON.md",
+      "tools/recalculate_workbook.py",
+      "tools/business_delivery.py",
+      "tools/official_reference.py"
+    ]
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "概预算与清单",
+        "en": "Estimates and quantities"
+      },
+      "description": {
+        "zh": "按项目阶段核对列项、工程量和计价",
+        "en": "Review items, quantities and pricing by stage"
+      },
+      "prompt": {
+        "zh": "请协助编制或核对工程概预算与清单。项目地区与阶段：；专业和范围：；图纸、清单与计价资料：；金额单位：。先明确采用的定额、计价规则与版本，再核对列项、算量、单价和汇总；资料不足时列明测算假设与缺口。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Prepare or review estimates and bills of quantities. Region and stage: ; discipline and scope: ; drawings and pricing data: ; units: . Confirm the applicable pricing basis and version before calculating items, quantities and totals.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "ruler"
+    },
+    {
+      "title": {
+        "zh": "进度款与变更",
+        "en": "Payments and variations"
+      },
+      "description": {
+        "zh": "核对计量、支付条件、签证与变更金额",
+        "en": "Review measurements, payment terms and variations"
+      },
+      "prompt": {
+        "zh": "请协助核对进度款或签证变更。项目与期间：；合同计价和支付条款：；已完工程量、单价及已付金额：；变更依据：。按合同分别列示计算、扣回和待确认项；合同未约定的比例、税率和审批结果保留待核实。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Review a progress payment or variation. Project and period: ; contract pricing and payment terms: ; quantities, prices and payments: ; variation evidence: . Show calculations and deductions under the supplied terms and flag missing approvals or rates.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "calculator"
+    },
+    {
+      "title": {
+        "zh": "结算与造价审核",
+        "en": "Settlement and cost review"
+      },
+      "description": {
+        "zh": "形成报审对比、差异原因与证据清单",
+        "en": "Compare submitted amounts and review evidence"
+      },
+      "prompt": {
+        "zh": "请协助完成竣工结算或造价审核。项目和审核范围：；报审清单与金额：；合同、变更签证及计价依据：。逐项列明报审、核对数、差额与证据，区分确定差异和待补资料，不把缺少依据的估计写成最终审定结果。\n\n请在这里填写上述信息并附上资料：",
+        "en": "Support final settlement or cost review. Project and scope: ; submitted items and amounts: ; contract, variations and pricing evidence: . Compare submitted and checked amounts with evidence and separate confirmed differences from unresolved items.\n\nFill in the information above and attach available materials here:"
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-check"
+    },
+    {
+      "title": {
+        "zh": "查看资料清单",
+        "en": "Required documents"
+      },
+      "description": {
+        "zh": "按当前任务准备必需和可选资料",
+        "en": "Prepare essential and optional inputs"
+      },
+      "prompt": {
+        "zh": "请读取本专家工作区的《资料清单.md》，按我选择的业务场景列出必需和可选资料，说明期间、单位与口径，并提供一份可填写的清单。",
+        "en": "Read 资料清单.md and provide a fillable list of essential and optional inputs for my chosen task, including periods and units."
+      },
+      "color": "#e8f4ff",
+      "icon_name": "clipboard-list"
+    }
+  ],
+  "task_examples": {
+    "zh": [
+      "概预算与清单",
+      "进度款与变更",
+      "结算与造价审核"
+    ],
+    "en": [
+      "Estimates and quantities",
+      "Payments and variations",
+      "Settlement and cost review"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "vat-act": {
+    "url": "https://shanghai.chinatax.gov.cn/zcfw/zcfgk/zzs/202412/t474694.html",
+    "retrieved_at": "2026-11-04T08:45:22.898161+00:00",
+    "cache_sha256": "02359b06d57a0b5c864f5f49305baa90f408e2b707d30eb424597ef7ce1ef5ef",
+    "raw_sha256": "19413a31b8de5bf55b0733adb4cd8a14b78e490845a6c6779119f810b899de1b",
+    "kind": "official-text-extract"
+  },
+  "vat-implementation": {
+    "url": "https://fgk.chinatax.gov.cn/zcfgk/c100010/c5246349/content.html",
+    "retrieved_at": "2026-11-04T08:45:20.916750+00:00",
+    "cache_sha256": "3873d7f3cffb8412e5da9fa82622079375f2e6ba7311e66b407914381c949c07",
+    "raw_sha256": "b6d6f1ea5b17956481a44d122cb1b277b867d69d6a8040a6202bd775b241aa8b",
+    "kind": "official-text-extract"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "project": {
+    "name": "XX产业园3号厂房工程",
+    "contract_no": "HT-2025-008",
+    "contractor": "XX建设工程有限公司",
+    "employer": "XX产业园开发有限公司",
+    "auditor": "XX工程造价咨询有限公司",
+    "contract_price": 38650000.00,
+    "submitted_total": 41256000.00,
+    "submit_date": "2026-07-20",
+    "audit_period": "2026-07-22 至 2026-08-28",
+    "method": "经验筛选+重点抽查+全面审查(异常项)",
+    "editor": "王工 / 陈总",
+    "date": "2026-08-28"
+  },
+  "details": [
+    {"category": "分部分项", "name": "现浇构件钢筋HRB400(010515001001)", "reported": 1542300.00, "audited": 1513200.00, "reason_type": "工程量核减", "basis": "翻样图重算: 318t→312t, 差额6t为损耗超定额部分"},
+    {"category": "分部分项", "name": "C35混凝土矩形柱(010502001001)", "reported": 531960.00, "audited": 531960.00, "reason_type": "无核减", "basis": "量价核对一致"},
+    {"category": "分部分项", "name": "外墙干挂石材幕墙(011204001001)", "reported": 2842400.00, "audited": 2768900.00, "reason_type": "工程量核减", "basis": "现场实测+竣工图复核: 4180→4130m2, 含BJ-005核减已报未扣"},
+    {"category": "变更签证", "name": "QZ-011地下障碍物清除", "reported": 58000.00, "audited": 31500.00, "reason_type": "签证核减", "basis": "签证量价虚高: 机械台班按全额台班价计, 应按停滞费口径; 人工数量与监理日志不符"},
+    {"category": "变更签证", "name": "BJ-007地下室增加防水", "reported": 426000.00, "audited": 388500.00, "reason_type": "单价核减", "basis": "新增项目组价: 定额子目高套(套用改性沥青两遍实际为一遍); 主材价按认质认价单调整"},
+    {"category": "措施项目", "name": "脚手架工程", "reported": 528000.00, "audited": 486000.00, "reason_type": "工程量核减", "basis": "搭设量与专项方案一致核量42m³差额为超期摊销不另计"},
+    {"category": "价格调整", "name": "钢筋调差", "reported": 126800.00, "audited": 87600.00, "reason_type": "调差核减", "basis": "调差基数误含甲供材与已按信息价组价部分; 风险幅度内±5%应自行承担未扣"},
+    {"category": "其他项目", "name": "总承包服务费", "reported": 132000.00, "audited": 96000.00, "reason_type": "计费基数核减", "basis": "合同约定按实际分包合同额480万×2%, 报审按暂估660万计"},
+    {"category": "其他项目", "name": "暂列金额", "reported": 1000000.00, "audited": 680000.00, "reason_type": "暂列金额核减", "basis": "仅计实际发生并经确认部分68万, 余额32万归发包人"},
+    {"category": "索赔", "name": "工期延误费用索赔", "reported": 286000.00, "audited": 0.00, "reason_type": "索赔驳回", "basis": "延误责任认定为承包人自身原因(劳动力组织不足), 索赔不成立"}
+  ],
+  "deductions": [
+    {"name": "甲供材料款抵扣(防火门+电梯)", "should": 766400.00, "done": 766400.00, "conclusion": "已扣清"},
+    {"name": "质保金(审定结算×3%)", "should": 1185000.00, "done": 1185000.00, "conclusion": "已预留, 缺陷责任期24个月"},
+    {"name": "施工水电费", "should": 86000.00, "done": 86000.00, "conclusion": "已扣"},
+    {"name": "工期延误违约金(合同专用条款)", "should": 150000.00, "done": 0.00, "conclusion": "漏扣! 需补充扣款手续"}
+  ]
+}

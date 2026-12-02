@@ -70,7 +70,10 @@ def _dashboard_fallback(index_file: Path, full_path: str) -> FileResponse:
 
 
 def _mount_routers(app: FastAPI, mounts: Sequence[_RouterMount]) -> None:
+    allowed = getattr(app.state, "company_authority_routers", None)
     for spec in mounts:
+        if allowed is not None and id(spec.router) not in allowed:
+            continue
         app.include_router(spec.router, prefix=spec.prefix, tags=list(spec.tags))
 
 
@@ -78,7 +81,7 @@ def _install_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(OctopError)
     async def _octop(request: Request, exc: OctopError) -> JSONResponse:
         # Client responses are locale-localized; log the original English message
-        # so INTERNAL_ERROR (and other 5xx) remain diagnosable in ~/.octop/logs.
+        # so INTERNAL_ERROR (and other 5xx) remain diagnosable in ~/.kxcz/logs.
         if exc.status >= 500:
             logger.error(
                 "OctopError %s in %s: %s",
@@ -130,10 +133,12 @@ def build_app(server: OctopServer) -> FastAPI:
         )
 
     from octop.api.middleware.bridge_proxy import install as install_bridge_proxy
+    from octop.api.middleware.content_update import ContentUpdateMiddleware
 
     # Bridge proxy must sit inside JWT auth so ``request.state.octop_user`` is set
     # (Starlette runs the last-added middleware first).
     install_bridge_proxy(app, server)
+    app.add_middleware(ContentUpdateMiddleware, server=server)
     install_jwt_auth(app, server)
     install_setup_lockdown(app, server)
 
@@ -172,7 +177,12 @@ def build_app(server: OctopServer) -> FastAPI:
         browser,
         channels,
         chat,
+        company_accounts,
+        company_content,
+        company_models,
+        company_program,
         connectors,
+        content_updates,
         cron,
         desktop,
         envs,
@@ -193,6 +203,7 @@ def build_app(server: OctopServer) -> FastAPI:
         plugins,
         preferences,
         proactive_care,
+        program_updates,
         providers,
         search,
         settings,
@@ -211,6 +222,7 @@ def build_app(server: OctopServer) -> FastAPI:
         voice,
         workspace,
     )
+    from octop.api.routers.customers import router as customers_router
     from octop.api.routers.decision import router as decision_router
     from octop.api.routers.filesystem import router as filesystem_router
     from octop.api.routers.observability import router as observability_router
@@ -220,6 +232,23 @@ def build_app(server: OctopServer) -> FastAPI:
     from octop.api.routers.storage_backends import user_router as storage_backends_user_router
     from octop.api.routers.tls import router as tls_router
     from octop.api.routers.voice import admin_router as admin_voice_router
+
+    if cfg and cfg.company_auth_mode == "authority":
+        if server.user_manager is None or server.user_manager.count() == 0:
+            raise RuntimeError(
+                "Initialize the company operator offline before serving authority mode"
+            )
+        app.state.company_authority_routers = {
+            id(auth.router),
+            id(company_accounts.router),
+            id(company_models.router),
+            id(company_content.router),
+            id(company_program.router),
+            id(i18n.router),
+            id(health.router),
+            id(preferences.router),
+        }
+        app.include_router(company_accounts.authority_status_router, prefix="/api", tags=["setup"])
 
     _mount_routers(
         app,
@@ -233,6 +262,13 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(preferences.router, "/api", ["auth"]),
             _RouterMount(i18n.router, "/api", ["i18n"]),
             _RouterMount(health.router, "/api/health", ["health"]),
+            _RouterMount(customers_router, "/api", ["customers"]),
+            _RouterMount(company_accounts.router, "/api", ["company-accounts"]),
+            _RouterMount(company_models.router, "/api", ["company-accounts"]),
+            _RouterMount(company_content.router, "/api", ["company-content"]),
+            _RouterMount(company_program.router, "/api", ["company-content"]),
+            _RouterMount(content_updates.router, "/api", ["company-content"]),
+            _RouterMount(program_updates.router, "/api", ["company-content"]),
             _RouterMount(invites.admin_router, "/api/users/invites", ["users"]),
             _RouterMount(user_roles.router, "/api/users/roles", ["users"]),
             _RouterMount(users.router, "/api/users", ["users"]),

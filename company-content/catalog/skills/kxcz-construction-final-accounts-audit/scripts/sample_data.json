@@ -1,0 +1,50 @@
+{
+  "project_info": {
+    "unit_name": "XX市交通局",
+    "project_name": "XX大桥新建工程",
+    "report_date": "2024-12-31",
+    "preparer": "张三",
+    "preparer_date": "2025-01-15",
+    "reviewer": "李四",
+    "reviewer_date": "2025-01-20",
+    "firm_name": "大华会计师事务所",
+    "partner": "王五"
+  },
+  "data": {
+    "budget_items": [
+      {"category": "建筑工程", "budget": 20000000, "actual": 18500000, "variance_reason": ""},
+      {"category": "安装工程", "budget": 8000000, "actual": 9500000, "variance_reason": "安装设备品牌升级，单价上升"},
+      {"category": "设备购置", "budget": 15000000, "actual": 16200000, "variance_reason": ""},
+      {"category": "其他费用", "budget": 7000000, "actual": 6800000, "variance_reason": ""}
+    ],
+    "appropriations": [
+      {"fund_type": "中央预算内投资", "approval_unit": "中华人民共和国财政部", "approved_amount": 10000000, "book_amount": 10000000, "arrival_date": "2020-06-15", "voucher_no": "记-001", "bank_account": "工行XX支行1234567890"},
+      {"fund_type": "省级配套资金", "approval_unit": "XX省财政厅", "approved_amount": 5000000, "book_amount": 4500000, "arrival_date": "2020-08-20", "voucher_no": "记-012", "bank_account": "工行XX支行1234567890"}
+    ],
+    "capitals": [
+      {"investor": "XX市交通投资有限公司", "amount": 20000000, "adjustment": 0, "contract_amount": 20000000, "verification_report_no": "XX验字[2020]001号"}
+    ],
+    "loans": [
+      {"contract_no": "2020借字第001号", "lender": "中国工商银行XX分行", "loan_type": "专门借款", "principal": 15000000, "interest_rate": 0.0435, "drawdown_date": "2020-05-01", "maturity_date": "2025-05-01", "arrived_amount": 15000000, "repaid_amount": 3000000, "interest_expense": 652500, "capitalized_interest": 580000, "capitalization_start": "2020-05-01", "capitalization_stop": "2024-12-31"}
+    ],
+    "expenditures": {
+      "building_investment": [
+        {"contract_no": "HT-001", "contract_name": "主体工程施工", "contractor": "XX建筑工程公司", "book_amount": 18500000, "adjusted_amount": 18200000}
+      ],
+      "equipment_investment": [
+        {"equipment_name": "电梯设备", "specification": "XX型", "book_amount": 2000000, "adjusted_amount": 2000000}
+      ],
+      "deferred_investment": [
+        {"category": "建设单位管理费", "book_amount": 1500000},
+        {"category": "勘察设计费", "book_amount": 800000},
+        {"category": "可行性研究费", "book_amount": 300000}
+      ],
+      "other_investment": [
+        {"category": "生产职工培训费", "book_amount": 200000}
+      ]
+    },
+    "settlements": [
+      {"contract_no": "HT-001", "contract_name": "主体工程施工", "contractor": "XX建筑工程公司", "book_amount": 18500000, "verified_amount": 18200000, "report_no": "造价审字[2024]001号"}
+    ]
+  }
+}

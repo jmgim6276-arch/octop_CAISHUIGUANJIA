@@ -1,0 +1,4 @@
+interface:
+  display_name: "金字塔原理"
+  short_description: "融合两册金字塔原理，重组表达、诊断逻辑、分析问题并循序练习"
+  default_prompt: "请用 $pyramid-principle 整理下面的材料，给出中心结论、支撑结构和可直接使用的成稿，并标出证据缺口。"

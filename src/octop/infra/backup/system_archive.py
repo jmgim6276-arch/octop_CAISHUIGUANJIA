@@ -19,6 +19,7 @@ from octop.infra.agents.workspace.dir import (
     system_files_path_from_config,
     workspace_dir_from_config_json,
 )
+from octop.infra.backup import company_content
 from octop.infra.backup.chats import (
     CHAT_TABLES_CHILD_FIRST,
     capture_chat_tables,
@@ -39,9 +40,11 @@ from octop.infra.backup.snapshot import (
     snapshot_sqlite_file,
     upsert_users_into_pool,
 )
+from octop.infra.content.storage import store_path
 from octop.infra.db.migrate import _current_version, _max_discovered_version, run_migrations
 from octop.infra.db.pool import DatabasePool, SqlitePool
 from octop.infra.db.repos.agents import AgentRepo
+from octop.infra.db.repos.company_accounts import CompanyAccountRepo
 from octop.infra.db.repos.secrets import SecretRepo
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.utils.env_file import env_file_path
@@ -56,7 +59,7 @@ _SKILL_PACKAGES_DIR = "skill-packages"
 _PLUGINS_DIR = "plugins"
 _KNOWLEDGE_DIR = "knowledge"
 _MANIFEST_NAME = "manifest.json"
-_SQLITE_DB_ARC = f"{_DB_DIR}/octop.db"
+_SQLITE_DB_ARC = f"{_DB_DIR}/kxcz.db"
 _PG_DUMP_ARC = f"{_DB_DIR}/octop.dump"
 _MIGRATION_VERSION_SUFFIX = "-migrated-from-lightclaw"
 
@@ -94,8 +97,9 @@ def _should_skip_path(
     *,
     skip_chats: bool,
     system_files_path: str = "",
+    preserve_generated: bool = False,
 ) -> bool:
-    if any(part in _SKIP_DIR_NAMES for part in rel.parts):
+    if not preserve_generated and any(part in _SKIP_DIR_NAMES for part in rel.parts):
         return True
     return skip_chats and is_chat_workspace_rel(
         rel,
@@ -110,7 +114,9 @@ def _add_dir(
     *,
     skip_chats: bool,
     system_files_path: str = "",
+    preserve_generated: bool = False,
 ) -> None:
+    src = store_path(src)
     if not src.is_dir():
         return
     for path in sorted(src.rglob("*")):
@@ -121,6 +127,7 @@ def _add_dir(
             rel,
             skip_chats=skip_chats,
             system_files_path=system_files_path,
+            preserve_generated=preserve_generated,
         ):
             continue
         tf.add(path, arcname=f"{arc_root}/{rel.as_posix()}")
@@ -180,6 +187,9 @@ def _build_manifest(
         includes_skill_packages=include_skill_packages,
         includes_plugins=include_plugins,
         includes_knowledge=include_knowledge,
+        includes_customers=paths.customers_dir.is_dir(),
+        includes_company_accounts=CompanyAccountRepo(pool).has_members(),
+        includes_company_content=company_content.present(paths),
         includes_chats=include_chats,
     )
 
@@ -222,29 +232,36 @@ def create_system_backup(
         if not pool.path.is_file():
             raise OctopError(ErrorCode.NOT_FOUND, f"database not found: {pool.path}")
 
-    env_path = env_file_path(paths.root)
-    manifest = _build_manifest(
-        paths=paths,
-        agent_rows=agent_rows,
-        pool=pool,
-        db_arc=db_arc,
-        database_driver=database_driver,
-        database_dump_format=database_dump_format,
-        env_path=env_path,
-        include_config=include_config,
-        include_workspaces=include_workspaces,
-        include_skill_packages=include_skill_packages,
-        include_plugins=include_plugins,
-        include_knowledge=include_knowledge,
-        include_chats=include_chats,
-    )
     filename = suggested_backup_filename()
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial = dest.with_name(dest.name + ".partial")
 
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        with (
+            company_content.snapshot(
+                paths, workspaces=include_workspaces, packages=include_skill_packages
+            ),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            if (paths.root / "company-content-client/state.json").is_file():
+                agent_rows = AgentRepo(pool).list_all(include_disabled=True)
+            env_path = env_file_path(paths.root)
+            manifest = _build_manifest(
+                paths=paths,
+                agent_rows=agent_rows,
+                pool=pool,
+                db_arc=db_arc,
+                database_driver=database_driver,
+                database_dump_format=database_dump_format,
+                env_path=env_path,
+                include_config=include_config,
+                include_workspaces=include_workspaces,
+                include_skill_packages=include_skill_packages,
+                include_plugins=include_plugins,
+                include_knowledge=include_knowledge,
+                include_chats=include_chats,
+            )
             root = Path(tmp)
             db_dest = root / db_arc
             history_path = paths.root / "history_v2.sqlite"
@@ -305,6 +322,8 @@ def create_system_backup(
                                 ensure=False,
                             )
                             if not ws.is_dir():
+                                if manifest.includes_company_content:
+                                    raise company_content.incomplete()
                                 continue
                             _add_dir(
                                 tf,
@@ -312,8 +331,11 @@ def create_system_backup(
                                 f"{_WORKSPACES_DIR}/{agent_id}",
                                 skip_chats=not include_chats,
                                 system_files_path=_system_files_path_from_row(row),
+                                preserve_generated=manifest.includes_company_content,
                             )
                         except OSError:
+                            if manifest.includes_company_content:
+                                raise company_content.incomplete() from None
                             logger.warning(
                                 "skipping workspace for agent %s",
                                 agent_id,
@@ -325,6 +347,7 @@ def create_system_backup(
                         paths.skill_packages_dir,
                         _SKILL_PACKAGES_DIR,
                         skip_chats=False,
+                        preserve_generated=manifest.includes_company_content,
                     )
                 if include_plugins and paths.plugins_dir.is_dir():
                     _add_dir(
@@ -333,6 +356,8 @@ def create_system_backup(
                         _PLUGINS_DIR,
                         skip_chats=False,
                     )
+                if paths.customers_dir.is_dir():
+                    _add_dir(tf, paths.customers_dir, "customers", skip_chats=False)
                 if include_knowledge and paths.knowledge_dir.is_dir():
                     _add_dir(
                         tf,
@@ -340,6 +365,8 @@ def create_system_backup(
                         _KNOWLEDGE_DIR,
                         skip_chats=False,
                     )
+                if manifest.includes_company_content:
+                    company_content.pack(tf, paths)
 
         partial.replace(dest)
     except Exception:
@@ -400,6 +427,7 @@ def _iter_extracted_files(root: Path, prefix: str) -> list[tuple[str, Path]]:
 
 def _replace_tree_from_archive(extracted: Path, dest: Path, arc_name: str) -> int:
     """Replace *dest* with files packed under *arc_name* in the extracted archive."""
+    dest = store_path(dest)
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -425,6 +453,7 @@ def restore_system_backup(
     restore_config: bool = True,
     preserve_users: bool | None = None,
     owner_user_id: int | None = None,
+    offline: bool = False,
 ) -> dict[str, Any]:
     """Restore database, workspaces, and optional config from a tar.gz archive.
 
@@ -446,10 +475,26 @@ def restore_system_backup(
     performing the restore) receives all imported ``user_id`` ownership. When
     omitted, the first preserved admin (else first preserved user) is used.
     """
-    with tempfile.TemporaryDirectory() as tmp:
+    # The owner must also retain the Windows extended prefix for recursive cleanup.
+    with tempfile.TemporaryDirectory(dir=store_path(Path(tempfile.gettempdir()))) as tmp:
         extracted = Path(tmp) / "extracted"
         _extract_archive(source, extracted)
         manifest = _extract_manifest_from_dir(extracted)
+        content_stores = []
+        if manifest.includes_company_content:
+            if not offline:
+                raise OctopError.localized(ErrorCode.COMPANY_CONTENT_RESTORE_OFFLINE)
+            if preserve_users or _is_migration_backup(manifest):
+                raise company_content.incomplete()
+            content_stores = company_content.validate(extracted)
+            company_content.validate_destination(paths)
+            if "company-content-client" in content_stores and (
+                not manifest.includes_skill_packages
+                or any(not agent.workspace_included for agent in manifest.agents)
+            ):
+                raise company_content.incomplete()
+        elif company_content.present(paths):
+            raise company_content.incomplete()
         if (
             (paths.root / "history_v2.required").exists()
             or (paths.root / "history_v2.sqlite").exists()
@@ -463,6 +508,11 @@ def restore_system_backup(
 
         # Resolve effective preserve_users flag before touching the DB.
         effective_preserve_users = is_migration if preserve_users is None else preserve_users
+        if manifest.includes_company_accounts and (effective_preserve_users or is_migration):
+            raise OctopError(
+                ErrorCode.SLASH_BAD_ARGS,
+                "Company account backups require a full-user restore; no database was changed",
+            )
 
         archive_driver = manifest.database_driver or "sqlite"
         if archive_driver != pool.dialect:
@@ -555,6 +605,9 @@ def restore_system_backup(
                 env_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(env_blob_path, env_path)
 
+        # Restoring an older authority snapshot must not revive a revoked device login.
+        CompanyAccountRepo(pool).revoke_all_sessions()
+
         # Migration ownership remap must run after the target owner exists and
         # before pruning backup placeholder users (avoids ON DELETE CASCADE).
         if saved_users and pool is not None:
@@ -602,6 +655,7 @@ def restore_system_backup(
                 system_files_path=system_path_by_agent.get(agent_id, ""),
             ):
                 continue
+            dest = store_path(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_file, dest)
             restored_workspaces += 1
@@ -622,6 +676,12 @@ def restore_system_backup(
                 _PLUGINS_DIR,
             )
 
+        if manifest.includes_customers:
+            _replace_tree_from_archive(extracted, paths.customers_dir, "customers")
+            from octop.infra.customers.restore import reconcile_archive_owners
+
+            reconcile_archive_owners(paths, pool)
+
         restored_knowledge_files = 0
         if manifest.includes_knowledge:
             restored_knowledge_files = _replace_tree_from_archive(
@@ -634,6 +694,13 @@ def restore_system_backup(
             restore_preserved_chats(pool, saved_chats) if saved_chats is not None else (0, 0)
         )
         schema_version = _current_version(pool)
+        if manifest.includes_company_content:
+            company_content.restore(
+                extracted,
+                paths,
+                content_stores,
+                config=restore_config and manifest.includes_config,
+            )
 
     result: dict[str, Any] = {
         "schema_version": schema_version,

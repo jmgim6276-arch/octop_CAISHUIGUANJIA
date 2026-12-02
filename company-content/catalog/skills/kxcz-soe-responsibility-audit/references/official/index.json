@@ -1,0 +1,28 @@
+{
+  "economic-responsibility": {
+    "url": "https://www.audit.gov.cn/n4/n19/c133369/content.html",
+    "retrieved_at": "2026-11-04T08:45:06.840698+00:00",
+    "cache_sha256": "230832f1aca7f6519e85b53869f3f1d8f0a06e6f2596508f393ebe13d1adfc05",
+    "raw_sha256": "3481d587b6f943564364cf6c6eb637e9cfa0d94f0a0f4c165051214eab219c61",
+    "kind": "official-text-extract"
+  },
+  "internal-audit-2205": {
+    "url": "https://www.ciia.com.cn/ueditor/jsp/upload/file/20210201/1612166619391039917.pdf",
+    "retrieved_at": "2026-11-04T08:48:57.653938+00:00",
+    "cache_sha256": "3f4106757c5af8d93c098cc17ffc4eafcb6a02fc9620b5c95669b8dfd6cec3d4",
+    "raw_sha256": "4771a958a041fa96eca3359e0330598ceed7a06be018fbbf66799b8c6b479078",
+    "kind": "verified-summary"
+  },
+  "audit-law-2021": {
+    "url": "https://www.audit.gov.cn/n11/n10165075/n10165092/c10194218/content.html",
+    "retrieved_at": "2026-11-04T09:02:21.755886+00:00",
+    "cache_sha256": "e467a6fd10254568f9d1f9bd337cb61b62df0a05c868b72c4964848604c8a678",
+    "raw_sha256": "06b63e3635570482ad1ee7ccb36de0fbc550fa9fd26a361052ae96bd48e6468a"
+  },
+  "audit-ordinance-2026": {
+    "url": "https://www.audit.gov.cn/n11/n536/n538/c10817363/content.html",
+    "retrieved_at": "2026-11-04T09:02:24.135418+00:00",
+    "cache_sha256": "bf11d63708b0183ef98948519f9cc19ff3ff9b2c126887681225290ec3de66ae",
+    "raw_sha256": "f0bca64f9f1bb57fd772e98ca258c6827d74af468039ca31759016313c7d95bd"
+  }
+}

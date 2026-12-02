@@ -60,7 +60,7 @@ _BLOCKED_WIN_DRIVE_PREFIXES = (
 
 # New default is ``~/.octop-browser``; keep ``~/.harness-browser`` as a deny
 # source so leftover profiles cannot be downloaded after migration.
-_DENIED_BROWSER_HOME_SEGMENTS = (".harness-browser", ".octop-browser")
+_DENIED_BROWSER_HOME_SEGMENTS = (".harness-browser", ".octop-browser", ".kxcz-browser")
 
 
 def _contains_denied_browser_home(text: str) -> bool:
@@ -364,7 +364,7 @@ def is_allowed_host_download_abs_path(path: str, *, workspace: Path) -> bool:
     except ValueError:
         pass
 
-    if "/.octop/agents/" in norm:
+    if "/.kxcz/agents/" in norm:
         return True
     if is_allowed_host_temp_path(resolved):
         return True

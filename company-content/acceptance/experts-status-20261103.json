@@ -1,0 +1,232 @@
+{
+  "date": "2026-11-03",
+  "status": "passed_for_recorded_scope",
+  "scope": "Seven company experts mounted; four new synthetic smoke cases. Does not certify every skill workflow or current regulatory content.",
+  "experts": [
+    {
+      "agent_id": "40XF2D",
+      "name": "税务咨询专家",
+      "profile_id": "kxcz-tax-consultant",
+      "company_skill_count": 7,
+      "package_names": [
+        "凯旋创智 · 税务咨询",
+        "凯旋创智 · 共用能力"
+      ],
+      "quick_prompts": [
+        "税务政策答疑",
+        "股权转让分析",
+        "注销清算测算",
+        "查看资料清单"
+      ]
+    },
+    {
+      "agent_id": "A5WCQ9",
+      "name": "税务风控专家",
+      "profile_id": "kxcz-tax-risk",
+      "company_skill_count": 6,
+      "package_names": [
+        "凯旋创智 · 税务风控",
+        "凯旋创智 · 共用能力"
+      ],
+      "quick_prompts": [
+        "企业税务体检",
+        "汇算风险自查",
+        "风险提示应对",
+        "查看资料清单"
+      ]
+    },
+    {
+      "agent_id": "BRY0CP",
+      "name": "财务经营分析专家",
+      "profile_id": "kxcz-financial-analysis",
+      "company_skill_count": 8,
+      "package_names": [
+        "凯旋创智 · 财务经营分析",
+        "凯旋创智 · 共用能力"
+      ],
+      "quick_prompts": [
+        "经营分析报告",
+        "现金流分析",
+        "成本与预算分析",
+        "查看资料清单"
+      ]
+    },
+    {
+      "agent_id": "0DMQE4",
+      "name": "财务会计专家",
+      "profile_id": "kxcz-accounting",
+      "company_skill_count": 6,
+      "package_names": [
+        "凯旋创智 · 财务会计",
+        "凯旋创智 · 共用能力"
+      ],
+      "quick_prompts": [
+        "会计处理咨询",
+        "凭证生成与核对",
+        "合并报表底稿",
+        "查看资料清单"
+      ]
+    },
+    {
+      "agent_id": "BWRECW",
+      "name": "审计专家",
+      "profile_id": "kxcz-audit",
+      "company_skill_count": 12,
+      "package_names": [
+        "凯旋创智 · 审计",
+        "凯旋创智 · 共用能力"
+      ],
+      "quick_prompts": [
+        "审计底稿编制",
+        "审计报告复核",
+        "内审与尽调",
+        "查看资料清单"
+      ]
+    },
+    {
+      "agent_id": "XHND5T",
+      "name": "工程造价专家",
+      "profile_id": "kxcz-construction-cost",
+      "company_skill_count": 9,
+      "package_names": [
+        "凯旋创智 · 工程造价",
+        "凯旋创智 · 共用能力"
+      ],
+      "quick_prompts": [
+        "概预算与清单",
+        "进度款与变更",
+        "结算与造价审核",
+        "查看资料清单"
+      ]
+    },
+    {
+      "agent_id": "6MW1XF",
+      "name": "跨境财税专家",
+      "profile_id": "kxcz-cross-border-tax",
+      "company_skill_count": 7,
+      "package_names": [
+        "凯旋创智 · 跨境财税",
+        "凯旋创智 · 共用能力",
+        "凯旋创智 · 外部服务工具"
+      ],
+      "quick_prompts": [
+        "外贸财税咨询",
+        "跨境电商对账",
+        "CRS 与信托资料梳理",
+        "查看资料清单"
+      ]
+    }
+  ],
+  "unique_skill_versions": 43,
+  "company_packages": 9,
+  "original_two_noncompany_experts_retained": true,
+  "existing_five_agent_configurations_unchanged": true,
+  "all_models_inherit_existing_configuration": true,
+  "original_installation_modified": false,
+  "local_health": {
+    "8088": true,
+    "8089": true
+  },
+  "catalog_tests": {
+    "command": "uv run pytest tests/unit/agents/test_expert_catalog.py -q",
+    "passed": 15
+  },
+  "prompt_behavior": {
+    "business_variants_prefill": 42,
+    "checklist_variants_direct": 14,
+    "new_experts_live_prefill_checks": [
+      {
+        "id": "accounting",
+        "filled": true,
+        "endsWithInputCue": true,
+        "didNotAutoSend": true
+      },
+      {
+        "id": "audit",
+        "filled": true,
+        "endsWithInputCue": true,
+        "didNotAutoSend": true
+      },
+      {
+        "id": "construction",
+        "filled": true,
+        "endsWithInputCue": true,
+        "didNotAutoSend": true
+      },
+      {
+        "id": "cross-border",
+        "filled": true,
+        "endsWithInputCue": true,
+        "didNotAutoSend": true
+      }
+    ]
+  },
+  "synthetic_checks": {
+    "accounting": {
+      "debits": 2000,
+      "credits": 2000,
+      "difference": 0
+    },
+    "audit": {
+      "recomputed_total": 1500,
+      "reported_total": 1600,
+      "difference": 100
+    },
+    "construction": {
+      "item_a": 6000,
+      "item_b": 2400,
+      "recomputed_total": 8400,
+      "difference": 100
+    },
+    "cross-border": {
+      "expected_settlement": 9200,
+      "actual_settlement": 9000,
+      "unresolved_difference": 200
+    },
+    "report_values_manually_compared_to_independent_calculations": true,
+    "files": [
+      {
+        "id": "accounting",
+        "agent_id": "0DMQE4",
+        "file": "outputs/expert-smoke-20261103/accounting.md",
+        "bytes": 2569,
+        "sha256": "265ce9a3a61407e8186a53dbe6000ca890f8609d1e956bd7d84720acaa9118e2"
+      },
+      {
+        "id": "audit",
+        "agent_id": "BWRECW",
+        "file": "outputs/expert-smoke-20261103/audit.md",
+        "bytes": 2646,
+        "sha256": "36ed2122118cf69b626ad9fb3103716c1cd8a3e5a195ea9c55fb2555d637c088"
+      },
+      {
+        "id": "construction",
+        "agent_id": "XHND5T",
+        "file": "outputs/expert-smoke-20261103/construction.md",
+        "bytes": 3069,
+        "sha256": "ae02b422577f8c46fc07aa95ba78b9b19d606611e09693cdc256f339d9015dd5"
+      },
+      {
+        "id": "cross-border",
+        "agent_id": "6MW1XF",
+        "file": "outputs/expert-smoke-20261103/cross-border.md",
+        "bytes": 3379,
+        "sha256": "889dc149501731d4b967b136ad9ee5764dbb234fd9f5e04fda66ac788bc0acdf"
+      }
+    ],
+    "all_four_downloaded_via_application_and_hash_matched": true
+  },
+  "visual": {
+    "desktop_four_welcome_pages": "passed",
+    "cross_border_390px_welcome": "passed",
+    "accounting_audit_construction_390px": "passed",
+    "automatic_rounds_used": 2,
+    "additional_capture_approval": "granted_by_user",
+    "approved_additional_rounds_completed": 1,
+    "final_mobile_review": ".impeccable/review/company-experts-remaining/round-3-approved/review.json",
+    "evidence": ".impeccable/review/company-experts-remaining"
+  },
+  "installer_autoseeding": false,
+  "distributable_installer_completed": false,
+  "full_non_live_test_suite_rerun_this_step": false
+}

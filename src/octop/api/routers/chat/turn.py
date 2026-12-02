@@ -268,6 +268,12 @@ async def prepare_dashboard_turn(
         model_ref is not None
         and not server.app_runtime.agent_registry.providers.is_model_ref_usable(model_ref)
     ):
+        if model_ref.startswith("kxcz-company/"):
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_RETIRED,
+                "confirm a replacement model before sending",
+                details={"model": model_ref},
+            )
         raise OctopError(
             ErrorCode.SLASH_BAD_ARGS,
             "default_model must reference an enabled model",
@@ -324,6 +330,8 @@ def build_dashboard_inbound(
     if turn.knowledge_base_ids is not None:
         # Including [] — Dashboard opt-out of default_open knowledge bases for this turn.
         metadata["knowledge_base_ids"] = list(turn.knowledge_base_ids)
+    if turn.customer_id:
+        metadata["customer_id"] = turn.customer_id
     if prepared.skills is not None:
         metadata["skills"] = prepared.skills
     if prepared.model_ref:

@@ -18,6 +18,7 @@ from octop_gateway.models import ChannelSubject
 from octop.i18n import channel_probe_incomplete, channel_runtime_reason, tr
 from octop.infra.db.repos.channels import ChannelRow
 from octop.infra.db.repos.sessions import SessionRow
+from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.cli import CLI_CHANNEL_ID, CliChannel, CliHub
 from octop.infra.gateway.history_backfill import HistoryBackfillQueue
@@ -107,11 +108,13 @@ class Gateway:
         repos: RepoBundle,
         trajectory_service: Any | None = None,
         history_archive: Any | None = None,
+        customer_services: SharedServices | None = None,
     ) -> None:
         self._agent_manager = agent_manager
         self._repos = repos
         self._trajectory_service = trajectory_service
         self._history_archive = history_archive
+        self._customer_services = customer_services
         self._thread_registry = ThreadRegistry(
             session_repo=repos.session_repo,
             thread_repo=repos.thread_repo,
@@ -131,6 +134,12 @@ class Gateway:
     def replace_repos(self, repos: RepoBundle) -> None:
         """Point channel/thread persistence at a rebound control-plane pool."""
         self._repos = repos
+        if self._customer_services is not None:
+            self._customer_services = SharedServices(
+                self._customer_services.paths, self._customer_services.config, repos
+            )
+            if self._processor is not None:
+                self._processor.replace_customer_services(self._customer_services)
         self._thread_registry.replace_repos(
             session_repo=repos.session_repo,
             thread_repo=repos.thread_repo,
@@ -246,6 +255,7 @@ class Gateway:
             gateway=self,
             trajectory_service=self._trajectory_service,
             history_archive=self._history_archive,
+            customer_services=self._customer_services,
         )
 
         self._channel_manager = ChannelManager(channels={})

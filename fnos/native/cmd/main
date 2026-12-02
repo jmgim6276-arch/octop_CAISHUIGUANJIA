@@ -117,7 +117,7 @@ start_process() {
 
     log_msg "Starting Octop (native) on port ${PORT} ..."
 
-    if [ ! -f "${DATA_DIR}/.octop/octop.db" ] && [ ! -f "${DATA_DIR}/octop.db" ]; then
+    if [ ! -f "${DATA_DIR}/.kxcz/kxcz.db" ] && [ ! -f "${DATA_DIR}/kxcz.db" ]; then
         log_msg "数据库尚未初始化，先执行 --prepare"
         if ! OCTOP_PORT="$PORT" OCTOP_BIND_HOST=0.0.0.0 run_as_service "$BIN" --prepare >> "${LOG_FILE}" 2>&1; then
             fail_start "首次初始化失败。请打开数据目录 octop-start-error.txt，或确认已安装「Python 3.12」。"

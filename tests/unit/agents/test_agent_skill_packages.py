@@ -18,7 +18,7 @@ from octop.infra.utils.paths import PathLayout
 
 @pytest.fixture
 def manager(tmp_path: Path) -> AgentManager:
-    paths = PathLayout(tmp_path / ".octop")
+    paths = PathLayout(tmp_path / ".kxcz")
     paths.ensure_root()
     db = SqlitePool(paths.db)
     run_migrations(db)
@@ -29,6 +29,68 @@ def manager(tmp_path: Path) -> AgentManager:
 def test_skill_package_ids_list_keeps_only_non_empty_list_items() -> None:
     assert skill_package_ids_list({"skill_package_ids": ["PACK01", "", 2]}) == ["PACK01", "2"]
     assert skill_package_ids_list({"skill_package_ids": "PACK01"}) == []
+
+
+@pytest.mark.asyncio
+async def test_scoped_workspace_can_load_shared_package_without_host_access(
+    manager: AgentManager, tmp_path: Path
+) -> None:
+    from octop_harness.backends import resolve_backend
+    from octop_harness.backends.workspace import BackendWorkspace
+    from octop_harness.skills.catalog import list_skill_summaries
+
+    workspace_dir = tmp_path / "expert"
+    workspace_dir.mkdir()
+    backend = {
+        "type": "filesystem",
+        "root_dir": str(workspace_dir),
+        "virtual_mode": True,
+    }
+    manager._repos.agent_repo.create(
+        agent_id="SCOPED01",
+        user_id=None,
+        name="scoped expert",
+        skill_package_ids='["PACK01"]',
+        config_json=json.dumps({"workspace_dir": str(workspace_dir), "backend": backend}),
+    )
+    manager._repos.skill_package_repo.create(id="PACK01", name="Package", created_by="1")
+    source = manager.paths.skill_packages_dir / "PACK01" / "skills" / "demo"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: package skill\n---\n", encoding="utf-8"
+    )
+    (source / "reference.txt").write_text("first", encoding="utf-8")
+    (source / "retired.txt").write_text("old", encoding="utf-8")
+    workspace = BackendWorkspace(
+        resolve_backend(backend, workspace_dir=workspace_dir),
+        workspace_dir,
+        system_files_path=".kxcz",
+    )
+
+    roots = manager._resolve_skill_package_dirs("SCOPED01")
+    assert workspace.skill_paths(extra=roots)
+    rows = await list_skill_summaries(workspace, skills_dir=roots)
+    assert any(row["slug"] == "demo" for row in rows)
+    assert not Path(roots[0]).is_absolute()
+    projected = workspace_dir / roots[0]
+    assert projected.resolve().is_relative_to(workspace_dir)
+    assert (projected / "demo/reference.txt").read_text("utf-8") == "first"
+    assert await workspace.aread_text(f"{roots[0]}/demo/reference.txt") == "first"
+
+    (source / "reference.txt").write_text("updated", encoding="utf-8")
+    (source / "retired.txt").unlink()
+    refreshed = manager._resolve_skill_package_dirs("SCOPED01")
+    refreshed_root = workspace_dir / refreshed[0]
+    assert (refreshed_root / "demo/reference.txt").read_text("utf-8") == "updated"
+    assert not (refreshed_root / "demo/retired.txt").exists()
+    # POSIX absolute paths are virtual backend keys; Windows drive paths may
+    # instead be rejected. Neither form may fall back to the shared host file.
+    try:
+        outside = await workspace.aread_text(str(source / "reference.txt"))
+    except PermissionError:
+        pass
+    else:
+        assert outside is None
 
 
 @pytest.mark.asyncio
@@ -229,7 +291,7 @@ async def test_persist_skill_package_ids_accepts_workspace_scoped_backend(
     await manager.persist_skill_package_ids(agent_id, [package_id])
 
     assert manager.get_config(agent_id)["skill_package_ids"] == [package_id]
-    expected = str((manager.paths.skill_packages_dir / package_id / "skills").resolve())
+    expected = f".kxcz/skill-packages/{package_id}/skills"
     assert fake_agent.config.skills_dir == [expected]
 
 

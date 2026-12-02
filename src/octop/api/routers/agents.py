@@ -455,6 +455,12 @@ async def delete_agent(
     if row is None:
         raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
     _assert_agent_owner(row, user)
+    from octop.infra.customers.history import capture_thread
+
+    for tid in server.services.thread_repo.list_ids_for_agent(agent_id):
+        thread = server.services.thread_repo.get(tid)
+        if thread is not None and thread.user_id is not None:
+            await capture_thread(server, thread.user_id, tid)
     await server.app_runtime.agent_registry.delete(agent_id)
 
 

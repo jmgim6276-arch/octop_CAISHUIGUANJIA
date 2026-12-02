@@ -79,8 +79,8 @@ function pathFromStructuredArgs(raw: unknown): string {
  */
 function pathFromText(text: string): string {
   if (!text) return "";
-  // Prefer full absolute path ending at ``/.octop/agents/…`` (keep ``/home/…``).
-  const absMatch = text.match(/(?:\/[\w.-]+)*\/\.octop\/agents\/[^\s"'<>]+/i);
+  // Prefer full absolute path ending at ``/.kxcz/agents/…`` (keep ``/home/…``).
+  const absMatch = text.match(/(?:\/[\w.-]+)*\/\.kxcz\/agents\/[^\s"'<>]+/i);
   if (absMatch) return absMatch[0];
   const outbound = text.match(
     /(?:^|[\s"'`])((?:outbound|inbound)\/[^\s"'<>]+)/i,

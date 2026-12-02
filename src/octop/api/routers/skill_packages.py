@@ -155,7 +155,7 @@ def _package_or_404(
     *,
     locale: str,
 ) -> SkillPackageRow:
-    row = store.repo.get(package_id)
+    row = store.get(package_id)
     if row is None:
         raise OctopError.localized(ErrorCode.SKILL_PACKAGE_NOT_FOUND, locale)
     return row
@@ -276,7 +276,7 @@ async def list_skill_packages(
             "can_copy": store.can_copy(row, user),
             "can_download": store.can_download(row, user),
         }
-        for row in store.repo.list_all()
+        for row in store.list_rows()
         if not writable_only or store.can_mutate(row, user)
     ]
 

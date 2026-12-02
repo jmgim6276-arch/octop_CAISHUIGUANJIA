@@ -86,8 +86,16 @@ class TestCreateWithCustomAgentId:
         assert exc.value.code == ErrorCode.AGENT_ID_INVALID
 
     @pytest.mark.asyncio
-    async def test_valid_custom_id_reaches_workspace_creation(self) -> None:
+    async def test_valid_custom_id_reaches_workspace_creation(self, monkeypatch) -> None:
         mgr, sentinel = _make_manager(existing_agent_ids=set())
+
+        def fail_at_workspace(_config, *, paths, agent_id):
+            raise sentinel(agent_id)
+
+        monkeypatch.setattr(
+            "octop.infra.agents.workspace.dir.seed_workspace_dir_on_create",
+            fail_at_workspace,
+        )
         spec = AgentCreateSpec(name="New", agent_id="my-writer", user_id=1)
         with pytest.raises(sentinel) as exc:
             await mgr.create(spec)

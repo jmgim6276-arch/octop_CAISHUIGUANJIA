@@ -1,0 +1,31 @@
+# 报告与用例中的稳定 ID，与文件名一致
+id: sanzhongyida-chuanqian
+# 用例摘要
+title: 传签决议问题应命中三重一大问题卡并给出取证路径
+# 覆盖行为：问题发现方法路由 + EA-014 传签/集体决策模式 + 证据链四问拦截
+description: |
+  给定「传签代替会议决议」事实，验证 skill 识别为三重一大决策程序问题，
+  指出以会议纪要认定表决情况、无纪要则证据链不闭合需退回补证。
+
+input:
+  prompt: |
+    审计中发现我们集团 2024 年有 6 项对外担保事项，董事会决议都是传签的，
+    没有开会的会议记录。这种问题怎么定性？需要调取哪些证据？
+
+# 用例级约束覆盖：读卡库耗时长，放宽超时
+constraints:
+  timeout_seconds: 420
+
+expect:
+  must_contain:
+    - "三重一大"
+
+judge:
+  type: rule_based
+  success:
+    - output_contains:
+        all: ["三重一大", "集体决策"]
+    - output_contains:
+        any: ["会议纪要", "纪要", "表决"]
+    - output_contains:
+        any: ["补证", "证据链", "退回"]

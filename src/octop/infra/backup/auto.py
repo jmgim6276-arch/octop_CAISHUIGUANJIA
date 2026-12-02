@@ -6,13 +6,14 @@ import asyncio
 import json
 import logging
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from octop.config import BackupConfig, OctopConfig, load_config
+from octop.infra.backup.company_content import quiescent_client
 from octop.infra.backup.store import (
     BackupFileInfo,
     is_auto_backup_filename,
@@ -59,15 +60,36 @@ def backup_status_payload() -> dict[str, Any]:
 
 
 @asynccontextmanager
-async def hold_backup_lock(operation: BackupOperation) -> AsyncIterator[None]:
+async def hold_backup_lock(
+    operation: BackupOperation, *, server: Any = None
+) -> AsyncIterator[None]:
     """Acquire ``BACKUP_LOCK`` and publish *operation* for status polling."""
     global _active_operation
-    async with _lock:
+    async with _lock, quiescent_client(server):
         _active_operation = operation
         try:
             yield
         finally:
             _active_operation = None
+
+
+async def run_backup_worker[T](function: Callable[..., T], **kwargs: Any) -> T:
+    """Keep the caller's reservations until disk IO ends, even if HTTP is cancelled."""
+    worker = asyncio.create_task(asyncio.to_thread(function, **kwargs))
+    cancelled = False
+    try:
+        while True:
+            try:
+                result = await asyncio.shield(worker)
+                break
+            except asyncio.CancelledError:
+                if worker.cancelled():
+                    raise
+                cancelled = True
+    finally:
+        if cancelled:
+            raise asyncio.CancelledError
+    return result
 
 
 def raise_if_backup_busy() -> None:
@@ -190,7 +212,7 @@ async def run_auto_backup(server: OctopServer) -> BackupFileInfo | None:
         logger.info("auto backup skipped: another backup is already running")
         return None
 
-    async with hold_backup_lock("auto"):
+    async with hold_backup_lock("auto", server=server):
         config = load_config(server.paths.config)
         if server.services is None:
             logger.warning("auto backup skipped: server services not ready")
@@ -202,7 +224,7 @@ async def run_auto_backup(server: OctopServer) -> BackupFileInfo | None:
                 agent_rows = cast(list[Any], server.app_runtime.agent_registry.list_rows())
             else:
                 agent_rows = cast(list[Any], server.services.agent_repo.list_all())
-            entry, deleted = await asyncio.to_thread(
+            entry, deleted = await run_backup_worker(
                 create_and_store_auto_backup,
                 paths=server.paths,
                 agent_rows=agent_rows,
@@ -264,7 +286,12 @@ def apply_auto_backup_schedule(cron_manager: CronManager, *, server: OctopServer
         return
 
     async def _run() -> None:
-        await run_auto_backup(server)
+        try:
+            await run_auto_backup(server)
+        except OctopError as exc:
+            if exc.code != ErrorCode.COMPANY_CONTENT_BUSY:
+                raise
+            logger.info("auto backup skipped: company client has active tasks or writers")
 
     cron_manager.schedule_system_job(
         AUTO_BACKUP_JOB_ID,

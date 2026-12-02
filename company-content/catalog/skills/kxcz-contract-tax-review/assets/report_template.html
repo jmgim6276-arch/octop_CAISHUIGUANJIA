@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>合同涉税审查报告 — Contract Tax Review</title>
+<style>
+:root {
+  --bg: #f8fafc;
+  --card-bg: #ffffff;
+  --text: #1e293b;
+  --text-secondary: #64748b;
+  --border: #e2e8f0;
+  --accent: #0f766e;
+  --accent-light: #f0fdfa;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --success: #10b981;
+  --danger-bg: #fef2f2;
+  --warning-bg: #fffbeb;
+  --success-bg: #ecfdf5;
+  --danger-border: #fecaca;
+  --warning-border: #fde68a;
+  --success-border: #a7f3d0;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+/* Header */
+.header { background: linear-gradient(135deg, #134e4a, #0f766e); color: white; padding: 40px 48px; border-radius: 16px; margin-bottom: 24px; position: relative; overflow: hidden; }
+.header::after { content: ''; position: absolute; top: -50%; right: -10%; width: 400px; height: 400px; background: rgba(255,255,255,0.05); border-radius: 50%; }
+.header h1 { font-size: 28px; font-weight: 700; margin-bottom: 8px; position: relative; z-index: 1; }
+.header .subtitle { font-size: 14px; opacity: 0.85; position: relative; z-index: 1; }
+.header .badge-row { display: flex; gap: 12px; margin-top: 16px; flex-wrap: wrap; position: relative; z-index: 1; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 500; }
+.badge-teal { background: rgba(255,255,255,0.2); color: white; }
+.badge-tier { background: rgba(255,255,255,0.25); color: white; font-size: 20px; font-weight: 800; padding: 8px 18px; }
+
+/* H15 reject banner */
+.h15-banner { background: linear-gradient(135deg, #7f1d1d, #ef4444); color: white; border-radius: 16px; padding: 24px 32px; margin-bottom: 24px; display: flex; align-items: center; gap: 20px; border: 2px solid #fecaca; }
+.h15-banner .h15-icon { font-size: 44px; line-height: 1; }
+.h15-banner .h15-title { font-size: 20px; font-weight: 800; }
+.h15-banner .h15-sub { font-size: 13px; opacity: 0.9; margin-top: 4px; }
+
+/* Grid & cards */
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+.card { background: var(--card-bg); border-radius: 12px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); border: 1px solid var(--border); }
+.card h2 { font-size: 18px; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+.card h2 .icon { font-size: 22px; }
+.full-width { grid-column: 1 / -1; }
+
+/* Overview stats */
+.overview-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+.stat-card { background: var(--card-bg); border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); border: 1px solid var(--border); text-align: center; }
+.stat-card .stat-value { font-size: 28px; font-weight: 800; margin-bottom: 4px; }
+.stat-card .stat-label { font-size: 13px; color: var(--text-secondary); }
+.stat-card .stat-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+/* Summary */
+.summary-card { background: linear-gradient(135deg, #f0fdfa, #ccfbf1); border-radius: 12px; padding: 24px; margin-bottom: 20px; border: 1px solid #99f6e4; }
+.summary-card .summary-text { font-size: 15px; line-height: 1.8; color: var(--text); }
+.summary-card .summary-label { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; margin-bottom: 8px; }
+
+/* Basic info */
+.key-info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.key-info-item { background: #f8fafc; border-radius: 8px; padding: 12px 16px; border: 1px solid var(--border); }
+.key-info-item .ki-label { font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 4px; }
+.key-info-item .ki-value { font-size: 14px; font-weight: 500; color: var(--text); word-break: break-all; }
+
+/* Tier scale */
+.tier-visual { text-align: center; padding: 12px 0 4px; }
+.tier-big { font-size: 52px; font-weight: 800; line-height: 1.1; }
+.tier-name { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.tier-scale { display: flex; gap: 6px; margin-top: 18px; }
+.tier-step { flex: 1; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: white; opacity: 0.35; }
+.tier-step.current { opacity: 1; transform: scaleY(1.15); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+.tier-basis { font-size: 13px; color: var(--text-secondary); margin-top: 14px; text-align: left; background: #f8fafc; border-radius: 8px; padding: 10px 14px; }
+.sign-suggestion { margin-top: 14px; padding: 12px 18px; border-radius: 10px; font-size: 15px; font-weight: 700; text-align: center; }
+
+/* Tax profile table */
+.tax-table { width: 100%; border-collapse: collapse; }
+.tax-table th, .tax-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.tax-table th { background: #f8fafc; font-weight: 600; color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; }
+.tax-table td:first-child { font-weight: 600; white-space: nowrap; }
+
+/* Dimension scan table */
+.dim-status { padding: 3px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.dim-status.clean { background: var(--success-bg); color: #047857; }
+.dim-status.minor { background: var(--success-bg); color: #047857; }
+.dim-status.major { background: var(--warning-bg); color: #b45309; }
+.dim-status.critical { background: var(--danger-bg); color: #b91c1c; }
+
+/* Risk items */
+.risk-filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.risk-filter-btn { padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border); background: white; font-size: 13px; cursor: pointer; transition: all 0.2s; }
+.risk-filter-btn.active { color: white; }
+.risk-filter-btn.all.active { background: #64748b; border-color: #64748b; }
+.risk-filter-btn.critical.active { background: var(--danger); border-color: var(--danger); }
+.risk-filter-btn.major.active { background: var(--warning); border-color: var(--warning); }
+.risk-filter-btn.minor.active { background: var(--success); border-color: var(--success); }
+
+.risk-item { border-radius: 10px; padding: 16px; margin-bottom: 12px; border-left: 4px solid; }
+.risk-item.critical { background: var(--danger-bg); border-color: var(--danger); }
+.risk-item.major { background: var(--warning-bg); border-color: var(--warning); }
+.risk-item.minor { background: var(--success-bg); border-color: var(--success); }
+.risk-item .risk-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.risk-item .risk-badge { padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+.risk-item.critical .risk-badge { background: var(--danger); color: white; }
+.risk-item.major .risk-badge { background: var(--warning); color: white; }
+.risk-item.minor .risk-badge { background: var(--success); color: white; }
+.risk-item .risk-title { font-weight: 600; font-size: 15px; }
+.risk-item .risk-desc { font-size: 14px; color: var(--text-secondary); margin-bottom: 6px; }
+.risk-item .law-ref { font-size: 12px; color: var(--accent); margin-top: 6px; }
+.risk-item .risk-tags { margin-left: auto; display: flex; gap: 6px; }
+.tag-chip { font-size: 11px; padding: 2px 9px; border-radius: 10px; background: rgba(15,118,110,0.1); color: var(--accent); font-weight: 600; white-space: nowrap; }
+.card-chip { font-size: 11px; padding: 2px 9px; border-radius: 10px; background: rgba(100,116,139,0.12); color: #475569; font-weight: 600; white-space: nowrap; }
+
+/* Clause comparison */
+.comparison { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+.comparison-header { background: #f8fafc; padding: 12px 16px; font-weight: 600; font-size: 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.comparison-body { display: grid; grid-template-columns: 1fr 1fr; }
+.comp-col { padding: 14px 16px; font-size: 13px; line-height: 1.7; }
+.comp-original { background: #fef2f2; }
+.comp-suggested { background: #ecfdf5; }
+.comp-label { font-size: 11px; font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }
+.comp-original .comp-label { color: var(--danger); }
+.comp-suggested .comp-label { color: var(--success); }
+
+/* Case snippets */
+.case-item { padding: 14px 16px; border-left: 3px solid var(--accent); margin-bottom: 10px; background: #f8fafc; border-radius: 0 8px 8px 0; }
+.case-item .case-tags { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.case-item .case-point { font-size: 13.5px; color: var(--text); }
+
+/* Probe status */
+.probe-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; background: #f8fafc; }
+.probe-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.probe-dot.ok { background: var(--success); box-shadow: 0 0 0 3px rgba(16,185,129,0.2); }
+.probe-dot.down { background: var(--danger); box-shadow: 0 0 0 3px rgba(239,68,68,0.2); }
+.probe-name { font-weight: 600; font-size: 14px; width: 110px; }
+.probe-detail { font-size: 13px; color: var(--text-secondary); }
+.degrade-note { font-size: 12px; color: #92400e; background: var(--warning-bg); border: 1px solid var(--warning-border); border-radius: 8px; padding: 8px 12px; margin-top: 6px; }
+
+/* Decision */
+.decision-suggestion { padding: 16px 20px; border-radius: 10px; font-size: 16px; font-weight: 700; text-align: center; margin-bottom: 16px; }
+.fix-sub { font-size: 15px; font-weight: 700; margin: 14px 0 8px; display: flex; align-items: center; gap: 6px; }
+.fix-sub.must { color: #b91c1c; }
+.fix-sub.could { color: #047857; }
+
+/* Tabs（时间线/谈判要点/法规依据） */
+.tab-bar { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid var(--border); flex-wrap: wrap; }
+.tab-btn { padding: 10px 20px; font-size: 14px; font-weight: 500; color: var(--text-secondary); cursor: pointer; border: none; background: none; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.2s; }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+/* 纳税义务时间线 */
+.timeline { position: relative; padding-left: 24px; }
+.timeline::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; background: var(--border); }
+.timeline-item { position: relative; padding-bottom: 20px; }
+.timeline-item::before { content: ''; position: absolute; left: -24px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid white; box-shadow: 0 0 0 2px var(--accent); }
+.timeline-item .tl-date { font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+.timeline-item .tl-title { font-size: 14px; font-weight: 600; }
+.timeline-item .tl-desc { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+
+/* 谈判要点 */
+.strategy-list { list-style: none; }
+.strategy-list li { padding: 12px 16px; border-radius: 8px; margin-bottom: 8px; background: #f8fafc; }
+.strategy-list li strong { display: block; margin-bottom: 4px; color: var(--accent); }
+.strategy-list li .strategy-priority { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; margin-left: 8px; }
+.strategy-list li .priority-must { background: #fef2f2; color: var(--danger); }
+.strategy-list li .priority-should { background: #fffbeb; color: var(--warning); }
+.strategy-list li .priority-could { background: #ecfdf5; color: var(--success); }
+
+/* 法规依据 */
+.law-item { padding: 10px 14px; border-left: 3px solid var(--accent); margin-bottom: 8px; background: #f8fafc; border-radius: 0 6px 6px 0; }
+.law-item .law-name { font-size: 14px; font-weight: 600; }
+.law-item .law-article { color: var(--accent); font-weight: 600; margin-left: 8px; }
+.law-item .law-content { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+
+/* Footer */
+.footer { text-align: center; padding: 24px; font-size: 12px; color: var(--text-secondary); border-top: 1px solid var(--border); margin-top: 24px; }
+.disclaimer { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 14px 18px; font-size: 13px; color: #92400e; margin-bottom: 24px; }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .grid { grid-template-columns: 1fr; }
+  .overview-grid { grid-template-columns: repeat(2, 1fr); }
+  .key-info-grid { grid-template-columns: 1fr; }
+  .comparison-body { grid-template-columns: 1fr; }
+  .header { padding: 24px; }
+  .h15-banner { flex-direction: column; text-align: center; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <h1>📑 合同涉税审查报告</h1>
+    <div class="subtitle" id="headerInfo">Contract Tax Review Report</div>
+    <div class="badge-row">
+      <span class="badge badge-teal" id="contractType">合同类型</span>
+      <span class="badge badge-teal" id="stanceBadge">审查立场</span>
+      <span class="badge badge-teal" id="reviewDate">审查日期</span>
+      <span class="badge badge-tier" id="tierBadge">-</span>
+    </div>
+  </div>
+
+  <!-- H15 Reject Banner (命中即显示) -->
+  <div class="h15-banner" id="h15Banner" style="display:none;">
+    <div class="h15-icon">🚫</div>
+    <div>
+      <div class="h15-title">拒签级 — 触碰硬风险红线的严重涉税问题</div>
+      <div class="h15-sub" id="h15BannerSub"></div>
+    </div>
+  </div>
+
+  <!-- Disclaimer -->
+  <div class="disclaimer">
+    ⚠️ <strong>免责声明：</strong>本报告为涉税审查建议，不构成法律意见。重大合同建议专业税务师 + 律师联审。签约/改条款最终拍板权归用户。
+  </div>
+
+  <!-- Summary -->
+  <div class="summary-card" id="summaryCard" style="display:none;">
+    <div class="summary-label">📝 审查摘要</div>
+    <div class="summary-text" id="summaryText"></div>
+  </div>
+
+  <!-- Overview Stats -->
+  <div class="overview-grid" id="overviewStats"></div>
+
+  <!-- Basic Info -->
+  <div class="card full-width" style="margin-bottom:20px;">
+    <h2><span class="icon">🔑</span> 立场与基本信息</h2>
+    <div class="key-info-grid" id="keyInfoGrid"></div>
+  </div>
+
+  <!-- Score + Tax Profile -->
+  <div class="grid">
+    <div class="card">
+      <h2><span class="icon">⚖️</span> 涉税合规评分</h2>
+      <div class="tier-visual" id="tierVisual"></div>
+    </div>
+    <div class="card">
+      <h2><span class="icon">🧾</span> 税种画像</h2>
+      <table class="tax-table" id="taxProfileTable">
+        <thead><tr><th>税种</th><th>税率/税额</th><th>纳税义务人</th><th>扣缴</th><th>纳税时点</th><th>发票要求</th></tr></thead>
+        <tbody id="taxProfileBody"></tbody>
+      </table>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:10px;">💡 画像只列「涉及什么税」；具体税负测算与筹划方案 → 税务筹划技能（tax-planning）。</div>
+    </div>
+  </div>
+
+  <!-- H15 Items -->
+  <div class="card full-width" id="h15Section" style="margin-bottom:20px; display:none;">
+    <h2><span class="icon">🚨</span> 严重问题详情（触碰硬风险红线）</h2>
+    <div id="h15Container"></div>
+  </div>
+
+  <!-- Dimension Scan Detail -->
+  <div class="card full-width" style="margin-bottom:20px;" id="dimScanSection">
+    <h2><span class="icon">📊</span> 分维度扫描明细</h2>
+    <table class="tax-table" id="dimScanTable">
+      <thead><tr><th>涉税领域</th><th>已排查</th><th>发现问题</th><th>状态</th><th>说明</th></tr></thead>
+      <tbody id="dimScanBody"></tbody>
+    </table>
+    <div style="font-size:12px;color:var(--text-secondary);margin-top:10px;">💡 每个涉税领域逐项排查并记录结果（没问题的也标出来）；风险等级只有一个来源——严重问题直接定拒签级，普通问题按数量定档，本表不另设打分。</div>
+  </div>
+
+  <!-- Risk Items -->
+  <div class="card full-width" style="margin-bottom:20px;">
+    <h2><span class="icon">📋</span> 风险清单（分级）</h2>
+    <div class="risk-filters">
+      <button class="risk-filter-btn all active" onclick="filterRisk('all')">全部 (<span id="countAll">0</span>)</button>
+      <button class="risk-filter-btn critical" onclick="filterRisk('critical')">致命 (<span id="countCritical">0</span>)</button>
+      <button class="risk-filter-btn major" onclick="filterRisk('major')">重大 (<span id="countMajor">0</span>)</button>
+      <button class="risk-filter-btn minor" onclick="filterRisk('minor')">一般 (<span id="countMinor">0</span>)</button>
+    </div>
+    <div id="riskItemsContainer"></div>
+  </div>
+
+  <!-- Clause Comparison (修改建议) -->
+  <div class="card full-width" style="margin-bottom:20px;" id="comparisonSection">
+    <h2><span class="icon">✏️</span> 节税修改建议</h2>
+    <div id="comparisonContainer"></div>
+  </div>
+
+  <!-- Case Snippets -->
+  <div class="card full-width" style="margin-bottom:20px;" id="caseSection">
+    <h2><span class="icon">📜</span> 类似案例怎么判的</h2>
+    <div id="caseContainer"></div>
+  </div>
+
+  <!-- Probe Status -->
+  <div class="card full-width" style="margin-bottom:20px;">
+    <h2><span class="icon">📡</span> 知识库查证记录</h2>
+    <div id="probeContainer"></div>
+  </div>
+
+  <!-- Decision -->
+  <div class="card full-width" style="margin-bottom:20px;">
+    <h2><span class="icon">🤝</span> 条款对比修改建议</h2>
+    <div class="decision-suggestion" id="decisionSuggestion"></div>
+    <div class="fix-sub must">❗ 必改条款（触碰硬风险红线）</div>
+    <div id="mustFixList"></div>
+    <div class="fix-sub could">🔧 可改条款（建议优化）</div>
+    <div id="couldFixList"></div>
+    <div style="font-size:13px;color:var(--text-secondary);margin-top:12px;text-align:center;">本报告不替代决策 — 签约/改条款拍板权归用户。</div>
+  </div>
+
+  <!-- Tabs: 纳税时间线 / 谈判要点 / 法规依据 -->
+  <div class="card full-width" style="margin-bottom:20px;" id="tabsSection">
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('timeline')">📅 纳税义务时间线</button>
+      <button class="tab-btn" onclick="switchTab('negotiation')">🎯 谈判要点</button>
+      <button class="tab-btn" onclick="switchTab('law')">⚖️ 法规依据</button>
+    </div>
+
+    <div class="tab-content active" id="tab-timeline">
+      <div class="timeline" id="timelineContainer"></div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:8px;">💡 按「合同约定的时点/法定纳税义务发生时点」先后排列——什么时候、谁、要交什么税。</div>
+    </div>
+
+    <div class="tab-content" id="tab-negotiation">
+      <div id="negotiationContainer"></div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:8px;">💡 从涉税立场出发的谈判要点：哪些必须坚持（涉及合规红线）、哪些可以商量。</div>
+    </div>
+
+    <div class="tab-content" id="tab-law">
+      <div id="lawContainer"></div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:8px;">💡 本报告引用的法规条文汇总，供整体核验；条文原文是否联网查证过，见上方「知识库查证记录」中法规库一行的状态。</div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    合同涉税审查 (Contract Tax Review) | 报告生成时间：<span id="reportTime"></span> | AI 辅助审查，仅供参考
+  </div>
+</div>
+
+<script>
+// ===== DATA INJECTION =====
+const CONTRACT_INFO = {{CONTRACT_INFO}};
+const SUMMARY = {{SUMMARY}};
+const H15_ITEMS = {{H15_ITEMS}};
+const SCORE = {{SCORE}};
+const TAX_PROFILE = {{TAX_PROFILE}};
+const RISK_ITEMS = {{RISK_ITEMS}};
+const COMPARISON_ITEMS = {{COMPARISON_ITEMS}};
+const CASE_SNIPPETS = {{CASE_SNIPPETS}};
+const PROBE_STATUS = {{PROBE_STATUS}};
+const DIM_SCAN = {{DIM_SCAN}};  // 分维度扫描明细（税域×扫描×命中×状态·不触发留痕）
+const DECISION = {{DECISION}};  // 仅消费 must_fix/could_fix（条款对比）；不给签/不签结论
+const TIMELINE_DATA = {{TIMELINE_DATA}};  // 纳税义务时间线: [{timing, tax, duty, note}]——义务时点×税种×义务人
+const NEGOTIATION = {{NEGOTIATION}};      // 谈判要点: {overview, items:[{tactic, priority(must/should/could), detail}]}——从涉税立场出发
+const LAW_REFS = {{LAW_REFS}};            // 法规依据汇总: [{law, article, content}]——全文法规引用去重汇总
+
+// ===== RENDER =====
+const TIER_META = {
+  1: { name: '合规',     color: '#10b981', sub: '无待办' },
+  2: { name: '轻微瑕疵', color: '#34d399', sub: '建议补充' },
+  3: { name: '中等风险', color: '#f59e0b', sub: '须修改' },
+  4: { name: '重大风险', color: '#f97316', sub: '须大幅修改' },
+  5: { name: '拒签级',   color: '#ef4444', sub: '触碰硬风险红线' },
+};
+
+// Header
+document.getElementById('contractType').textContent = '📄 ' + (CONTRACT_INFO.type || '合同');
+document.getElementById('stanceBadge').textContent = '🧭 立场：' + (CONTRACT_INFO.stance || '待确认');
+document.getElementById('reviewDate').textContent = '📅 ' + (CONTRACT_INFO.review_date || '');
+document.getElementById('headerInfo').textContent = '合同主体：' + (CONTRACT_INFO.parties || '待确认') + ' ｜ 只做涉税审查 · 法律风险全貌请用合同审查';
+
+const score = SCORE || {};
+const tier = score.tier || 3;
+const tierMeta = TIER_META[tier] || TIER_META[3];
+const tierBadge = document.getElementById('tierBadge');
+tierBadge.textContent = tierMeta.name;
+tierBadge.style.background = tierMeta.color;
+
+// Summary
+if (SUMMARY) {
+  document.getElementById('summaryCard').style.display = 'block';
+  document.getElementById('summaryText').textContent = SUMMARY;
+}
+
+// Overview stats
+const h15Count = (H15_ITEMS || []).length;
+const risks = RISK_ITEMS || [];
+const stats = [
+  { value: tierMeta.name, label: '涉税风险等级', sub: '合规 / 轻微瑕疵 / 中等风险 / 重大风险 / 拒签级', color: tierMeta.color },
+  { value: h15Count, label: '严重问题（触碰硬风险红线）', sub: h15Count ? '见下方具体原因' : '未发现', color: h15Count ? '#ef4444' : '#10b981' },
+  { value: risks.filter(r => r.level === 'critical').length, label: '致命风险', sub: '须立即处理', color: '#ef4444' },
+  { value: (TAX_PROFILE || []).length, label: '涉及税种', sub: '列税种与税率', color: '#0f766e' },
+];
+document.getElementById('overviewStats').innerHTML = stats.map(s => `
+  <div class="stat-card">
+    <div class="stat-value" style="color:${s.color}">${s.value}</div>
+    <div class="stat-label">${s.label}</div>
+    <div class="stat-sub">${s.sub}</div>
+  </div>`).join('');
+
+// Key info grid
+const ci = CONTRACT_INFO || {};
+const kiItems = [
+  { label: '合同名称', value: ci.contract_name || '-' },
+  { label: '合同类型', value: ci.type || '-' },
+  { label: '审查立场', value: ci.stance || '-' },
+  { label: '合同主体', value: ci.parties || '-' },
+  { label: '税务背景', value: ci.tax_background || '-' },
+  { label: '审查日期', value: ci.review_date || '-' },
+];
+document.getElementById('keyInfoGrid').innerHTML = kiItems.map(ki => `
+  <div class="key-info-item">
+    <div class="ki-label">${ki.label}</div>
+    <div class="ki-value">${ki.value}</div>
+  </div>`).join('');
+
+// Tier visual
+const scaleHtml = [1,2,3,4,5].map(t => {
+  const m = TIER_META[t];
+  return `<div class="tier-step ${t === tier ? 'current' : ''}" style="background:${m.color};">${m.name}</div>`;
+}).join('');
+const basisHtml = score.basis
+  ? `<div class="tier-basis"><strong>评级原因：</strong>${score.basis}</div>` : '';
+const shortNote = score.short_circuit
+  ? `<div class="tier-basis" style="background:var(--danger-bg);color:#991b1b;"><strong>🚫 为什么是拒签级：</strong>合同存在阴阳合同/虚开发票/非法税负转嫁/跨境协定缺失/转让定价缺失之一，具体是哪一条、依据什么，见下方「严重问题详情」逐条说明。</div>` : '';
+document.getElementById('tierVisual').innerHTML = `
+  <div class="tier-big" style="color:${tierMeta.color};">${tierMeta.name}</div>
+  <div class="tier-name" style="color:${tierMeta.color};">涉税风险等级（合规 / 轻微瑕疵 / 中等风险 / 重大风险 / 拒签级）</div>
+  <div class="tier-scale">${scaleHtml}</div>
+  ${shortNote}${basisHtml}
+  <div class="sign-suggestion" style="background:${tierMeta.color}1a;color:${tierMeta.color};border:1px solid ${tierMeta.color}55;">
+    ${tierMeta.sub}
+  </div>`;
+
+// Tax profile
+const taxes = TAX_PROFILE || [];
+if (taxes.length > 0) {
+  document.getElementById('taxProfileBody').innerHTML = taxes.map(t => `
+    <tr>
+      <td>${t.tax || '-'}</td>
+      <td>${t.rate || '-'}</td>
+      <td>${t.taxpayer || '-'}</td>
+      <td>${t.withholding || '—'}</td>
+      <td>${t.timing || '-'}</td>
+      <td>${t.invoice || '—'}</td>
+    </tr>`).join('');
+} else {
+  document.getElementById('taxProfileTable').innerHTML = '<p style="color:var(--text-secondary);padding:12px 0;">未识别税种画像</p>';
+}
+
+// Dimension scan detail（税域×扫描×命中×状态·不触发留痕）
+const DIM_STATUS_META = {
+  clean:    { label: '✅ 未发现问题', cls: 'clean' },
+  minor:    { label: '🟢 轻微',   cls: 'minor' },
+  major:    { label: '🟡 有风险', cls: 'major' },
+  critical: { label: '🔴 高风险', cls: 'critical' },
+};
+const dimScan = DIM_SCAN || [];
+if (dimScan.length > 0) {
+  document.getElementById('dimScanBody').innerHTML = dimScan.map(d => {
+    const meta = DIM_STATUS_META[d.status] || DIM_STATUS_META.clean;
+    return `<tr>
+      <td>${d.dim || '-'}</td>
+      <td>${d.scanned ? '✓' : '—'}</td>
+      <td>${d.hits != null ? d.hits : 0}</td>
+      <td><span class="dim-status ${meta.cls}">${meta.label}</span></td>
+      <td style="color:var(--text-secondary);font-size:12.5px;">${d.note || ''}</td>
+    </tr>`;
+  }).join('');
+} else {
+  document.getElementById('dimScanSection').style.display = 'none';
+}
+
+// H15 banner + items
+const h15Section = document.getElementById('h15Section');
+if (h15Count > 0) {
+  document.getElementById('h15Banner').style.display = 'flex';
+  document.getElementById('h15BannerSub').textContent =
+    '查出 ' + h15Count + ' 类严重问题：' + (H15_ITEMS || []).map(h => h.name).join(' ｜ ') + ' — 具体原因见下方逐条说明';
+  h15Section.style.display = 'block';
+  document.getElementById('h15Container').innerHTML = (H15_ITEMS || []).map(h => `
+    <div class="risk-item critical" style="margin-bottom:12px;">
+      <div class="risk-header">
+        <span class="risk-badge">🚫 ${h.name || '严重问题'}</span>
+        ${h.clause ? '<span class="card-chip">📍 ' + h.clause + '</span>' : ''}
+      </div>
+      ${h.evidence ? '<div style="font-size:13px;margin:6px 0;padding:8px;background:rgba(0,0,0,0.03);border-radius:6px;"><strong>📌 合同原文：</strong>' + h.evidence + '</div>' : ''}
+      ${h.note ? '<div class="risk-desc">' + h.note + '</div>' : ''}
+      ${h.law_ref ? '<div class="law-ref">⚖️ ' + h.law_ref + '</div>' : ''}
+    </div>`).join('');
+} else {
+  h15Section.style.display = 'none';
+}
+
+// Risk items
+function renderRiskItems(filter) {
+  const filtered = filter === 'all' ? risks : risks.filter(r => r.level === filter);
+  if (filtered.length === 0) {
+    document.getElementById('riskItemsContainer').innerHTML = '<p style="text-align:center;color:var(--text-secondary);padding:20px;">✅ 该类别没有发现风险项</p>';
+    return;
+  }
+  const levelNames = { critical: '🔴 致命', major: '🟡 重大', minor: '🟢 一般' };
+  document.getElementById('riskItemsContainer').innerHTML = filtered.map(r => `
+    <div class="risk-item ${r.level || 'minor'}">
+      <div class="risk-header">
+        <span class="risk-badge">${levelNames[r.level] || r.level}</span>
+        <span class="risk-title">${r.title || '未命名风险'}</span>
+        <span class="risk-tags">
+          ${r.tag ? '<span class="tag-chip">' + r.tag + '</span>' : ''}
+        </span>
+      </div>
+      ${r.clause ? '<div style="font-size:12px;color:var(--text-secondary);">📍 ' + r.clause + '</div>' : ''}
+      <div class="risk-desc">${r.description || ''}</div>
+      ${r.original ? '<div style="font-size:13px;margin:6px 0;padding:8px;background:rgba(0,0,0,0.03);border-radius:6px;"><strong>📌 原文：</strong>' + r.original + '</div>' : ''}
+      ${r.suggestion ? '<div style="font-size:13px;margin:6px 0;padding:8px;background:rgba(16,185,129,0.08);border-radius:6px;"><strong>✅ 修改建议：</strong>' + r.suggestion + '</div>' : ''}
+      ${r.law_ref ? '<div class="law-ref">⚖️ ' + r.law_ref + '</div>' : ''}
+    </div>`).join('');
+}
+document.getElementById('countAll').textContent = risks.length;
+document.getElementById('countCritical').textContent = risks.filter(r => r.level === 'critical').length;
+document.getElementById('countMajor').textContent = risks.filter(r => r.level === 'major').length;
+document.getElementById('countMinor').textContent = risks.filter(r => r.level === 'minor').length;
+renderRiskItems('all');
+
+function filterRisk(level) {
+  document.querySelectorAll('.risk-filter-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector('.risk-filter-btn.' + level).classList.add('active');
+  renderRiskItems(level);
+}
+
+// Comparison items
+const compItems = COMPARISON_ITEMS || [];
+if (compItems.length > 0) {
+  document.getElementById('comparisonContainer').innerHTML = compItems.map(c => `
+    <div class="comparison">
+      <div class="comparison-header">
+        <span>${c.title || '条款修改建议'}</span>
+        <span style="font-size:12px;color:var(--text-secondary);">${c.clause_ref || ''}</span>
+      </div>
+      <div class="comparison-body">
+        <div class="comp-col comp-original">
+          <div class="comp-label">❌ 原文</div>
+          ${c.original || '（未提供原文）'}
+        </div>
+        <div class="comp-col comp-suggested">
+          <div class="comp-label">✅ 修改建议</div>
+          ${c.suggested || '（未提供建议）'}
+        </div>
+      </div>
+      ${c.reason ? '<div style="padding:10px 16px;font-size:13px;color:var(--text-secondary);border-top:1px solid var(--border);">💡 <strong>修改理由：</strong>' + c.reason + '</div>' : ''}
+    </div>`).join('');
+} else {
+  document.getElementById('comparisonSection').style.display = 'none';
+}
+
+// Case snippets
+const cases = CASE_SNIPPETS || [];
+if (cases.length > 0) {
+  document.getElementById('caseContainer').innerHTML = cases.map(c => `
+    <div class="case-item">
+      <div class="case-tags">${(c.tags || []).map(t => '<span class="tag-chip">' + t + '</span>').join('')}</div>
+      <div class="case-point">${c.point || ''}</div>
+    </div>`).join('');
+} else {
+  document.getElementById('caseContainer').innerHTML = '<p style="color:var(--text-secondary);text-align:center;padding:20px;">没有找到可直接对应的案例（找不到就不硬凑）</p>';
+}
+
+// Probe status
+const probe = PROBE_STATUS || {};
+const probeRows = [];
+const probeDefs = [
+  { key: 'rc', name: '风险案例库', fallback: '仅按法规条文判定' },
+  { key: 'tc', name: '筹划做法库', fallback: '仅按法规条文判定' },
+  { key: 'law', name: '法规库', fallback: '未联网核验' },
+];
+probeDefs.forEach(d => {
+  const p = probe[d.key];
+  const ok = p && p.reachable;
+  probeRows.push(`
+    <div class="probe-row">
+      <span class="probe-dot ${ok ? 'ok' : 'down'}"></span>
+      <span class="probe-name">${d.name}</span>
+      <span class="probe-detail">${ok
+        ? ('可用 · 查到 ' + (p.hits != null ? p.hits : 0) + ' 条相关记录' + (p.note ? ' · ' + p.note : ''))
+        : ('不可用 · ' + (p && p.note ? p.note : d.fallback))}</span>
+    </div>`);
+});
+let probeHtml = probeRows.join('');
+if (probe.rc && probe.rc.reachable === false && probe.tc && probe.tc.reachable === false) {
+  probeHtml += '<div class="degrade-note">⚠️ 风险案例库与筹划做法库均不可用 — 本报告的涉税判定仅基于法规条文；案例参考与筹划要点未纳入，结果偏保守。</div>';
+}
+document.getElementById('probeContainer').innerHTML = probeHtml;
+
+// Decision
+// 风险等级呈现（不给签/不签结论——决策归用户·对齐合同审查）
+const decision = DECISION || {};
+document.getElementById('decisionSuggestion').textContent = '风险等级：' + tierMeta.name + ' — ' + tierMeta.sub;
+document.getElementById('decisionSuggestion').style.background = tierMeta.color + '1a';
+document.getElementById('decisionSuggestion').style.color = tierMeta.color;
+document.getElementById('decisionSuggestion').style.border = '1px solid ' + tierMeta.color + '55';
+
+// 必改/可改清单（合同审查同款条款对比形态：原文 vs 建议）
+function renderFixComparisons(items, emptyText) {
+  if (!items || items.length === 0) {
+    return '<div style="padding:12px 16px;border-radius:8px;background:#f8fafc;border:1px dashed var(--border);color:var(--text-secondary);font-size:13px;">' + emptyText + '</div>';
+  }
+  return items.map(m => `
+    <div class="comparison">
+      <div class="comparison-header">
+        <span>${m.item || m.title || '条款修改'}</span>
+        <span style="font-size:12px;color:var(--text-secondary);">${m.clause || ''}</span>
+      </div>
+      <div class="comparison-body">
+        <div class="comp-col comp-original">
+          <div class="comp-label">❌ 原文</div>
+          ${m.original || '（见合同对应条款）'}
+        </div>
+        <div class="comp-col comp-suggested">
+          <div class="comp-label">✅ 修改建议（可直接复制）</div>
+          ${m.suggested || m.item || '（未提供建议）'}
+        </div>
+      </div>
+      ${m.reason ? '<div style="padding:10px 16px;font-size:13px;color:var(--text-secondary);border-top:1px solid var(--border);">💡 <strong>修改理由：</strong>' + m.reason + '</div>' : ''}
+    </div>`).join('');
+}
+document.getElementById('mustFixList').innerHTML = renderFixComparisons(decision.must_fix, '无必改项');
+document.getElementById('couldFixList').innerHTML = renderFixComparisons(decision.could_fix, '无可改项');
+
+// ===== Tabs: 纳税时间线 / 谈判要点 / 法规依据 =====
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  document.querySelector('.tab-btn[onclick*="' + tabName + '"]').classList.add('active');
+  document.getElementById('tab-' + tabName).classList.add('active');
+}
+
+// 纳税义务时间线
+const timelineItems = TIMELINE_DATA || [];
+if (timelineItems.length > 0) {
+  document.getElementById('timelineContainer').innerHTML = timelineItems.map(t => `
+    <div class="timeline-item">
+      <div class="tl-date">${t.timing || ''}</div>
+      <div class="tl-title">${t.tax || ''} — ${t.duty || ''}</div>
+      <div class="tl-desc">${t.note || ''}</div>
+    </div>`).join('');
+} else {
+  document.getElementById('timelineContainer').innerHTML = '<p style="color:var(--text-secondary);text-align:center;padding:20px;">未提取到纳税义务时点</p>';
+}
+
+// 谈判要点（涉税立场）
+const nego = NEGOTIATION || {};
+const negoItems = nego.items || [];
+if (negoItems.length > 0) {
+  const PRIORITY_META = { must: '必须坚持', should: '重点争取', could: '可以让步' };
+  document.getElementById('negotiationContainer').innerHTML =
+    (nego.overview ? '<div style="margin-bottom:12px;font-size:14px;color:var(--text-secondary);">' + nego.overview + '</div>' : '') +
+    '<ul class="strategy-list">' + negoItems.map(s => `
+    <li>
+      <strong>${s.tactic || ''}
+        <span class="strategy-priority priority-${s.priority || 'could'}">${PRIORITY_META[s.priority] || '可以让步'}</span>
+      </strong>
+      ${s.detail || ''}
+    </li>`).join('') + '</ul>';
+} else {
+  document.getElementById('negotiationContainer').innerHTML = '<p style="color:var(--text-secondary);text-align:center;padding:20px;">暂无谈判要点建议</p>';
+}
+
+// 法规依据汇总
+const lawRefs = LAW_REFS || [];
+if (lawRefs.length > 0) {
+  document.getElementById('lawContainer').innerHTML = lawRefs.map(l => `
+    <div class="law-item">
+      <span class="law-name">${l.law || ''}</span><span class="law-article">${l.article || ''}</span>
+      <div class="law-content">${l.content || ''}</div>
+    </div>`).join('');
+} else {
+  document.getElementById('lawContainer').innerHTML = '<p style="color:var(--text-secondary);text-align:center;padding:20px;">本报告未引用具体法规条文</p>';
+}
+
+// Footer time
+document.getElementById('reportTime').textContent = new Date().toLocaleString('zh-CN');
+</script>
+</body>
+</html>

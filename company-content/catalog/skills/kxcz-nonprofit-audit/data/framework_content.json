@@ -1,0 +1,193 @@
+{
+  "version": "1.0.0",
+  "description": "民间非营利组织审计底稿框架内容数据 - 供生成脚本调用",
+  "header_template": {
+    "org_name": "（被审计单位名称）",
+    "audit_period": "（审计期间）",
+    "balance_date": "（资产负债表日）",
+    "project_name": "（审计项目名称）",
+    "firm_name": "（会计师事务所名称）",
+    "preparer": "（编制人）",
+    "preparer_date": "（编制日期）",
+    "reviewer": "（复核人）",
+    "reviewer_date": "（复核日期）"
+  },
+  "audit_marks": {
+    "marks": [
+      {"mark": "√", "meaning": "已核对相符", "usage": "数据核对一致"},
+      {"mark": "⊕", "meaning": "交叉索引", "usage": "指向其他底稿"},
+      {"mark": "△", "meaning": "例外事项", "usage": "需关注差异"},
+      {"mark": "※", "meaning": "计算验证", "usage": "已重新计算确认"},
+      {"mark": "λ", "meaning": "需进一步取证", "usage": "待补充证据"},
+      {"mark": "Ф", "meaning": "管理层声明引用", "usage": "来源于管理层声明书"},
+      {"mark": "NPO", "meaning": "非营利性合规验证", "usage": "非营利性限制检查通过"}
+    ]
+  },
+  "boards": [
+    {
+      "code": "ML",
+      "name": "底稿总目录",
+      "prefix": "MLA",
+      "count": 1,
+      "description": "底稿总目录索引"
+    },
+    {
+      "code": "A",
+      "name": "初步业务活动",
+      "prefix": "A",
+      "count": 7,
+      "description": "业务承接评价、独立性、约定书、审计计划、重要性"
+    },
+    {
+      "code": "B",
+      "name": "风险评估",
+      "prefix": "B",
+      "count": 15,
+      "description": "环境了解、内控了解6大循环、特别风险"
+    },
+    {
+      "code": "C",
+      "name": "控制测试",
+      "prefix": "C",
+      "count": 8,
+      "description": "6大循环控制测试+汇总评价"
+    },
+    {
+      "code": "Z",
+      "name": "资产类实质性程序",
+      "prefix": "Z",
+      "count": 14,
+      "description": "货币资金、受托代理资产等14个资产科目"
+    },
+    {
+      "code": "F",
+      "name": "负债类实质性程序",
+      "prefix": "F",
+      "count": 8,
+      "description": "短期借款、受托代理负债等8个负债科目"
+    },
+    {
+      "code": "Q",
+      "name": "净资产类实质性程序",
+      "prefix": "Q",
+      "count": 4,
+      "description": "限定性/非限定性净资产/变动/重分类"
+    },
+    {
+      "code": "S",
+      "name": "收入类实质性程序",
+      "prefix": "S",
+      "count": 8,
+      "description": "捐赠/会费/政府补助等7类收入+截止测试"
+    },
+    {
+      "code": "T",
+      "name": "费用类实质性程序",
+      "prefix": "T",
+      "count": 5,
+      "description": "业务活动成本/管理费用等4类+截止测试"
+    },
+    {
+      "code": "HZ",
+      "name": "询证函",
+      "prefix": "HZ",
+      "count": 6,
+      "description": "银行/应收/应付/捐赠确认/存货盘点"
+    },
+    {
+      "code": "D",
+      "name": "其他项目",
+      "prefix": "D",
+      "count": 8,
+      "description": "期初/估计/关联方/或有/期后/持续经营/受托代理/非营利性合规"
+    },
+    {
+      "code": "E",
+      "name": "业务完成阶段",
+      "prefix": "E",
+      "count": 10,
+      "description": "差异汇总/试算平衡/已审报表/审计总结/报告草稿/复核"
+    }
+  ],
+  "subject_catalog": {
+    "Z": [
+      {"code": "ZA", "name": "货币资金", "special": "含受托代理资金专户"},
+      {"code": "ZB", "name": "短期投资", "special": "投资合规性"},
+      {"code": "ZC", "name": "应收账款", "special": "应收捐赠款"},
+      {"code": "ZD", "name": "其他应收款", "special": "暂借款、保证金"},
+      {"code": "ZE", "name": "预付账款", "special": ""},
+      {"code": "ZF", "name": "存货", "special": "实物监盘"},
+      {"code": "ZG", "name": "待摊费用", "special": ""},
+      {"code": "ZH", "name": "长期股权投资", "special": "非营利性限制"},
+      {"code": "ZI", "name": "固定资产及累计折旧", "special": "折旧测算"},
+      {"code": "ZJ", "name": "在建工程", "special": "完工进度"},
+      {"code": "ZK", "name": "无形资产", "special": "摊销"},
+      {"code": "ZL", "name": "受托代理资产", "special": "代管资金、与自有资金区分"},
+      {"code": "ZM", "name": "长期待摊费用", "special": ""},
+      {"code": "ZN", "name": "其他资产", "special": ""}
+    ],
+    "F": [
+      {"code": "FA", "name": "短期借款", "special": "用途限制"},
+      {"code": "FB", "name": "应付账款", "special": ""},
+      {"code": "FC", "name": "其他应付款", "special": "关联方"},
+      {"code": "FD", "name": "应交税金", "special": "增值税、免税计算"},
+      {"code": "FE", "name": "预收账款", "special": "预收会费"},
+      {"code": "FF", "name": "长期借款", "special": ""},
+      {"code": "FG", "name": "受托代理负债", "special": "与受托代理资产平衡"},
+      {"code": "FH", "name": "其他负债", "special": ""}
+    ],
+    "Q": [
+      {"code": "QA", "name": "限定性净资产", "special": "限定条件、解除限定"},
+      {"code": "QB", "name": "非限定性净资产", "special": "来源分析、挪用检查"},
+      {"code": "QC", "name": "净资产变动表", "special": "衔接验证"},
+      {"code": "QD", "name": "净资产重分类明细", "special": "限定→非限定"}
+    ],
+    "S": [
+      {"code": "SA", "name": "捐赠收入", "special": "捐赠协议、限定性分类"},
+      {"code": "SB", "name": "会费收入", "special": "标准合规性"},
+      {"code": "SC", "name": "提供服务收入", "special": "完工百分比"},
+      {"code": "SD", "name": "政府补助收入", "special": "专款专用"},
+      {"code": "SE", "name": "商品销售收入", "special": "非营利性限制"},
+      {"code": "SF", "name": "投资收益", "special": "投资合规性"},
+      {"code": "SG", "name": "其他收入", "special": ""},
+      {"code": "SH", "name": "收入截止测试", "special": "跨期"}
+    ],
+    "T": [
+      {"code": "TA", "name": "业务活动成本", "special": "配比分析"},
+      {"code": "TB", "name": "管理费用", "special": "占比（基金会≤10%）"},
+      {"code": "TC", "name": "筹资费用", "special": ""},
+      {"code": "TD", "name": "其他费用", "special": ""},
+      {"code": "TE", "name": "费用截止测试", "special": "跨期"}
+    ]
+  },
+  "sub_sheet_types": [
+    {"code": "-001", "name": "底稿目录", "required": true, "description": "列示本底稿包含的所有表页及索引号"},
+    {"code": "-002", "name": "审计程序表", "required": true, "description": "审计目标5项认定+审计程序编号、描述、执行人、日期、证据来源、结论"},
+    {"code": "-003", "name": "识别出的风险及缺陷", "required": true, "description": "风险识别+内控缺陷"},
+    {"code": "-004", "name": "审定表", "required": true, "description": "科目编码/项目名称/期末账面数/调整数/审定数/期初数"},
+    {"code": "-005", "name": "明细表/账项明细表", "required": true, "description": "各明细项目余额明细"},
+    {"code": "-006", "name": "分析/测试表", "required": true, "description": "核心审计程序执行记录"},
+    {"code": "-007", "name": "勾稽验证表", "required": true, "description": "交叉索引、验证公式、验证结论"},
+    {"code": "-008", "name": "专项表", "required": false, "description": "函证/监盘/截止测试/计算测试等"}
+  ],
+  "global_verification": [
+    {"id": "GV-01", "name": "资产负债表平衡", "formula": "资产审定 = 负债审定 + 净资产审定", "required": true},
+    {"id": "GV-02", "name": "业务活动表加总", "formula": "收入审定 - 费用审定 = 净资产变动额审定", "required": true},
+    {"id": "GV-03", "name": "净资产变动衔接", "formula": "业务活动表净资产变动额 = 资产负债表净资产变动额", "required": true},
+    {"id": "GV-04", "name": "现金净增减", "formula": "三类现金流之和 = 货币资金变动", "required": true},
+    {"id": "GV-05", "name": "净资产分类平衡", "formula": "限定性审定 + 非限定性审定 = 净资产审定合计", "required": true},
+    {"id": "GV-06", "name": "受托代理平衡", "formula": "受托代理资产审定 = 受托代理负债审定", "required": true},
+    {"id": "GV-07", "name": "期初期末一致", "formula": "各科目期末审定 = 下年期初（连续审计）", "required": true},
+    {"id": "GV-08", "name": "未更正错报", "formula": "EJ汇总 < 重要性水平", "required": true},
+    {"id": "GV-09", "name": "审定报表编制", "formula": "重新编制审定后四表+附注全部勾稽通过", "required": true}
+  ],
+  "generation_order": [
+    "ZA", "ZC", "SA", "ZF", "TA", "ZI", "TB", "FD",
+    "QA", "QB", "ZL", "FG",
+    "ZB", "ZD", "ZE", "ZG", "ZH", "ZJ", "ZK", "ZM", "ZN",
+    "FA", "FB", "FC", "FE", "FF", "FH",
+    "QC", "QD",
+    "SB", "SC", "SD", "SE", "SF", "SG", "SH",
+    "TC", "TD", "TE"
+  ]
+}

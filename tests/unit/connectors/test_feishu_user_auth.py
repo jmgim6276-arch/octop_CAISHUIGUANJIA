@@ -141,7 +141,7 @@ def test_ensure_feishu_respects_default_as_user(
     from octop.infra.connectors.gateway.cli_fingerprint import credential_fingerprint
 
     fp = credential_fingerprint("cli_x", "sec")
-    (tmp_path / ".octop_feishu_fingerprint").write_text(fp + "\n", encoding="utf-8")
+    (tmp_path / ".kxcz_feishu_fingerprint").write_text(fp + "\n", encoding="utf-8")
 
     feishu_creds.ensure_feishu_cli_config(
         tmp_path,

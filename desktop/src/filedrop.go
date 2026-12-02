@@ -185,6 +185,10 @@ func (s *dropServer) publish(files []localDropFile) (string, error) {
 		return "", err
 	}
 	s.mu.Lock()
+	if s.server == nil {
+		s.mu.Unlock()
+		return "", fmt.Errorf("file drop server closed")
+	}
 	s.batches[token] = dropBatch{files: files, expires: time.Now().Add(dropBatchTTL)}
 	addr := s.addr
 	s.mu.Unlock()
@@ -206,9 +210,10 @@ func (s *dropServer) ensure() error {
 	s.batches = map[string]dropBatch{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/drop/", s.serve)
-	s.server = &http.Server{Handler: mux}
+	server := &http.Server{Handler: mux}
+	s.server = server
 	go func() {
-		if err := s.server.Serve(listener); err != nil && err != http.ErrServerClosed {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 			log.Printf("desktop file drop server: %v", err)
 		}
 	}()

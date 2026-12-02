@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,6 +35,16 @@ func pythonExe(root string) string {
 }
 
 func ensurePortable(locale Locale, status func(string)) error {
+	if root := desktopRuntimeDir(); root != portableDir() {
+		status(desktopText(locale, copyStatusUsingRuntime))
+		return nil
+	}
+	if requiredRuntimeBuild != "" && os.Getenv("OCTOP_DESKTOP_PORTABLE_ZIP") == "" {
+		if locale == LocaleEN {
+			return fmt.Errorf("installed runtime is incomplete; please run the installer again")
+		}
+		return fmt.Errorf("运行环境尚未准备完成，请重新运行安装程序")
+	}
 	root := portableDir()
 	if launchReady(root) {
 		currentVersion := portableVersion(root)
@@ -245,7 +256,7 @@ func bundledPortableZip() (string, error) {
 	}
 	dir := filepath.Dir(exe)
 	plat := greenPlat()
-	legacy := fmt.Sprintf("Octop-%s.zip", plat)
+	legacy := fmt.Sprintf("KXCZ-%s.zip", plat)
 	searchDirs := []string{
 		dir,
 		filepath.Join(dir, "..", "Resources"),
@@ -256,7 +267,7 @@ func bundledPortableZip() (string, error) {
 		if _, err := os.Stat(legacyPath); err == nil {
 			return legacyPath, nil
 		}
-		matches, _ := filepath.Glob(filepath.Join(search, "Octop-portable-"+plat+"-*.zip"))
+		matches, _ := filepath.Glob(filepath.Join(search, "KXCZ-portable-"+plat+"-*.zip"))
 		if len(matches) > 0 {
 			sort.Strings(matches)
 			return matches[len(matches)-1], nil
@@ -348,13 +359,19 @@ func unzipGreenFiles(files []*zip.File, dest string) error {
 	return nil
 }
 
-func waitHealth(locale Locale, base string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
+func waitHealth(parent context.Context, locale Locale, base string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	client := &http.Client{Timeout: 2 * time.Second}
 	url := strings.TrimRight(base, "/") + "/api/health"
 	var lastErr error
 	var lastStatus int
-	for time.Now().Before(deadline) {
-		resp, err := http.Get(url)
+	for ctx.Err() == nil {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		var resp *http.Response
+		if err == nil {
+			resp, err = client.Do(request)
+		}
 		if err == nil {
 			lastStatus = resp.StatusCode
 			lastErr = nil
@@ -366,7 +383,10 @@ func waitHealth(locale Locale, base string, timeout time.Duration) error {
 			lastErr = err
 			lastStatus = 0
 		}
-		time.Sleep(400 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+		case <-time.After(400 * time.Millisecond):
+		}
 	}
 	return formatHealthWaitError(locale, base, timeout, lastErr, lastStatus)
 }

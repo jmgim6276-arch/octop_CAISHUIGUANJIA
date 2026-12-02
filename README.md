@@ -1,3 +1,5 @@
+> **凯旋创智 · 财税管家 fork:** Start with the [Windows development guide](README.windows-dev.md) for this fork’s current status, isolated startup and release limits. [Product requirements](PRODUCT.md) and [model delivery design](docs/company-models.md) distinguish implemented features from proposals. The upstream overview follows.
+
 <p align="center">
   <img src="docs/assets/readme-banner.png" alt="Octop Banner" width="600" />
 </p>
@@ -62,11 +64,11 @@ Chat through the Web Dashboard, Feishu, DingTalk, QQ, WeChat, Telegram, Discord,
 | 🌐 | **Browser AI+** | Headless Chromium sessions for web automation, screenshots, and remote browsing |
 | 🖥️ | **Remote desktop** | Live screen and input from the dashboard on Linux, Windows, and macOS — remote office work and GUI apps; one-click isolated desktop on headless Linux |
 | 🪟 | **Desktop client** | Native Windows / macOS / Linux apps (and FnOS packages) alongside the web dashboard |
-| 🏠 | **Self-hosted** | Dashboard, CLI, IM channels, and cron in one `octop run` — all data under `~/.octop/` |
+| 🏠 | **Self-hosted** | Dashboard, CLI, IM channels, and cron in one `octop run` — all data under `~/.kxcz/` |
 
 ## 📌 Overview
 
-Octop is a self-hosted AI assistant platform for households and small teams. It runs a single process that serves a web dashboard, a CLI, IM channels (Feishu, DingTalk, QQ, WeChat, Telegram, Discord, WeCom, and more), and cron automation — all sharing one control-plane database under `~/.octop/` (SQLite by default; PostgreSQL optional).
+Octop is a self-hosted AI assistant platform for households and small teams. It runs a single process that serves a web dashboard, a CLI, IM channels (Feishu, DingTalk, QQ, WeChat, Telegram, Discord, WeCom, and more), and cron automation — all sharing one control-plane database under `~/.kxcz/` (SQLite by default; PostgreSQL optional).
 
 > Octop's design goal: keep every conversation, workspace, and credential on your own machine, while giving each user a personal team of specialized agents they can switch between per task.
 
@@ -181,7 +183,7 @@ This roadmap may shift as the community grows; treat it as indicative only.
 ### Prerequisites
 
 - **macOS / Linux / Windows**
-- No pre-installed Python required — the installer uses [uv](https://docs.astral.sh/uv/) to provision Python 3.12 in an isolated venv under `~/.octop/`
+- No pre-installed Python required — the installer uses [uv](https://docs.astral.sh/uv/) to provision Python 3.12 in an isolated venv under `~/.kxcz/`
 - A modern multi-core CPU with a few GB of RAM for the process plus model/embedding caches; enough disk for the database, agent workspaces, and document corpora
 
 ### 1. Install
@@ -213,7 +215,7 @@ source ~/.zshrc   # Zsh
 source ~/.bashrc  # Bash
 ```
 
-The installer places `octop` on your PATH via `~/.octop/bin`. Optional extras:
+The installer places `octop` on your PATH via `~/.kxcz/bin`. Optional extras:
 
 ```bash
 # Download Playwright Chromium for browser automation (skipped if a system Chrome/Chromium is already present)
@@ -238,7 +240,7 @@ See [desktop/README.md](desktop/README.md) for the desktop shell and [fnos/READM
 ```bash
 pip install octop
 # optional local ONNX embedding model cache (Models → Local): pip install "octop[local-embedding]"
-# Downloads catalog weights under ~/.octop/embedding_models; not chat, not Memory.
+# Downloads catalog weights under ~/.kxcz/embedding_models; not chat, not Memory.
 # Browser automation uses the bundled Playwright package; install Chromium via the installer --extras browser,
 # the dashboard, or: python -m playwright install chromium
 ```
@@ -255,7 +257,7 @@ uv sync --extra local-embedding
 octop init
 ```
 
-The interactive wizard creates the SQLite database, JWT secret, and first admin account under `~/.octop/`.
+The interactive wizard creates the SQLite database, JWT secret, and first admin account under `~/.kxcz/`.
 
 ### 3. Run
 
@@ -270,7 +272,7 @@ octop run --host 0.0.0.0 --port 8088
 octop service start
 ```
 
-Open **http://127.0.0.1:8088**. With Docker, a valid `OCTOP_DEFAULT_PASSWORD` creates the admin on first boot (credentials in `/data/.octop/credential.txt`); if it is unset or rejected, open the setup wizard (unlock password in `/data/.octop/octop-login.txt`). Interactive `octop init` / the setup wizard asks you to choose a password (≥8 characters, letters and digits).
+Open **http://127.0.0.1:8088**. With Docker, a valid `OCTOP_DEFAULT_PASSWORD` creates the admin on first boot (credentials in `/data/.kxcz/credential.txt`); if it is unset or rejected, open the setup wizard (unlock password in `/data/.kxcz/kxcz-login.txt`). Interactive `octop init` / the setup wizard asks you to choose a password (≥8 characters, letters and digits).
 
 ### Docker (recommended for production)
 
@@ -285,13 +287,13 @@ docker compose -f docker/docker-compose.cn.yml up -d
 bash docker/docker_build.sh
 docker run -d \
   -p 8088:8088 \
-  -v octop-data:/data/.octop \
+  -v octop-data:/data/.kxcz \
   -e HOME=/data \
   -e OCTOP_DEFAULT_PASSWORD="<strong-password-or-omit-for-setup-wizard>" \
   octop:latest
 ```
 
-Open `http://localhost:8088`. A valid `OCTOP_DEFAULT_PASSWORD` creates the admin on first boot and writes credentials to `/data/.octop/credential.txt`. If it is unset or rejected by the password policy, no admin is created — complete the setup wizard (unlock password in `/data/.octop/octop-login.txt`). Override the username via `OCTOP_ADMIN_USERNAME`.
+Open `http://localhost:8088`. A valid `OCTOP_DEFAULT_PASSWORD` creates the admin on first boot and writes credentials to `/data/.kxcz/credential.txt`. If it is unset or rejected by the password policy, no admin is created — complete the setup wizard (unlock password in `/data/.kxcz/kxcz-login.txt`). Override the username via `OCTOP_ADMIN_USERNAME`.
 
 > **Password policy:** at least 8 characters with letters and digits.
 
@@ -300,7 +302,7 @@ Open `http://localhost:8088`. A valid `OCTOP_DEFAULT_PASSWORD` creates the admin
 | `OCTOP_PORT` | `8088` | HTTP listen port |
 | `OCTOP_DEFAULT_PASSWORD` | _(unset)_ | First-run admin password (Docker bootstrap). Valid → create admin; unset or rejected → setup wizard |
 | `OCTOP_ADMIN_USERNAME` | `admin` | First-run admin username |
-| `OCTOP_DATA` | `~/.octop` | Host data directory (compose bind mount) |
+| `OCTOP_DATA` | `~/.kxcz` | Host data directory (compose bind mount) |
 
 See [`.env.example`](.env.example) for the full list.
 
@@ -349,11 +351,11 @@ See [`.env.example`](.env.example) for the full list.
 | PyPI | Any | `pip install octop` (optional extras such as `local-embedding`) |
 | Docker | Any | `docker/docker-compose.yml`; China mirror: `docker/docker-compose.cn.yml` |
 
-All install scripts provision an isolated environment at `~/.octop/venv` and a `~/.octop/bin/octop` wrapper — they do not touch system Python.
+All install scripts provision an isolated environment at `~/.kxcz/venv` and a `~/.kxcz/bin/octop` wrapper — they do not touch system Python.
 
 ### Upgrade
 
-`octop update` replaces only the wheel/binary — your `~/.octop/` database, workspaces, secrets, and `config.json` are preserved:
+`octop update` replaces only the wheel/binary — your `~/.kxcz/` database, workspaces, secrets, and `config.json` are preserved:
 
 ```bash
 octop update          # fetch and install the latest octop, then restart the service if one is registered
@@ -363,7 +365,7 @@ The schema migrates automatically on next boot; run `octop init` only if the set
 
 ## ⚙️ Configuration
 
-All runtime state lives in `~/.octop/`. Manage it via CLI or edit files directly.
+All runtime state lives in `~/.kxcz/`. Manage it via CLI or edit files directly.
 
 ```bash
 # LLM providers and models
@@ -414,7 +416,7 @@ Full catalog, auth kinds, and MCP modes: **[docs/connectors.md](docs/connectors.
 
 | Command | Description |
 |---------|-------------|
-| `octop init` | Bootstrap `~/.octop/` (DB, admin, JWT secret) |
+| `octop init` | Bootstrap `~/.kxcz/` (DB, admin, JWT secret) |
 | `octop run` | Start Octop in the foreground |
 | `octop service start` | Install and start as a system service |
 | `octop service stop` | Stop the system service |
@@ -427,7 +429,7 @@ Full catalog, auth kinds, and MCP modes: **[docs/connectors.md](docs/connectors.
 | `octop skills` | Enable/disable per-agent skills |
 | `octop plugin` | Install and manage third-party plugins |
 | `octop backup` | Export / restore backups |
-| `octop clean` | Remove CLI state or wipe `~/.octop/` |
+| `octop clean` | Remove CLI state or wipe `~/.kxcz/` |
 | `octop memory list` | List running agents eligible for memory maintenance; no database changes. |
 | `octop memory slim [--agent ID]` | Back up and slim SQLite memory through the running host; uses the selected agent or prompts by number. Shows terminal and dashboard progress. [Details](docs/memory-slim.md) |
 | `octop memory slim --all` | Sequentially maintain all eligible running agents, with per-agent progress; stops on the first failure. |
@@ -465,9 +467,9 @@ Interactive API docs: **http://127.0.0.1:8088/api/docs** (disabled by default �
 ## 📁 Data directory
 
 ```
-~/.octop/                          ← install & data root
+~/.kxcz/                          ← install & data root
 ├── config.json                    # process config (optional database section)
-├── octop.db                       # SQLite — users, agents, channels, cron, …
+├── kxcz.db                       # SQLite — users, agents, channels, cron, …
 ├── secrets/                       # JWT secret, channel tokens
 ├── agents/<agent_id>/             # per-agent workspace (SOUL.md, skills, …)
 ├── security/tool_guard/           # shell command allow/deny rules
@@ -537,10 +539,10 @@ Individual targets: `make test`, `make lint`, `make typecheck`, `make format`.
 
 ## 🔒 Security & privacy
 
-- **Local-first**: Config, chats, workspaces, and credentials live under `~/.octop/` on your machine.
+- **Local-first**: Config, chats, workspaces, and credentials live under `~/.kxcz/` on your machine.
 - **Multi-user isolation**: JWT auth with per-user agents and workspaces.
 - **PII redaction & tool approval**: sensitive data is redacted before it leaves the workspace, and risky tools or shell commands require explicit approval under the guardrail rules.
-- **Tool guardrails**: User-editable shell command rules under `~/.octop/security/tool_guard/`.
+- **Tool guardrails**: User-editable shell command rules under `~/.kxcz/security/tool_guard/`.
 - **No vendor lock-in**: Swap LLM providers, storage backends, and channels without rewriting agents.
 
 ## 🤝 Contributing

@@ -1,7 +1,52 @@
+import pytest
+
 from octop.infra.agents.providers.reasoning import (
     reasoning_capability,
     reasoning_request_parameters,
 )
+
+
+@pytest.mark.parametrize("model_id", ["glm-5.2", "glm-5.2-fast-preview"])
+def test_aliyun_glm_52_exposes_documented_effort_without_changing_default(model_id) -> None:
+    capability = reasoning_capability(
+        {"id": model_id},
+        base_url="https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    )
+    assert capability is not None
+    assert capability["efforts"] == ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    assert capability["default_effort"] is None
+    assert reasoning_request_parameters(capability, mode="auto", effort=None) == {}
+    assert reasoning_request_parameters(capability, mode="enabled", effort="low") == {
+        "extra_body": {"enable_thinking": True, "reasoning_effort": "low"}
+    }
+    assert reasoning_request_parameters(capability, mode="disabled", effort="high") == {
+        "extra_body": {"enable_thinking": False}
+    }
+
+
+def test_aliyun_glm_effort_preserves_explicit_capability_and_other_providers() -> None:
+    explicit = {"id": "glm-5.2", "reasoning_config": {"adapter": "dashscope", "efforts": []}}
+    capability = reasoning_capability(
+        explicit, base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"
+    )
+    assert capability is not None and capability["efforts"] == []
+    for url in (
+        None,
+        "https://[",
+        "https://api.z.ai/api/paas/v4",
+        "https://dashscope.aliyuncs.com.example.org/v1",
+    ):
+        capability = reasoning_capability({"id": "glm-5.2"}, base_url=url)
+        assert capability is not None and capability["efforts"] == []
+
+
+def test_aliyun_glm_preset_offers_same_efforts_as_installed_models() -> None:
+    from octop.infra.agents.providers.presets import _reasoning_profile
+
+    profile = _reasoning_profile("dashscope", "glm-5.2")
+    assert profile is not None
+    assert profile["efforts"] == ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    assert profile["default_mode"] == "auto"
 
 
 def test_reasoning_capability_accepts_token_plan_thinking_option() -> None:
@@ -16,6 +61,23 @@ def test_known_token_plan_model_is_detected_without_saved_metadata() -> None:
     assert capability is not None
     assert capability["toggle"] is True
     assert capability["default_mode"] == "enabled"
+
+
+def test_aliyun_glm_52_without_metadata_can_disable_thinking() -> None:
+    capability = reasoning_capability(
+        {"id": "glm-5.2"},
+        base_url="https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    )
+    assert capability is not None
+    assert reasoning_request_parameters(capability, mode="disabled", effort=None) == {
+        "extra_body": {"enable_thinking": False}
+    }
+
+
+def test_glm_53_is_not_offered_an_unsupported_disable_switch() -> None:
+    capability = reasoning_capability({"id": "glm-5.3"})
+    assert capability is not None and capability["toggle"] is False
+    assert reasoning_request_parameters(capability, mode="disabled", effort=None) == {}
 
 
 def test_minimax_token_plan_reasoning_is_always_on() -> None:

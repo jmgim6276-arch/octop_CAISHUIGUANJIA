@@ -7,7 +7,7 @@
 #
 # 用法（在仓库根目录执行，构建上下文为根目录）:
 #   docker build -f docker/Dockerfile -t octop:latest .
-#   docker run -d -p 8088:8088 -v octop-data:/data/.octop -e HOME=/data octop:latest
+#   docker run -d -p 8088:8088 -v octop-data:/data/.kxcz -e HOME=/data octop:latest
 #
 # 国内加速（可选，需 BuildKit，docker/docker_build.sh 默认已开启）:
 #   PIP_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple \
@@ -135,7 +135,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && apt-get purge -y --auto-remove build-essential \
     && rm -rf /var/lib/apt/lists/* /tmp/*
 
-RUN mkdir -p /data/.octop
+RUN mkdir -p /data/.kxcz
 
 EXPOSE 8088
 

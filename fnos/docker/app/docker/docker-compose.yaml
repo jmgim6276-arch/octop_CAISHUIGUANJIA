@@ -1,6 +1,6 @@
 services:
   octop:
-    image: ghcr.io/tencentcloud/octop:1.0.2
+    image: ghcr.io/tencentcloud/octop:1.0.4
     container_name: octop
     restart: unless-stopped
     ulimits:
@@ -14,12 +14,12 @@ services:
     # 改用 data-share 上的引导脚本：每次启动用向导密码 init 或 passwd。
     entrypoint: ["bash", "/usr/local/bin/fnos-boot.sh"]
     volumes:
-      - "${TRIM_DATA_SHARE_PATHS}/.octop:/data/.octop"
+      - "${TRIM_DATA_SHARE_PATHS}/.kxcz:/data/.kxcz"
       - "${TRIM_DATA_SHARE_PATHS}/fnos-boot.sh:/usr/local/bin/fnos-boot.sh:ro"
       - "${TRIM_DATA_SHARE_PATHS}/fnos-admin.env:/data/fnos-admin.env:ro"
     environment:
       - HOME=/data
-      - OCTOP_HOME=/data/.octop
+      - OCTOP_HOME=/data/.kxcz
       - OCTOP_BIND_HOST=0.0.0.0
       - OCTOP_PORT=${OCTOP_PORT:-8088}
       - OCTOP_LOG_LEVEL=${OCTOP_LOG_LEVEL:-info}

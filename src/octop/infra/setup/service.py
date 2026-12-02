@@ -225,14 +225,14 @@ def resolve_service_home(*, run_as_user: str | None = None) -> Path:
     """Resolve ``OCTOP_HOME`` for the service owner, not the installer's euid.
 
     ``Path.home()`` follows the effective uid, so a ``sudo`` install as root
-    would otherwise point at ``/root/.octop`` while ``User=`` names the
+    would otherwise point at ``/root/.kxcz`` while ``User=`` names the
     invoking user — use that user's passwd home instead.
     """
     raw = os.environ.get("OCTOP_HOME", "").strip()
     if raw:
         return Path(raw).expanduser()
     user = run_as_user or resolve_run_as_user()
-    return _account_home(user) / ".octop"
+    return _account_home(user) / ".kxcz"
 
 
 def persist_bind_options(home: Path, *, host: str | None = None, port: int | None = None) -> None:
@@ -426,7 +426,7 @@ def render_launchd_plist(runtime: ServiceRuntime) -> str:
     plists; launchd rejects it for user-domain agents and the agent runs as
     the logged-in user automatically.
     """
-    log_path = runtime.home / "logs" / "octop.log"
+    log_path = runtime.home / "logs" / "kxcz.log"
     account_home = _account_home(runtime.run_as_user)
     user_block = (
         f"  <key>UserName</key>\n  <string>{runtime.run_as_user}</string>\n"

@@ -38,4 +38,10 @@ describe("Header", () => {
     const { container } = render(<Header isMobile={false} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("shows the company and product identity in mobile navigation", () => {
+    render(<Header isMobile />);
+    expect(screen.getByText("财税管家")).toBeInTheDocument();
+    expect(screen.getByText("凯旋创智")).toBeInTheDocument();
+  });
 });

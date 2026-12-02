@@ -19,6 +19,8 @@ import wecomIcon from "../../../assets/channels/wecom.svg";
 import dingtalkIcon from "../../../assets/channels/dingtalk.svg";
 import openidIcon from "../../../assets/providers/openid.svg";
 import styles from "./index.module.less";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import CompanyMembers from "./CompanyMembers";
 
 type TabKey = "local" | "roles" | OauthAppKind | "oidc" | "ldap";
 
@@ -105,6 +107,7 @@ function OauthTabPanel({ kind }: { kind: OauthAppKind }) {
 }
 
 export default function AdminUsersPage() {
+  const user = useCurrentUser();
   const { t } = useTranslation();
   const { allowedTabs, activeTab, forbidden, selectTab } = useGatedSearchTabs({
     tabs: TABS,
@@ -113,6 +116,13 @@ export default function AdminUsersPage() {
     querylessKey: "local",
   });
 
+  if (user?.company_auth_mode === "client") {
+    return user.company_account?.kind === "owner" ? (
+      <CompanyMembers />
+    ) : (
+      <ForbiddenPage />
+    );
+  }
   if (forbidden) return <ForbiddenPage />;
 
   let body: ReactNode = <UsersListPanel />;

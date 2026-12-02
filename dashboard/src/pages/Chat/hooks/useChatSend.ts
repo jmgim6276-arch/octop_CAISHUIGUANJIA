@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { selectedCustomer, selectCustomer } from "../../Customers/selection";
 import type { TFunction } from "i18next";
 import { useNavigate } from "react-router-dom";
 import type { ChatAttachment, UserComposerContext } from "./useChat";
@@ -205,6 +206,7 @@ export function useChatSend({
       chatStore.clearMessages(EMPTY_CHAT_SESSION_KEY);
       navigate(`/chat/${agent}/${PENDING_THREAD_ID}`);
 
+      const customer = selectedCustomer(agent, EMPTY_CHAT_SESSION_KEY);
       void resolvedId.then((tid) => {
         if (!tid) {
           chatStore.clearMessages(PENDING_THREAD_ID);
@@ -215,6 +217,7 @@ export function useChatSend({
         const currentSnap = chatStore.getSnapshot(PENDING_THREAD_ID);
         const hadMessages = currentSnap.messages.length > 1;
         chatStore.renameSessionKey(PENDING_THREAD_ID, tid);
+        selectCustomer(agent, tid, customer);
         // ``sessions`` in this closure predates the thread just created, so the
         // name lookup in maybeRenameNewThread always misses here. A freshly
         // created thread has no title yet — rename it straight away.

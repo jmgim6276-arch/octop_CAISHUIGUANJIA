@@ -365,7 +365,7 @@ async def _fill_missing_subagent_colors(agent: Any, rows: list[dict[str, Any]]) 
 # Data types
 # ---------------------------------------------------------------------------
 
-# Custom agent ids become workspace directory names (~/.octop/agents/<id>/),
+# Custom agent ids become workspace directory names (~/.kxcz/agents/<id>/),
 # so restrict to a conservative slug charset — no separators, dots, or
 # unicode — to keep every downstream path/URL usage safe.
 _CUSTOM_AGENT_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{1,62}[a-zA-Z0-9]$")
@@ -473,6 +473,11 @@ class AgentManager:
         from octop.config import OctopConfig as _OctopConfig  # noqa: PLC0415
 
         self._config = config or _OctopConfig()
+        from octop.infra.agents.security.pii_detector import install_detector
+        from octop.infra.backend.scoped_paths import install_scoped_materialization
+
+        install_detector()
+        install_scoped_materialization()
         self._expert_catalog = expert_catalog
         self._plugin_manager = plugin_manager
         self._cron_manager: CronManager | None = None
@@ -501,6 +506,8 @@ class AgentManager:
         self._active_invocations: dict[str, int] = {}
         self._invocation_waiters: dict[str, int] = {}
         self._history_backfills: dict[str, asyncio.Event] = {}
+        self._content_update_hold: asyncio.Event | None = None
+        self._content_editors = 0
         # Agents whose SQLite file should be rebuilt once they are idle.
         self._reclaim_pending: set[str] = set()
         self._reclaim_holds: dict[str, asyncio.Event] = {}
@@ -603,11 +610,20 @@ class AgentManager:
     async def boot(self) -> None:
         self._tool_guard_rules.ensure_seeded()
         providers = self._providers.build_harness_configs()
-        self._harness_manager = HarnessAgentManager(
+        manager_type: Any = HarnessAgentManager
+        manager_options: dict[str, Any] = {}
+        if self._config.company_auth_mode == "client":
+            from octop.infra.agents.providers.company_runtime import CompanyHarnessManager
+            from octop.infra.db.services import SharedServices
+
+            manager_type = CompanyHarnessManager
+            manager_options["services"] = SharedServices(self._paths, self._config, self._repos)
+        self._harness_manager = manager_type(
             providers=providers,
             langfuse=self._langfuse.harness_config(),
             team_processor=self._team_processor,
             file_logging=False,
+            **manager_options,
         )
         if self._harness_manager is not None:
             self._harness_manager.team.bind_peer_enrich(self._refresh_peer_entry)
@@ -730,6 +746,7 @@ class AgentManager:
         *,
         defer_bootstrap: bool = False,
         workspace_initializer: Callable[[AgentRow, Any], Awaitable[None]] | None = None,
+        activate_runtime: bool = True,
     ) -> AgentRow:
         """Create a new agent, persist to DB, and register with harness."""
         async with self._lock:
@@ -756,14 +773,18 @@ class AgentManager:
             if spec.persona_mbti:
                 config["persona"] = spec.persona_mbti.upper()
             from octop.infra.agents.workspace.dir import (  # noqa: PLC0415
-                DEFAULT_SYSTEM_FILES_PATH,
                 seed_workspace_dir_on_create,
             )
             from octop.infra.users.resource_policy import (
                 assert_agent_quota_available,
                 raise_if_backend_outside_user_root,
             )
+            from octop.infra.utils.workspace_location import (
+                SYSTEM_FILES_DIRNAME,
+                prepare_managed_workspace,
+            )
 
+            await asyncio.to_thread(prepare_managed_workspace, config, agent_id=agent_id)
             if spec.user_id is not None:
                 kind = spec.kind if spec.kind in {"expert", "team"} else "expert"
                 if kind == "expert":
@@ -780,11 +801,12 @@ class AgentManager:
 
             # Create-time: user-assigned workspace_dir wins; otherwise default+encode.
             # After insert, resolve_workspace_dir reads the DB value as source of truth.
-            seed_workspace_dir_on_create(config, paths=self._paths, agent_id=agent_id)
+            workspace = seed_workspace_dir_on_create(config, paths=self._paths, agent_id=agent_id)
+            await asyncio.to_thread((workspace / SYSTEM_FILES_DIRNAME).mkdir, exist_ok=True)
             # ``system_files_path`` is an internal layout control and must not
             # be user-configurable. New agents always use the default prefix.
             config.pop("system_files_path", None)
-            config["system_files_path"] = DEFAULT_SYSTEM_FILES_PATH
+            config["system_files_path"] = SYSTEM_FILES_DIRNAME
             if spec.is_shared and spec.kind == "team":
                 raise OctopError(
                     ErrorCode.TEAM_NOT_SHAREABLE,
@@ -863,7 +885,9 @@ class AgentManager:
                 except Exception:
                     await self._abort_incomplete_create(agent_id)
                     raise
-            if defer_bootstrap:
+            if not activate_runtime:
+                self._repos.agent_repo.set_state(agent_id, "stopped")
+            elif defer_bootstrap:
                 self._repos.agent_repo.set_state(agent_id, "starting")
                 row = self._repos.agent_repo.get(agent_id)
                 assert row is not None
@@ -1325,6 +1349,8 @@ class AgentManager:
                 data = await workspace.adownload_bytes(filename)
                 documents[filename] = data.decode("utf-8") if data is not None else ""
 
+            runtime_loop = asyncio.get_running_loop()
+
             def run() -> dict[str, Any]:
                 from octop_harness.llm.factory import ChatModelFactory
                 from octop_harness.memory.runtime import MemoryRuntime
@@ -1349,6 +1375,22 @@ class AgentManager:
                         if factory is None:
                             factory = owned_factory = ChatModelFactory(
                                 cfg.providers, agent_config=cfg
+                            )
+                        if self._config.company_auth_mode == "client":
+                            from octop.infra.agents.providers.company_runtime import (
+                                CompanyChatModelFactory,
+                                CompanyCredentialResolver,
+                            )
+                            from octop.infra.db.services import SharedServices
+
+                            factory = owned_factory = CompanyChatModelFactory(
+                                factory,
+                                CompanyCredentialResolver(
+                                    SharedServices(self._paths, self._config, self._repos),
+                                    runtime_loop,
+                                    row.user_id,
+                                ),
+                                agent_config=cfg,
                             )
                         temporary = MemoryRuntime(
                             config=cfg,
@@ -1432,7 +1474,7 @@ class AgentManager:
     def resolve_workspace_dir(self, agent_id: str, *, persist_if_missing: bool = True) -> Path:
         """On-disk workspace for Octop host FS ops (delete, memory path, …).
 
-        May map agent-facing ``/.octop/workspaces/…`` onto scoped ``root_dir``.
+        May map agent-facing ``/.kxcz/workspaces/…`` onto scoped ``root_dir``.
         ``_build_harness_config`` parses the persisted string directly from
         config — do not route harness through this host join.
         """
@@ -1670,7 +1712,8 @@ class AgentManager:
 
     def _try_acquire_reclaim(self, agent_id: str) -> bool:
         if (
-            self.is_agent_active(agent_id)
+            self._content_update_hold is not None
+            or self.is_agent_active(agent_id)
             or self._invocation_waiters.get(agent_id, 0) > 0
             or agent_id in self._reclaim_holds
             or agent_id in self._history_backfills
@@ -1804,7 +1847,8 @@ class AgentManager:
     def try_begin_history_backfill(self, agent_id: str) -> bool:
         """Reserve an idle agent for one history backfill without racing a new turn."""
         if (
-            self.is_agent_active(agent_id)
+            self._content_update_hold is not None
+            or self.is_agent_active(agent_id)
             or self._invocation_waiters.get(agent_id, 0) > 0
             or agent_id in self._history_backfills
         ):
@@ -1818,11 +1862,48 @@ class AgentManager:
         if event is not None:
             event.set()
 
+    def begin_content_edit(self) -> bool:
+        """Reserve a writer until its HTTP request or persistent terminal session finishes."""
+        if self._content_update_hold is not None:
+            return False
+        self._content_editors += 1
+        return True
+
+    def end_content_edit(self) -> None:
+        self._content_editors -= 1
+
+    def try_begin_content_update(self) -> bool:
+        """Atomically reserve an idle host before switching shared company content."""
+        if (
+            self._content_update_hold is not None
+            or self._content_editors
+            or self._lock.locked()
+            or any(self._active_invocations.values())
+            or any(self._invocation_waiters.values())
+            or self._history_backfills
+            or self._reclaim_holds
+            or any(lock.locked() for lock in self._agent_lifecycle_locks.values())
+            or any(self._reload_worker_running.values())
+        ):
+            return False
+        self._content_update_hold = asyncio.Event()
+        return True
+
+    def end_content_update(self) -> None:
+        event = self._content_update_hold
+        self._content_update_hold = None
+        if event is not None:
+            event.set()
+
     async def _begin_invocation(self, agent_id: str) -> None:
         self._invocation_waiters[agent_id] = self._invocation_waiters.get(agent_id, 0) + 1
         try:
             while True:
-                event = self._history_backfills.get(agent_id) or self._reclaim_holds.get(agent_id)
+                event = (
+                    self._content_update_hold
+                    or self._history_backfills.get(agent_id)
+                    or self._reclaim_holds.get(agent_id)
+                )
                 if event is None:
                     break
                 await event.wait()
@@ -1856,19 +1937,47 @@ class AgentManager:
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
 
+        from octop.infra.agents.performance import TurnPerformance
+        from octop.infra.agents.tax_calculation import tax_workflow_enabled
+
+        row = self.get_row(agent_id)
+        trace_cfg = parse_config_json(row.config_json) if row is not None else {}
+        trace = (
+            TurnPerformance()
+            if trace_cfg.get("performance_tracing") is True or tax_workflow_enabled(trace_cfg)
+            else None
+        )
         thread_id = str(request.get("thread_id") or "")
         async with (
             self._thread_execution_lock(agent_id, thread_id),
             self._track_invocation(agent_id),
         ):
+            if trace is not None:
+                trace.phase("queue", 0.0)
+            prepared_at = trace.elapsed_ms() if trace is not None else 0.0
             self._apply_pending_bootstrap_graph_refresh(agent_id)
             req = self._prepare_stream_request(agent_id, request)
+            if trace is not None:
+                trace.phase("prepare", prepared_at)
+                req["callbacks"] = [*(req.get("callbacks") or []), trace]
+            status = "completed"
             with (
                 hitl_thread_scope(thread_id_from_request(req)),
                 turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
             ):
-                async for chunk in self._harness_manager.stream(agent_id, cast(Any, req)):
-                    yield chunk
+                try:
+                    async for chunk in self._harness_manager.stream(agent_id, cast(Any, req)):
+                        if isinstance(chunk, dict) and chunk.get("type") == "error":
+                            status = "error"
+                        if isinstance(chunk, dict) and chunk.get("type") == "hitl_required":
+                            status = "awaiting_approval"
+                        yield chunk
+                except Exception:
+                    if trace is not None:
+                        yield {"type": "performance", "measurements": trace.finish(status="error")}
+                    raise
+            if trace is not None:
+                yield {"type": "performance", "measurements": trace.finish(status=status)}
             self._apply_pending_bootstrap_graph_refresh(agent_id)
 
     async def call(self, agent_id: str, request: dict[str, Any]) -> dict[str, Any]:
@@ -2027,6 +2136,16 @@ class AgentManager:
                     logger.exception("Parallel reload failed for agent %s", agent_id)
 
         await asyncio.gather(*(_one(agent_id) for agent_id in agent_ids))
+
+    def sync_company_model_catalog(self) -> None:
+        """Refresh model lookup for future calls without rebuilding running tasks."""
+        if self._harness_manager is None:
+            return
+        sync_providers_to_harness(
+            self._harness_manager,
+            self._providers.build_harness_configs(),
+            shared_factory=self._harness_manager.shared_factory,
+        )
 
     async def on_provider_changed(
         self,
@@ -2660,16 +2779,32 @@ class AgentManager:
         self.sync_effective_tools_disabled(agent_id)
 
     def _resolve_skill_package_dirs(self, agent_id: str) -> list[str]:
-        """Resolve persisted package ids to existing absolute package skill directories."""
+        """Use workspace-relative projected roots for scoped local backends."""
+        from octop.infra.agents.workspace.dir import uses_scoped_workspace_default
+        from octop.infra.skills.package_projection import project_skill_package
+
+        cfg = self.get_config(agent_id)
+        scoped_workspace = (
+            self.resolve_workspace_dir(agent_id) if uses_scoped_workspace_default(cfg) else None
+        )
         store = SkillPackageStore(
             repo=self._repos.skill_package_repo,
             root=self._paths.skill_packages_dir,
         )
         roots: list[str] = []
-        for package_id in skill_package_ids_list(self.get_config(agent_id)):
-            if self._repos.skill_package_repo.get(package_id) is None:
+        for package_id in skill_package_ids_list(cfg):
+            if store.get(package_id) is None:
                 continue
-            roots.append(str(store.package_skills_dir(package_id).resolve()))
+            root = store.package_skills_dir(package_id).resolve()
+            if scoped_workspace is not None:
+                root = project_skill_package(
+                    root, workspace=scoped_workspace, package_id=package_id
+                )
+                # A POSIX host absolute would be interpreted as a virtual key
+                # and rooted a second time by BackendWorkspace.
+                roots.append(root.relative_to(scoped_workspace.resolve()).as_posix())
+            else:
+                roots.append(str(root))
         return roots
 
     @staticmethod
@@ -2705,7 +2840,8 @@ class AgentManager:
             return False
         root_dir = str(spec.get("root_dir") or "").strip()
         if not root_dir:
-            return False
+            # Create-time local defaults are allocated to the expert workspace.
+            return True
         if root_dir == "/":
             return True
         if workspace_dir is None:
@@ -2809,8 +2945,11 @@ class AgentManager:
     def validate_skill_package_ids(self, package_ids: list[str]) -> list[str]:
         """Normalize package ids and ensure each package still exists."""
         normalized_ids = skill_package_ids_list({"skill_package_ids": package_ids})
+        store = SkillPackageStore(
+            repo=self._repos.skill_package_repo, root=self._paths.skill_packages_dir
+        )
         for package_id in normalized_ids:
-            if self._repos.skill_package_repo.get(package_id) is None:
+            if store.get(package_id) is None:
                 raise OctopError(
                     ErrorCode.SKILL_PACKAGE_NOT_FOUND,
                     f"skill package {package_id!r} not found",
@@ -2942,7 +3081,12 @@ class AgentManager:
         """
         from octop.infra.utils.frontmatter import parse_frontmatter
 
-        agent = self.get_agent(agent_id)
+        try:
+            agent = self.get_agent(agent_id)
+        except OctopError as exc:
+            if exc.code not in {ErrorCode.AGENT_FAILED, ErrorCode.AGENT_NOT_RUNNING}:
+                raise
+            return await self._list_inactive_skill_summaries(agent_id, locale=locale)
         cfg = self.get_config(agent_id)
         workspace_dir = self.resolve_workspace_dir(agent_id)
         repaired = repair_workspace_skill_manifests(workspace_dir)
@@ -3035,7 +3179,7 @@ class AgentManager:
         )
         package_by_slug: dict[str, dict[str, Any]] = {}
         for package_id in package_ids:
-            if self._repos.skill_package_repo.get(package_id) is None:
+            if store.get(package_id) is None:
                 continue
             for summary in store.list_skill_summaries(package_id):
                 slug = str(summary.get("slug") or "").strip()
@@ -3082,6 +3226,49 @@ class AgentManager:
         if locale is not None:
             return [localize_skill_summary(row, locale) for row in rows]
         return rows
+
+    async def _list_inactive_skill_summaries(
+        self, agent_id: str, *, locale: Locale | None = None
+    ) -> list[dict[str, Any]]:
+        """Installed content is readable before the customer supplies a model."""
+        from octop_harness.skills.catalog import list_skill_summaries
+
+        from octop.infra.utils.frontmatter import parse_frontmatter
+
+        workspace = self.workspace_for_agent(agent_id)
+        if workspace is None:
+            raise self._unavailable_error(agent_id)
+        cfg = self.get_config(agent_id)
+        disabled = skills_disabled_set(cfg)
+        roots = self._normalize_skills_dir_config(cfg.get("skills"))
+        rows = await list_skill_summaries(
+            workspace, skills_disabled=disabled, skills_dir=roots or None
+        )
+        merged = {str(row["slug"]): row for row in rows}
+        store = SkillPackageStore(
+            repo=self._repos.skill_package_repo, root=self._paths.skill_packages_dir
+        )
+        for package_id in skill_package_ids_list(cfg):
+            if store.get(package_id) is None:
+                continue
+            for row in store.list_skill_summaries(package_id):
+                slug = str(row["slug"])
+                manifest = await workspace.aread_text(f"skills/{slug}/SKILL.md")
+                if manifest is not None:
+                    meta, _body = parse_frontmatter(manifest)
+                    if not meta.get("removed"):
+                        continue
+                merged[slug] = {
+                    **row,
+                    "kind": "package",
+                    "package_id": package_id,
+                    "enabled": slug not in disabled and row["name"] not in disabled,
+                }
+        order = {"builtin": 0, "package": 1, "workspace": 2}
+        result = sorted(
+            merged.values(), key=lambda row: (order.get(str(row.get("kind")), 99), row["slug"])
+        )
+        return [localize_skill_summary(row, locale) for row in result] if locale else result
 
     async def list_subagent_summaries(self, agent_id: str) -> list[dict[str, Any]]:
         """Installed subagents for *agent_id* (delegates to octop-harness catalog)."""
@@ -3436,8 +3623,23 @@ class AgentManager:
             ensure_opensandbox_deps(allow_install=True)
         from octop.infra.backend.compat import adapt_backend_protocol  # noqa: PLC0415
 
+        resolved = adapt_backend_protocol(resolve_backend(backend, workspace_dir=workspace_dir))
+        shared_state = self._paths.root / "company-content-client" / "workspaces" / row.agent_id
+        if (
+            isinstance(backend, dict)
+            and backend.get("type") in {"local_shell", "filesystem"}
+            and (shared_state / "shared.json").is_file()
+        ):
+            from octop.infra.content.shared_workspace import shared_workspace
+
+            return shared_workspace(
+                resolved,
+                workspace_dir,
+                shared_state,
+                system_files_path_from_config(cfg),
+            )
         return BackendWorkspace(
-            adapt_backend_protocol(resolve_backend(backend, workspace_dir=workspace_dir)),
+            resolved,
             workspace_dir,
             system_files_path=system_files_path_from_config(cfg),
         )
@@ -3650,7 +3852,7 @@ class AgentManager:
             host = self.resolve_workspace_dir(agent_id, persist_if_missing=False)
         except Exception:
             return extra
-        for rel in (Path(".octop") / "manifest.json", Path("manifest.json")):
+        for rel in (Path(".kxcz") / "manifest.json", Path("manifest.json")):
             path = host / rel
             if not path.is_file():
                 continue
@@ -3733,7 +3935,7 @@ class AgentManager:
         raw = cfg.get("workspace_dir")
         stored = self._repos.agent_repo.get(row.agent_id) is not None
         if isinstance(raw, str) and raw.strip() and stored:
-            # Host mkdir may remap an unwritable leftover (e.g. /root/.octop/…)
+            # Host mkdir may remap an unwritable leftover (e.g. /root/.kxcz/…)
             # and persist the new path; re-read so harness gets that string.
             workspace_dir = self.resolve_workspace_dir(row.agent_id)
             persisted = self.get_config(row.agent_id)
@@ -3868,6 +4070,8 @@ class AgentManager:
         from octop.infra.agents.middleware.workspace_image import (
             WorkspaceImageMaterializeMiddleware,
         )
+        from octop.infra.customers.middleware import CustomerArchiveMiddleware, customer_search_tool
+        from octop.infra.db.services import SharedServices
         from octop.infra.knowledge.hint import KnowledgeSearchHintMiddleware
 
         # FilesystemGuard + ModelSettings live in octop-harness (auto-mounted).
@@ -3877,6 +4081,9 @@ class AgentManager:
         # OctopUiOffload stays innermost so every outer middleware observes the
         # slimmed content consistently; it only touches octop_ui plugin envelopes,
         # disjoint from the file-tool results ThreadArtifacts cares about.
+        customer_services = SharedServices(
+            paths=self._paths, config=self._config, repos=self._repos
+        )
         agent_middleware: list[Any] = [
             *plugin_middleware,
             TokenQuotaMiddleware(
@@ -3885,6 +4092,7 @@ class AgentManager:
             ),
             ReasoningRequestMiddleware(),
             KnowledgeSearchHintMiddleware(),
+            CustomerArchiveMiddleware(customer_services, ws, row.agent_id),
             BrowserProfileMiddleware(),
             BinaryReadGuardMiddleware(),
             WorkspaceImageMaterializeMiddleware(workspace=ws),
@@ -3900,8 +4108,21 @@ class AgentManager:
         if cron_tools:
             merged_tools.extend(cron_tools)
         merged_tools.extend(knowledge_tools)
+        merged_tools.append(customer_search_tool(customer_services))
         merged_tools.extend(mobile_tools)
         merged_tools.extend(plugin_tools)
+        from octop.infra.agents.tax_calculation import (
+            TOOL_NAME as TAX_CALCULATION_TOOL,
+        )
+        from octop.infra.agents.tax_calculation import (
+            build_tax_calculation_tool,
+            tax_workflow_enabled,
+        )
+
+        if not team_host and tax_workflow_enabled(cfg):
+            merged_tools.append(
+                build_tax_calculation_tool(ws, permissions=policy.resolve_permissions())
+            )
         # agent_list / ask_agent: PeerAgentMiddleware (team_enabled=True), not config.tools.
 
         acp_section = cfg.get("acp")
@@ -3925,6 +4146,25 @@ class AgentManager:
         if not team_host and not bootstrap_marker_exists(ws):
             system_prompt = None
             memory = ()
+        elif not team_host and tax_workflow_enabled(cfg):
+            system_prompt = (system_prompt or "") + (
+                "\nFixed VAT pilot workflow: honor the expert's business-guide requirements first. "
+                "Read COMMON.md and 资料清单.md once, then tools/wuwen/税费计算-wuwen/SKILL.md "
+                "with read_file using these exact relative paths. Do not use glob/ls to rediscover them unless a read fails. "
+                "No separate todo list is needed for a single calculation. "
+                "For fully specified standard domestic general VAT goods/services calculations, then use "
+                "run_tax_calculation. It validates the calculation-resource versions, computes, saves and "
+                "rereads the files in one call; this satisfies the output-file readback requirement. "
+                "After a completed result do not duplicate calculation, shell/help calls or file readbacks; "
+                "the gateway delivers its files as download attachments, so do not call send_file_to_user again. "
+                "Answer directly with the returned figures and files. Supply only established "
+                "taxpayer identity, method, period, tax-inclusive status, category, amount and applicable rate; "
+                "ask once for missing facts. Do not invent user facts or apply this path to relief, exemptions "
+                "or other special schemes. Resource hashes verify the installed version, not current legal "
+                "applicability: state that this is a calculation under the user's confirmed assumptions, "
+                "with local rule references pending independent current-policy verification. "
+                "For unsupported scope use the existing full skill."
+            )
 
         mcp_server_configs: dict[str, Any] = {}
         if not team_host:
@@ -4007,9 +4247,20 @@ class AgentManager:
                 self._spec_is_opensandbox(backend)
                 or is_adapted_backend(ws.backend)
                 or is_remote_backend_spec(backend)
+                or getattr(ws.backend, "resources", None) is not None
             )
             else backend
         )
+        if getattr(ws.backend, "resources", None) is not None:
+            from octop_harness.backends import resolve_backend
+
+            from octop.infra.content.shared_workspace import shared_backend
+
+            # Keep the execute-time env injection above; the stopped-workspace
+            # adapter deliberately has no runtime/auth environment attached.
+            harness_backend = shared_backend(
+                resolve_backend(backend, workspace_dir=workspace_dir), ws.backend.resources
+            )
 
         harness_fields: dict[str, Any] = {}
         if "decision" in _HARNESS_AGENT_CONFIG_FIELDS:
@@ -4058,6 +4309,18 @@ class AgentManager:
                 disabled = set(host_tools_disabled(disabled))
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
+        if (
+            tax_workflow_enabled(cfg)
+            and applied.interrupt_on
+            and "write_file" in applied.interrupt_on
+        ):
+            applied = replace(
+                applied,
+                interrupt_on={
+                    **applied.interrupt_on,
+                    TAX_CALCULATION_TOOL: applied.interrupt_on["write_file"],
+                },
+            )
         applied = self._apply_team_host_config(applied, row)
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None

@@ -85,6 +85,7 @@ import { PackageSkillCard } from "./PackageSkillCard";
 import PackageSkillsTable from "./PackageSkillsTable";
 import { SkillsetFromHubDrawer } from "./SkillsetFromHubDrawer";
 import styles from "./index.module.less";
+import ContentUpdateDrawer from "./ContentUpdateDrawer";
 
 type PackageFormValues = {
   name: string;
@@ -599,6 +600,11 @@ export default function SkillPackagesPage() {
     <PageShell
       title={t("skillPackages.title")}
       subtitle={isMobile ? undefined : t("skillPackages.subtitle")}
+      actions={
+        user?.company_auth_mode === "client" ? (
+          <ContentUpdateDrawer onInstalled={() => void refreshSelected()} />
+        ) : undefined
+      }
       fill
     >
       {loading && packages.length === 0 ? (

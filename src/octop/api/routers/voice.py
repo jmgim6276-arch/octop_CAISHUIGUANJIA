@@ -25,6 +25,7 @@ from starlette.websockets import WebSocketState
 
 from octop.api.deps import (
     current_user,
+    ensure_company_access,
     get_server,
     require_permission,
     resolve_user_from_token,
@@ -270,7 +271,8 @@ async def stream_transcription(
         await websocket.close(code=4001, reason="missing token")
         return
     try:
-        resolve_user_from_token(server, token)
+        company_user = resolve_user_from_token(server, token)
+        await ensure_company_access(server, company_user, token)
     except OctopError as exc:
         await websocket.close(code=4001, reason=f"auth failed: {exc.code.value}")
         return

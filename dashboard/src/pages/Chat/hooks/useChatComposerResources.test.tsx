@@ -45,8 +45,12 @@ vi.mock("../../../api/modules/preferences", () => ({
   },
 }));
 vi.mock("../../../api/modules/octopThreads", () => ({
-  octopThreadsApi: { patch: vi.fn().mockResolvedValue({}) },
+  octopThreadsApi: {
+    patch: vi.fn().mockResolvedValue({}),
+    rebind: vi.fn().mockResolvedValue({}),
+  },
 }));
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../../../api/request", () => ({
   request: vi.fn().mockResolvedValue(null),
 }));
@@ -78,7 +82,9 @@ vi.mock("../../../context/AgentContext", () => ({
 }));
 
 import { preferencesApi } from "../../../api/modules/preferences";
+import { octopThreadsApi } from "../../../api/modules/octopThreads";
 import { useChatComposerResources } from "./useChatComposerResources";
+import { useChatSessionActions } from "./useChatSessionActions";
 
 const baseAgents = [
   { agent_id: "expertA", knowledge_base_ids: ["k1"] },
@@ -279,4 +285,67 @@ describe("useChatComposerResources — peer expert defaults", () => {
       expect(result.current.conversationMode).toBe("plan");
     });
   });
+});
+
+describe("conversation model settings survive navigation", () => {
+  it.each(["new", "expert", "switch"])(
+    "%s chat navigation does not reset the previous thread to auto",
+    async (action) => {
+      const { result, rerender } = renderHook(
+        ({ thread }: { thread: string | null }) => {
+          const resources = useChatComposerResources(
+            "expertA",
+            thread,
+            "prov/glm-5.2",
+            "disabled",
+          );
+          const actions = useChatSessionActions({
+            resolvedAgentId: "expertA",
+            activeThreadId: thread,
+            sessions: [],
+            isMobile: false,
+            setActiveAgent: vi.fn(),
+            setSidebarOpen: vi.fn(),
+            setSelectedModel: resources.setSelectedModel,
+            setHasBrowserTool: vi.fn(),
+            deleteSession: vi.fn().mockResolvedValue(true),
+            clearMessages: vi.fn(),
+            resetNavForAgentSwitch: vi.fn(),
+            markInitialNavDone: vi.fn(),
+          });
+          return { resources, actions };
+        },
+        { initialProps: { thread: "previous-thread" as string | null } },
+      );
+      await waitFor(() =>
+        expect(result.current.resources.reasoningMode).toBe("disabled"),
+      );
+      vi.mocked(octopThreadsApi.patch).mockClear();
+      act(() => {
+        if (action === "new") result.current.actions.handleNewChat();
+        if (action === "expert")
+          result.current.actions.handleNewChatWithAgent("expertB");
+        if (action === "switch")
+          result.current.actions.handleSelectSession("another-thread");
+      });
+      expect(octopThreadsApi.patch).not.toHaveBeenCalled();
+      rerender({ thread: null });
+      rerender({ thread: "previous-thread" });
+      await waitFor(() => {
+        expect(result.current.resources.selectedModel).toBe("prov/glm-5.2");
+        expect(result.current.resources.reasoningMode).toBe("disabled");
+      });
+      act(() =>
+        result.current.resources.handleReasoningChange("enabled", "low"),
+      );
+      expect(octopThreadsApi.patch).toHaveBeenLastCalledWith(
+        "expertA",
+        "previous-thread",
+        {
+          reasoning_mode: "enabled",
+          reasoning_effort: "low",
+        },
+      );
+    },
+  );
 });

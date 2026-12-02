@@ -34,5 +34,36 @@ class SettingsRepo:
         name, _, model = raw.partition("/")
         return name, model
 
-    def set_active_model(self, provider_name: str, model_id: str) -> None:
-        self.set(self._KEY_ACTIVE_MODEL, f"{provider_name}/{model_id}")
+    def set_active_model(
+        self, provider_name: str, model_id: str, *, automatic: bool = False
+    ) -> None:
+        with self._db.transaction() as conn:
+            for key, value in (
+                (self._KEY_ACTIVE_MODEL, f"{provider_name}/{model_id}"),
+                ("active_model_automatic", "1" if automatic else "0"),
+            ):
+                conn.execute(
+                    "INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (key, value),
+                )
+
+    def update_automatic_model(self, provider_name: str, model_id: str) -> None:
+        """Compare and update under one transaction; preserve any explicit choice."""
+        with self._db.transaction() as conn:
+            suffix = " FOR UPDATE" if self._db.dialect == "postgresql" else ""
+            row = conn.execute(
+                "SELECT value FROM settings WHERE key=?" + suffix, (self._KEY_ACTIVE_MODEL,)
+            ).fetchone()
+            flag = conn.execute(
+                "SELECT value FROM settings WHERE key='active_model_automatic'"
+            ).fetchone()
+            if (
+                row
+                and flag
+                and flag["value"] == "1"
+                and row["value"].partition("/")[0] == provider_name
+            ):
+                conn.execute(
+                    "UPDATE settings SET value=? WHERE key=?",
+                    (f"{provider_name}/{model_id}", self._KEY_ACTIVE_MODEL),
+                )

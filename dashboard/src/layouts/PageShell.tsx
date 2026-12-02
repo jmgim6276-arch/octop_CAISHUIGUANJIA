@@ -31,6 +31,8 @@ interface PageShellProps {
   subtitle?: string;
   /** Right-aligned action buttons shown alongside the title. */
   actions?: React.ReactNode;
+  /** Put multi-button actions below the title on narrow screens. */
+  stackActionsOnMobile?: boolean;
   /**
    * Path tabs shared by Workbench / Personalization:
    * desktop → title-row actions; mobile → full-width bar above content.
@@ -94,6 +96,7 @@ function PageShell({
   title,
   subtitle,
   actions,
+  stackActionsOnMobile,
   pathTabs,
   agentScoped,
   showTeams,
@@ -145,6 +148,7 @@ function PageShell({
       <div
         style={{
           display: "flex",
+          flexDirection: isMobile && stackActionsOnMobile ? "column" : "row",
           alignItems: "flex-start",
           justifyContent: "space-between",
           gap: 12,
@@ -153,7 +157,7 @@ function PageShell({
           paddingRight: titleRowEndPadding(outerPad),
         }}
       >
-        <div>
+        <div style={{ minWidth: 0 }}>
           <Title
             level={4}
             style={{
@@ -175,7 +179,9 @@ function PageShell({
           )}
         </div>
         {titleActions && (
-          <div style={{ flexShrink: 0, paddingTop: 2 }}>{titleActions}</div>
+          <div style={{ flexShrink: 0, paddingTop: 2, maxWidth: "100%" }}>
+            {titleActions}
+          </div>
         )}
       </div>
 

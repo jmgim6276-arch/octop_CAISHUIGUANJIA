@@ -1,0 +1,432 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-10T12:08:25.730Z",
+  "title": "Design System: 财税管家 · 软件账号控制台",
+  "extensions": {
+    "colorMeta": {
+      "account-rose-light": {
+        "role": "primary",
+        "displayName": "账号深玫瑰色 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.1615 14.33)",
+          "oklch(26.43% 0.1615 14.33)",
+          "oklch(37.86% 0.1615 14.33)",
+          "oklch(49.29% 0.1615 14.33)",
+          "oklch(60.71% 0.1615 14.33)",
+          "oklch(72.14% 0.1615 14.33)",
+          "oklch(83.57% 0.1615 14.33)",
+          "oklch(95% 0.1615 14.33)"
+        ]
+      },
+      "account-rose-dark": {
+        "role": "primary",
+        "displayName": "账号明亮玫瑰色 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.1235 10.96)",
+          "oklch(26.43% 0.1235 10.96)",
+          "oklch(37.86% 0.1235 10.96)",
+          "oklch(49.29% 0.1235 10.96)",
+          "oklch(60.71% 0.1235 10.96)",
+          "oklch(72.14% 0.1235 10.96)",
+          "oklch(83.57% 0.1235 10.96)",
+          "oklch(95% 0.1235 10.96)"
+        ]
+      },
+      "account-danger-light": {
+        "role": "neutral",
+        "displayName": "危险操作 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.1791 20.27)",
+          "oklch(26.43% 0.1791 20.27)",
+          "oklch(37.86% 0.1791 20.27)",
+          "oklch(49.29% 0.1791 20.27)",
+          "oklch(60.71% 0.1791 20.27)",
+          "oklch(72.14% 0.1791 20.27)",
+          "oklch(83.57% 0.1791 20.27)",
+          "oklch(95% 0.1791 20.27)"
+        ]
+      },
+      "account-danger-dark": {
+        "role": "neutral",
+        "displayName": "危险操作 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.1060 21.76)",
+          "oklch(26.43% 0.1060 21.76)",
+          "oklch(37.86% 0.1060 21.76)",
+          "oklch(49.29% 0.1060 21.76)",
+          "oklch(60.71% 0.1060 21.76)",
+          "oklch(72.14% 0.1060 21.76)",
+          "oklch(83.57% 0.1060 21.76)",
+          "oklch(95% 0.1060 21.76)"
+        ]
+      },
+      "placeholder-light": {
+        "role": "neutral",
+        "displayName": "输入占位 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0223 262.92)",
+          "oklch(26.43% 0.0223 262.92)",
+          "oklch(37.86% 0.0223 262.92)",
+          "oklch(49.29% 0.0223 262.92)",
+          "oklch(60.71% 0.0223 262.92)",
+          "oklch(72.14% 0.0223 262.92)",
+          "oklch(83.57% 0.0223 262.92)",
+          "oklch(95% 0.0223 262.92)"
+        ]
+      },
+      "helper-light": {
+        "role": "neutral",
+        "displayName": "辅助说明 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0263 256.80)",
+          "oklch(26.43% 0.0263 256.80)",
+          "oklch(37.86% 0.0263 256.80)",
+          "oklch(49.29% 0.0263 256.80)",
+          "oklch(60.71% 0.0263 256.80)",
+          "oklch(72.14% 0.0263 256.80)",
+          "oklch(83.57% 0.0263 256.80)",
+          "oklch(95% 0.0263 256.80)"
+        ]
+      },
+      "helper-dark": {
+        "role": "neutral",
+        "displayName": "辅助说明与占位 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0180 267.75)",
+          "oklch(26.43% 0.0180 267.75)",
+          "oklch(37.86% 0.0180 267.75)",
+          "oklch(49.29% 0.0180 267.75)",
+          "oklch(60.71% 0.0180 267.75)",
+          "oklch(72.14% 0.0180 267.75)",
+          "oklch(83.57% 0.0180 267.75)",
+          "oklch(95% 0.0180 267.75)"
+        ]
+      },
+      "surface-light": {
+        "role": "neutral",
+        "displayName": "中性内容面 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "中性内容面 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "layout-light": {
+        "role": "neutral",
+        "displayName": "工作区外围 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0029 264.54)",
+          "oklch(26.43% 0.0029 264.54)",
+          "oklch(37.86% 0.0029 264.54)",
+          "oklch(49.29% 0.0029 264.54)",
+          "oklch(60.71% 0.0029 264.54)",
+          "oklch(72.14% 0.0029 264.54)",
+          "oklch(83.57% 0.0029 264.54)",
+          "oklch(95% 0.0029 264.54)"
+        ]
+      },
+      "layout-dark": {
+        "role": "neutral",
+        "displayName": "工作区外围 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "text-light": {
+        "role": "neutral",
+        "displayName": "正文墨色 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0318 264.66)",
+          "oklch(26.43% 0.0318 264.66)",
+          "oklch(37.86% 0.0318 264.66)",
+          "oklch(49.29% 0.0318 264.66)",
+          "oklch(60.71% 0.0318 264.66)",
+          "oklch(72.14% 0.0318 264.66)",
+          "oklch(83.57% 0.0318 264.66)",
+          "oklch(95% 0.0318 264.66)"
+        ]
+      },
+      "text-dark": {
+        "role": "neutral",
+        "displayName": "正文白色 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "secondary-dark": {
+        "role": "neutral",
+        "displayName": "次级白色 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "border-light": {
+        "role": "neutral",
+        "displayName": "结构边界 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0058 264.53)",
+          "oklch(26.43% 0.0058 264.53)",
+          "oklch(37.86% 0.0058 264.53)",
+          "oklch(49.29% 0.0058 264.53)",
+          "oklch(60.71% 0.0058 264.53)",
+          "oklch(72.14% 0.0058 264.53)",
+          "oklch(83.57% 0.0058 264.53)",
+          "oklch(95% 0.0058 264.53)"
+        ]
+      },
+      "border-dark": {
+        "role": "neutral",
+        "displayName": "结构边界 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      },
+      "hover-light": {
+        "role": "neutral",
+        "displayName": "列表悬停面 · 浅色",
+        "tonalRamp": [
+          "oklch(15% 0.0029 264.54)",
+          "oklch(26.43% 0.0029 264.54)",
+          "oklch(37.86% 0.0029 264.54)",
+          "oklch(49.29% 0.0029 264.54)",
+          "oklch(60.71% 0.0029 264.54)",
+          "oklch(72.14% 0.0029 264.54)",
+          "oklch(83.57% 0.0029 264.54)",
+          "oklch(95% 0.0029 264.54)"
+        ]
+      },
+      "hover-dark": {
+        "role": "neutral",
+        "displayName": "列表悬停面 · 深色",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0)",
+          "oklch(26.43% 0.0000 0)",
+          "oklch(37.86% 0.0000 0)",
+          "oklch(49.29% 0.0000 0)",
+          "oklch(60.71% 0.0000 0)",
+          "oklch(72.14% 0.0000 0)",
+          "oklch(83.57% 0.0000 0)",
+          "oklch(95% 0.0000 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "页面标题",
+        "purpose": "桌面标题；移动端缩小。"
+      },
+      "account-name": {
+        "displayName": "当前客户",
+        "purpose": "详情标题。"
+      },
+      "metadata": {
+        "displayName": "业务元数据",
+        "purpose": "说明、状态说明和计数。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "inherited-dark-popup",
+        "value": "0px 4px 6px 0px rgba(0, 0, 0, 0.3)",
+        "purpose": "App.tsx 中的深色 Ant Design 基础弹层；工作区不使用。"
+      },
+      {
+        "name": "inherited-dark-popup-secondary",
+        "value": "0px 12px 24px -16px rgba(0, 0, 0, 0.2), 0px 8px 40px 0px rgba(0, 0, 0, 0.3)",
+        "purpose": "App.tsx 中的深色次级弹层阴影。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "account-row",
+        "value": "background 160ms ease-out",
+        "purpose": "客户行背景；减少动态效果时 transition:none。"
+      },
+      {
+        "name": "skeleton-reduced-motion",
+        "value": "animation: none !important",
+        "purpose": "prefers-reduced-motion: reduce 下停用页面骨架伪元素动画。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile-max",
+        "value": "767px"
+      }
+    ],
+    "trialContinuation": {
+      "date": "2026-11-10",
+      "facts": "授权类型和状态文字区分试用/正式；管理员从开通正式权限抽屉设置期限并保存，试用编辑显式提交activate:true；普通主账号无该操作，旧账号不改成试用。",
+      "evidence": "dashboard/src/pages/Login/.impeccable/design.json#extensions.reviewEvidence",
+      "limits": "保留原公司账号设计及历史验收；本次ship只对应注册占位文字和动作可达性两项resolved。"
+    }
+  },
+  "components": [
+    {
+      "name": "主按钮 · 浅色 rose",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "默认 rose 下的开通/保存；悬停与激活继承应用主题。",
+      "html": "<button class=\"ds-primary\">开通客户</button>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid;border-radius:10px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;line-height:1.5714285714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#b83a50;color:#fff;border-color:transparent}.ds-primary:hover{background:#d14a62}.ds-primary:active{background:#b83a50}.ds-primary:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}@media(max-width:767px){.ds-primary{min-height:40px;height:auto;font-size:15px}}"
+    },
+    {
+      "name": "主按钮 · 深色 rose",
+      "kind": "button",
+      "refersTo": "button-primary-dark",
+      "description": "深色局部主色与深色文字；在深色控件底面预览。",
+      "html": "<div class=\"ds-dark\"><button class=\"ds-primary-dark\">保存</button></div>",
+      "css": ".ds-dark{background:#0f1117;padding:16px}.ds-primary-dark{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid;border-radius:10px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;line-height:1.5714285714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#f08b9a;color:#111827;border-color:transparent}.ds-primary-dark:hover{background:#f5a8b4}.ds-primary-dark:active{background:#e85d75}.ds-primary-dark:focus-visible{outline:2px solid #f08b9a;outline-offset:3px}@media(max-width:767px){.ds-primary-dark{min-height:40px;height:auto;font-size:15px}}"
+    },
+    {
+      "name": "默认按钮",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "编辑、返回、密码和刷新等次级操作；试用账号对管理员显示“开通正式权限”，并复用原抽屉。",
+      "html": "<button class=\"ds-default\">编辑 / 续期</button>",
+      "css": ".ds-default{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid;border-radius:10px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;line-height:1.5714285714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#fff;color:rgba(0,0,0,.88);border-color:#d9d9d9;box-shadow:0 2px 0 rgba(0,0,0,.02)}.ds-default:hover{color:#d14a62;border-color:#d14a62}.ds-default:active{color:#b83a50;border-color:#b83a50}.ds-default:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}@media(max-width:767px){.ds-default{min-height:40px;height:auto;font-size:15px}}"
+    },
+    {
+      "name": "危险操作按钮",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "停用或撤销；生产界面由确认弹层承接动作。",
+      "html": "<button class=\"ds-danger\">停用客户</button>",
+      "css": ".ds-danger{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:4px 15px;border:1px solid;border-radius:10px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;line-height:1.5714285714285714;cursor:pointer;transition:all .2s cubic-bezier(.645,.045,.355,1);background:#fff;color:#b42336;border-color:#b42336}.ds-danger:hover{color:#c24450;border-color:#c24450}.ds-danger:active{color:#8f1428;border-color:#8f1428}.ds-danger:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}@media(max-width:767px){.ds-danger{min-height:40px;height:auto;font-size:15px}}"
+    },
+    {
+      "name": "输入与辅助说明",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "纵向标签、真实占位色与可读密码说明；此预览不执行表单提交。",
+      "html": "<label class=\"ds-field\">新密码<input class=\"ds-input\" type=\"password\" placeholder=\"输入新密码\" aria-describedby=\"ds-password-hint\" /><span class=\"ds-helper\" id=\"ds-password-hint\">至少 8 位，包含字母和数字。</span></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:8px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;color:rgba(0,0,0,.88)}.ds-input{height:32px;padding:4px 11px;border:1px solid #d9d9d9;border-radius:10px;background:#fff;color:rgba(0,0,0,.88);font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;transition:border-color .2s,box-shadow .2s}.ds-input::placeholder{color:#626976}.ds-input:hover{border-color:#d14a62}.ds-input:focus-visible{border-color:#b83a50;outline:0;box-shadow:0 0 0 2px rgba(166,11,11,.09)}.ds-helper{color:#4b5563;line-height:1.5714285714285714}"
+    },
+    {
+      "name": "详情页签",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "成员账号/登录设备；此静态片段展示已选状态与原生焦点。",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\" aria-label=\"客户详情\"><button class=\"ds-tab ds-tab-selected\" role=\"tab\" aria-selected=\"true\">成员账号</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\" tabindex=\"-1\">登录设备</button></div>",
+      "css": ".ds-tabs{display:flex;gap:32px;border-bottom:1px solid var(--fn-border-primary,#e5e7eb)}.ds-tab{min-height:44px;padding:12px 0;border:0;border-bottom:2px solid transparent;background:transparent;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:14px;color:rgba(0,0,0,.88);cursor:pointer}.ds-tab:hover{color:#d14a62}.ds-tab:active{color:#b83a50}.ds-tab-selected{color:#b83a50;border-bottom-color:#b83a50}.ds-tab:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}"
+    },
+    {
+      "name": "使用中状态",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "局部绿色状态；试用中、试用到期与正式授权状态均保留文字，颜色不单独承载授权类型。",
+      "html": "<span class=\"ds-status\">使用中</span><div class=\"ds-status-dark\"><span class=\"ds-status\">使用中</span></div>",
+      "css": ".ds-status{display:inline-block;padding:0 7px;border:1px solid #97bf9c;border-radius:6px;background:#f3fbf3;color:#26752f;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';font-size:12px;line-height:20px}.ds-status-dark{display:inline-block;padding:16px;margin-left:8px;background:#141414}.ds-status-dark .ds-status{color:#9ee5a4;background:#11341a;border-color:#407e4a}"
+    },
+    {
+      "name": "工作区容器",
+      "kind": "card",
+      "refersTo": "workspace",
+      "description": "一个中性面容纳列表与详情；缩窄时单栏。",
+      "html": "<div class=\"ds-workspace\"><section class=\"ds-ledger\">客户列表</section><section class=\"ds-detail\">客户授权详情</section></div>",
+      "css": ".ds-workspace{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2fr);background:var(--fn-bg-container,#fff);color:var(--fn-text-primary,#111827);border:1px solid var(--fn-border-primary,#e5e7eb);border-radius:12px;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Inter\", \"Noto Sans SC\", sans-serif;font-size:14px;overflow-wrap:anywhere}.ds-ledger{min-width:0;padding:20px;border-right:1px solid var(--fn-border-primary,#e5e7eb)}.ds-detail{min-width:0;padding:24px 28px}@media(max-width:767px){.ds-workspace{grid-template-columns:minmax(0,1fr)}.ds-ledger{padding:16px;border-right:0}.ds-detail{padding:20px 16px}}"
+    },
+    {
+      "name": "客户选择行",
+      "kind": "custom",
+      "refersTo": "account-row",
+      "description": "原生按钮、aria-pressed 与共享淡色选中背景；名称与元数据可换行。",
+      "html": "<button class=\"ds-account\" type=\"button\" aria-pressed=\"true\"><strong class=\"ds-account-name\">示例客户</strong><span class=\"ds-account-meta\">已用 4 / 4 个名额</span><span class=\"ds-account-meta\">到期：2027/11/09</span></button>",
+      "css": ".ds-account{display:flex;flex-direction:column;gap:8px;width:100%;padding:16px 12px;border:0;border-bottom:1px solid var(--fn-border-primary,#e5e7eb);background:transparent;color:var(--fn-text-primary,#111827);text-align:left;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Inter\", \"Noto Sans SC\", sans-serif;cursor:pointer;overflow-wrap:anywhere;transition:background 160ms ease-out}.ds-account:hover{background:var(--fn-bg-secondary,#f7f8fa)}.ds-account[aria-pressed=true]{background:var(--fn-primary-bg,color-mix(in srgb,#e85d75 12%,transparent));border-radius:8px}.ds-account-name{font-size:15px}.ds-account-meta{font-size:13px;line-height:1.7;color:var(--fn-text-secondary,#4b5563)}.ds-account:focus-visible{outline:2px solid var(--fn-color-brand,#e85d75);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-account{transition:none}}"
+    },
+    {
+      "name": "加载状态骨架",
+      "kind": "custom",
+      "description": "列表或设备加载的行结构；语义与减少动态效果对应当前实现。",
+      "html": "<div class=\"ds-loading\" role=\"status\" aria-label=\"正在加载客户账号\" aria-busy=\"true\"><div class=\"ds-loading-row\" aria-hidden=\"true\"><div class=\"ds-skeleton-title\"></div><div class=\"ds-skeleton-line\"></div><div class=\"ds-skeleton-line\"></div></div></div>",
+      "css": ".ds-loading-row{padding:24px 0}.ds-skeleton-title,.ds-skeleton-line{position:relative;overflow:hidden;height:16px;border-radius:4px;background:rgba(0,0,0,.06)}.ds-skeleton-title{width:60%;margin-bottom:24px}.ds-skeleton-line+.ds-skeleton-line{margin-top:16px}.ds-skeleton-title::after,.ds-skeleton-line::after{content:\"\";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.06) 25%,rgba(0,0,0,.15) 37%,rgba(0,0,0,.06) 63%);background-size:400% 100%;animation:ds-loading 1.4s ease infinite}@keyframes ds-loading{0%{background-position:100% 50%}100%{background-position:0 50%}}@media(prefers-reduced-motion:reduce){.ds-loading *::after{animation:none!important}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "可读的业务台账",
+    "overview": "软件账号控制台继承共享设计的中性工作区、玫瑰色强调、系统字体和 Ant Design 控件。凯旋创智、财税管家及现有蓝色地球承担品牌识别；此处记录已实现的局部规则，不替换[共享设计记录](../../../../DESIGN.md)。\n\n界面以客户列表、授权事实和成员/设备条目建立阅读层级。浅边界与间距组织重复信息；颜色辅助选中态、主操作和状态文字。桌面并列浏览，移动端在列表与完整详情间切换。",
+    "keyCharacteristics": [
+      "中性底面与局部玫瑰色控件。",
+      "紧凑的系统排字、可换行的名称和动作。",
+      "一个滚动根容器中的列表与详情。",
+      "原生控件状态、可读说明与明确的授权文字。"
+    ],
+    "rules": [
+      {
+        "name": "The Scoped Accent Rule",
+        "body": "账号控件覆盖留在本页面；自定义底面、选中底色和焦点继续引用共享 CSS 变量。",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Ledger Rule",
+        "body": "重复客户、成员和设备条目使用留白与轻分隔线组织，覆盖内容的抽屉和确认弹层保留控件深度。",
+        "section": "elevation"
+      },
+      {
+        "name": "The Explicit Activation Rule",
+        "body": "试用转正式必须由管理员进入“开通正式权限”，设置正式截止时间并保存；普通主账号和成员不获得该操作。",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do 继承凯旋创智、财税管家、蓝色地球与共享 Ant Design 控件。",
+      "Do 保持局部说明文字可读，并同时检查浅色和深色状态。",
+      "Do 让长名称、动作组和完整成员列表在移动端连续阅读。",
+      "Do 保留加载语义、减少动态效果与状态文字。",
+      "Do 用授权类型、状态文字和“开通正式权限”明确区分试用与正式授权。"
+    ],
+    "donts": [
+      "Don't 将账号局部控件覆盖写入共享调色板。",
+      "Don't 为重复成员或设备条目添加独立装饰卡片。",
+      "Don't 用离线宽限、模型额度或资料共享的说法替代当前授权事实。",
+      "Don't 把修改期限、普通主账号权限或注册成功表述为自动转正式。"
+    ]
+  }
+}

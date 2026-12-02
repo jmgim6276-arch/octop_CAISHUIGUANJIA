@@ -1,0 +1,321 @@
+"""Private workspace overlays over an immutable, verified company resource tree.
+
+Only newly created local workspaces opt in. No links are created, and all writes
+continue into the private workspace. Shell execution materializes the resources
+it needs because ordinary OS processes cannot read a virtual overlay.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from pathlib import Path
+from typing import Any, cast
+
+from deepagents.backends.protocol import BackendProtocol
+from octop_harness.backends.local_shell import HarnessLocalShellBackend
+from octop_harness.backends.workspace import BackendWorkspace
+
+from .catalog import ContentError, content_path, parse_json, sha256
+from .storage import atomic_json, store_path
+
+
+class SharedResources:
+    def __init__(self, root: Path, workspace: Path) -> None:
+        self.path = store_path(root / "shared.json")
+        self.workspace = workspace.resolve()
+        self._stamp: int | None = None
+        self._data: dict[str, Any] = {}
+        self._lock = threading.RLock()
+
+    def data(self) -> dict[str, Any]:
+        stamp = self.path.stat().st_mtime_ns if self.path.exists() else None
+        if stamp != self._stamp:
+            self._data = parse_json(self.path.read_bytes()) if stamp else {}
+            self._stamp = stamp
+        return self._data
+
+    def relative(self, key: str) -> str:
+        raw = str(key).replace("\\", "/")
+        root = self.workspace.as_posix().rstrip("/")
+        if raw.lower().startswith(root.lower() + "/"):
+            raw = raw[len(root) + 1 :]
+        return content_path(raw.lstrip("/"))
+
+    def source(self, key: str) -> Path | None:
+        try:
+            relative = self.relative(key)
+        except ContentError:
+            return None
+        state = self.data()
+        entry = state.get("files", {}).get(relative)
+        if not entry or relative in state.get("deleted", []):
+            return None
+        private = self.private_path(relative)
+        if private.exists():
+            return None
+        root = store_path(Path(state["source"]))
+        path = root / content_path(entry["path"])
+        if path.is_symlink() or path.is_junction() or not path.resolve().is_relative_to(root):
+            raise ContentError("shared resource escaped its verified source")
+        if sha256(path.read_bytes()) != entry["sha256"]:
+            raise ContentError("shared company resource changed")
+        return path
+
+    def private_path(self, key: str) -> Path:
+        path = self.workspace / self.relative(key)
+        if not path.resolve().is_relative_to(self.workspace):
+            raise PermissionError("company resource overlay escaped its workspace")
+        return path
+
+    def prepare(self, source: Path, files: dict[str, dict[str, str]]) -> None:
+        with self._lock:
+            atomic_json(self.path, {"source": str(source), "files": files, "deleted": []})
+            self._stamp = None
+
+    def hide(self, key: str) -> None:
+        with self._lock:
+            relative = self.relative(key)
+            state = self.data()
+            deleted = set(state.get("deleted", []))
+            deleted.update(
+                path
+                for path in state.get("files", {})
+                if path == relative or path.startswith(relative.rstrip("/") + "/")
+            )
+            atomic_json(self.path, {**state, "deleted": sorted(deleted)})
+            self._stamp = None
+
+    def materialize(self, key: str | None = None) -> None:
+        """Copy only the requested subtree; private edits always take precedence."""
+        with self._lock:
+            prefix = self.relative(key) if key and key != "/" else ""
+            for relative in self.data().get("files", {}):
+                if (
+                    prefix
+                    and relative != prefix
+                    and not relative.startswith(prefix.rstrip("/") + "/")
+                ):
+                    continue
+                source = self.source(relative)
+                if source is not None:
+                    target = self.private_path(relative)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    # Exclusive create protects an external edit that raced preparation.
+                    try:
+                        with target.open("xb") as output:
+                            output.write(source.read_bytes())
+                    except FileExistsError:
+                        pass
+
+
+class SharedBackend(BackendProtocol):
+    """Backend adapter: reads fall through, mutations never touch the source."""
+
+    def __init__(self, inner: Any, resources: SharedResources) -> None:
+        self.inner = inner
+        self.resources = resources
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> Any:
+        source = self.resources.source(file_path)
+        if source is None:
+            return self.inner.read(file_path, offset=offset, limit=limit)
+        from octop_harness.backends import resolve_backend
+
+        # Reading a skill's instructions prepares its own scripts for subsequent
+        # execution. Listing skills does not use this path and stays copy-free.
+        if file_path.endswith("/SKILL.md"):
+            self.resources.materialize(file_path.rsplit("/", 1)[0])
+        backend = resolve_backend(
+            {"type": "filesystem", "root_dir": str(source.parent), "virtual_mode": True}
+        )
+        return backend.read("/" + source.name, offset=offset, limit=limit)
+
+    async def aread(self, file_path: str, offset: int = 0, limit: int = 2000) -> Any:
+        return await asyncio.to_thread(self.read, file_path, offset, limit)
+
+    def download_files(self, paths: list[str]) -> Any:
+        from deepagents.backends.protocol import FileDownloadResponse
+
+        result = []
+        for path in paths:
+            source = self.resources.source(path)
+            if source is None:
+                result.extend(self.inner.download_files([path]))
+            else:
+                result.append(FileDownloadResponse(path=path, content=source.read_bytes()))
+        return result
+
+    async def adownload_files(self, paths: list[str]) -> Any:
+        return await asyncio.to_thread(self.download_files, paths)
+
+    def write(self, file_path: str, content: str) -> Any:
+        return self.inner.write(file_path, content)
+
+    async def awrite(self, file_path: str, content: str) -> Any:
+        return await self.inner.awrite(file_path, content)
+
+    def upload_files(self, files: list[tuple[str, bytes]]) -> Any:
+        return self.inner.upload_files(files)
+
+    async def aupload_files(self, files: list[tuple[str, bytes]]) -> Any:
+        return await self.inner.aupload_files(files)
+
+    def ls(self, path: str) -> Any:
+        from deepagents.backends.protocol import LsResult
+
+        result = self.inner.ls(path)
+        rows = {row["path"]: row for row in (result.entries or [])}
+        try:
+            prefix = self.resources.relative(path).rstrip("/") + "/"
+        except ContentError:
+            prefix = ""
+        state = self.resources.data()
+        for relative in state.get("files", {}):
+            if relative in state.get("deleted", []) or not relative.startswith(prefix):
+                continue
+            suffix = relative[len(prefix) :]
+            name, _, child = suffix.partition("/")
+            key = "/" + prefix + name
+            rows.setdefault(key, {"path": key, "is_dir": bool(child), "size": 0})
+        return LsResult(entries=list(rows.values()), error=None if rows else result.error)
+
+    async def als(self, path: str) -> Any:
+        return await asyncio.to_thread(self.ls, path)
+
+    def edit(
+        self, file_path: str, old_string: str, new_string: str, replace_all: bool = False
+    ) -> Any:
+        self.resources.materialize(file_path)
+        return self.inner.edit(file_path, old_string, new_string, replace_all)
+
+    async def aedit(
+        self, file_path: str, old_string: str, new_string: str, replace_all: bool = False
+    ) -> Any:
+        return await asyncio.to_thread(self.edit, file_path, old_string, new_string, replace_all)
+
+    def delete_path(self, path: str) -> None:
+        from octop_harness.backends.utils import delete_local_path
+
+        private = self.resources.private_path(path)
+        if private.exists():
+            delete_local_path(private)
+        self.resources.hide(path)
+
+    async def adelete_path(self, path: str) -> None:
+        await asyncio.to_thread(self.delete_path, path)
+
+    def move_path(self, source: str, destination: str) -> None:
+        from octop_harness.backends.utils import move_local_path
+
+        target = self.resources.private_path(destination)
+        if target.exists() or self.resources.source(destination) is not None:
+            raise FileExistsError(destination)
+        self.resources.materialize(source)
+        private = self.resources.private_path(source)
+        move_local_path(private, target)
+        self.resources.hide(source)
+
+    async def amove_path(self, source: str, destination: str) -> None:
+        await asyncio.to_thread(self.move_path, source, destination)
+
+    def glob(self, pattern: str, path: str | None = None) -> Any:
+        self.resources.materialize(path)
+        return self.inner.glob(pattern, path)
+
+    async def aglob(self, pattern: str, path: str | None = None) -> Any:
+        return await asyncio.to_thread(self.glob, pattern, path)
+
+    def grep(
+        self,
+        pattern: str,
+        path: str | None = None,
+        glob: str | None = None,
+        *,
+        max_count: int | None = None,
+        context_lines: int = 0,
+    ) -> Any:
+        self.resources.materialize(path)
+        return self.inner.grep(
+            pattern, path, glob, max_count=max_count, context_lines=context_lines
+        )
+
+    async def agrep(
+        self,
+        pattern: str,
+        path: str | None = None,
+        glob: str | None = None,
+        *,
+        max_count: int | None = None,
+        context_lines: int = 0,
+    ) -> Any:
+        return await asyncio.to_thread(
+            self.grep, pattern, path, glob, max_count=max_count, context_lines=context_lines
+        )
+
+    def delete(self, file_path: str) -> Any:
+        from deepagents.backends.protocol import DeleteResult
+
+        self.delete_path(file_path)
+        return DeleteResult(path=file_path)
+
+    def execute(self, command: str, *, timeout: int | None = None) -> Any:
+        # Preserve existing scripts using cwd-relative paths and resource mounts.
+        # This is paid only by experts actually executing shell commands.
+        self.resources.materialize()
+        return self.inner.execute(command, timeout=timeout)
+
+    async def aexecute(self, command: str, *, timeout: int | None = None) -> Any:
+        await asyncio.to_thread(self.resources.materialize)
+        return await self.inner.aexecute(command, timeout=timeout)
+
+
+class SharedShellBackend(SharedBackend, HarnessLocalShellBackend):
+    """Retain harness shell detection and its dynamic workspace dotenv reader."""
+
+    def set_workspace_dotenv_reader(self, reader: Any) -> None:
+        self.inner.set_workspace_dotenv_reader(reader)
+
+
+def shared_backend(inner: Any, resources: SharedResources) -> SharedBackend:
+    adapter = SharedShellBackend if isinstance(inner, HarnessLocalShellBackend) else SharedBackend
+    return adapter(inner, resources)
+
+
+class SharedWorkspace(BackendWorkspace):
+    @property
+    def resources(self) -> SharedResources:
+        return cast(SharedBackend, self.backend).resources
+
+    def exists(self, path: str) -> bool:
+        key = self.system_rel(path).strip("/")
+        state = self.resources.data()
+        files = state.get("files", {})
+        deleted = set(state.get("deleted", []))
+        if any(
+            (p == key or p.startswith(key.rstrip("/") + "/")) and p not in deleted for p in files
+        ):
+            return True
+        return super().exists(path)
+
+    def materialize_local(self, path: str, *, map_system_paths: bool = True) -> Path | None:
+        key = self.system_rel(path) if map_system_paths else path
+        source = self.resources.source(key)
+        return (
+            source
+            if source is not None
+            else super().materialize_local(path, map_system_paths=map_system_paths)
+        )
+
+
+def shared_workspace(
+    backend: Any, workspace: Path, state: Path, system_files_path: str
+) -> SharedWorkspace:
+    return SharedWorkspace(
+        shared_backend(backend, SharedResources(state, workspace)),
+        workspace,
+        system_files_path=system_files_path,
+    )

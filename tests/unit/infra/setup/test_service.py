@@ -76,10 +76,11 @@ def test_render_systemd_unit_user_scope(tmp_path: Path) -> None:
     assert "--host" not in unit
 
 
-def test_render_systemd_unit_system_scope(tmp_path: Path) -> None:
-    runtime = _runtime(tmp_path)
+def test_render_systemd_unit_system_scope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    runtime = replace(_runtime(tmp_path), run_as_user="service-user")
+    monkeypatch.setattr(service_mod, "_account_home", lambda _user: tmp_path)
     unit = render_systemd_unit(runtime, user_unit=False)
-    assert f"User={getpass.getuser()}" in unit
+    assert "User=service-user" in unit
     assert 'Environment="HOME=' in unit
     assert "WantedBy=multi-user.target" in unit
     assert "OCTOP_SYSTEMD_USER=1" not in unit
@@ -95,10 +96,9 @@ def test_render_systemd_unit_system_scope_uses_runtime_scope_by_default(
     before any system unit existed, so the first install omitted ``User=`` and
     systemd ran the daemon as root.
     """
-    import getpass
-
-    user = getpass.getuser()
-    account_home = Path(pwd.getpwnam(user).pw_dir)
+    user = "service-user"
+    account_home = tmp_path / "account-home"
+    monkeypatch.setattr(service_mod, "_account_home", lambda _user: account_home)
     runtime = replace(_runtime(tmp_path), run_as_user=user, scope="system")
 
     unit = render_systemd_unit(runtime)
@@ -769,16 +769,16 @@ def test_resolve_run_as_user_root_always_returns_root(monkeypatch: pytest.Monkey
 def test_resolve_service_home_uses_passwd_not_effective_uid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """sudo install as root must still target the invoking user's ~/.octop."""
+    """sudo install as root must still target the invoking user's ~/.kxcz."""
     monkeypatch.delenv("OCTOP_HOME", raising=False)
     monkeypatch.setattr(service_mod, "is_root", lambda: True)
     monkeypatch.setenv("SUDO_USER", "ubuntu")
-    assert resolve_service_home(run_as_user="ubuntu") == Path("/home/ubuntu") / ".octop"
+    assert resolve_service_home(run_as_user="ubuntu") == Path("/home/ubuntu") / ".kxcz"
 
 
 def test_resolve_service_home_root_session(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OCTOP_HOME", raising=False)
-    assert resolve_service_home(run_as_user="root") == Path(pwd.getpwnam("root").pw_dir) / ".octop"
+    assert resolve_service_home(run_as_user="root") == Path(pwd.getpwnam("root").pw_dir) / ".kxcz"
 
 
 def test_build_runtime_root_always_system_scope(
@@ -788,7 +788,7 @@ def test_build_runtime_root_always_system_scope(
     # not a user-scope unit for the original invoker.
     root_home = tmp_path / "root-home"
     root_home.mkdir()
-    octop_bin = root_home / ".octop" / "bin" / "octop"
+    octop_bin = root_home / ".kxcz" / "bin" / "octop"
     octop_bin.parent.mkdir(parents=True)
     octop_bin.write_text("#!/bin/sh\n", encoding="utf-8")
 
@@ -896,7 +896,7 @@ def test_write_unit_sudo_path_creates_parent_dir_first(
 
     # Force the sudo branch regardless of the on-disk state of ~/Library.
     monkeypatch.setattr(service_mod, "_needs_sudo", lambda _p: True)
-    monkeypatch.setattr(service_mod, "os", _FakeOs(root=False))
+    monkeypatch.setattr(service_mod, "geteuid", lambda: 501)
     monkeypatch.setattr(service_mod, "_run_cmd", _fake_run_cmd)
 
     service_mod._write_unit(runtime)

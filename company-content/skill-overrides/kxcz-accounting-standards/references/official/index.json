@@ -1,0 +1,16 @@
+{
+  "cas-04": {
+    "url": "https://kjs.mof.gov.cn/zt/kjzzss/kuaijizhunzeshishi/200806/t20080618_46213.htm",
+    "retrieved_at": "2026-11-04T08:48:57.432126+00:00",
+    "cache_sha256": "420dba1b70b78ac6207e0a4fb7e2fc3dd54548ab02d950b1903d629f02192846",
+    "raw_sha256": "7d98f9f31039682153179a8b59b792e2384f7c88ab8c66c2e8f3f28c291992ca",
+    "kind": "official-text-extract"
+  },
+  "cas-04-depreciation": {
+    "url": "https://www.mof.gov.cn/bd/mhwzzxly/hjs/202312/t20231225_3923738.htm",
+    "retrieved_at": "2026-11-04T08:48:57.355193+00:00",
+    "cache_sha256": "6911afe6b973e12c824b0250277dca63871da284cecce4690b23853b0c6f2ebc",
+    "raw_sha256": "6ea253bd42479b1554bac6cbd0ba52d4613ed298dc5081b08a23ec1dcee10bf6",
+    "kind": "official-text-extract"
+  }
+}

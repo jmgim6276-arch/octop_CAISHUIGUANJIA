@@ -14,7 +14,7 @@ const sqliteBackupScript = "import sqlite3,sys; src=sqlite3.connect(sys.argv[1])
 
 var runSQLiteBackup = func(python, source, destination string) error {
 	cmd := exec.Command(python, "-c", sqliteBackupScript, source, destination)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	if output, err := captureProcessOutput(cmd); err != nil {
 		return fmt.Errorf("SQLite backup failed: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil
@@ -29,7 +29,7 @@ type desktopDatabaseConfig struct {
 
 func desktopSQLitePath(home string) (string, bool, error) {
 	driver := "sqlite"
-	sqlitePath := "octop.db"
+	sqlitePath := "kxcz.db"
 	configPath := filepath.Join(home, "config.json")
 	if data, err := os.ReadFile(configPath); err == nil {
 		var config desktopDatabaseConfig
@@ -98,7 +98,7 @@ func backupSQLiteBeforeUpgrade(root, currentVersion, nextVersion string) (string
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
 	name := fmt.Sprintf(
-		"octop-desktop-pre-upgrade-%s-to-%s-%s.db",
+		"kxcz-desktop-pre-upgrade-%s-to-%s-%s.db",
 		safeVersion(currentVersion),
 		safeVersion(nextVersion),
 		time.Now().UTC().Format("20060102T150405.000000000Z"),

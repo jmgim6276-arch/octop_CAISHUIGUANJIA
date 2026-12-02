@@ -198,4 +198,28 @@ describe("<SkillPackagesTab /> detail request gate", () => {
       ).toBeInTheDocument(),
     );
   });
+
+  it.each([
+    ["company-content", "skills.copyCompanyUpdateHint"],
+    ["system", "skills.copySnapshotWarning"],
+  ])(
+    "explains copy updates for packages created by %s",
+    async (creator, hint) => {
+      const user = userEvent.setup();
+      getMock.mockResolvedValue({ ...alphaDetail(), created_by: creator });
+      renderTab();
+      const copyButtons = await screen.findAllByRole("button", {
+        name: "skills.copySkills",
+      });
+      await user.click(copyButtons[0]);
+
+      const modal = within(screen.getByRole("dialog"));
+      expect(await modal.findByText(hint)).toBeInTheDocument();
+      const otherHint =
+        creator === "company-content"
+          ? "skills.copySnapshotWarning"
+          : "skills.copyCompanyUpdateHint";
+      expect(modal.queryByText(otherHint)).not.toBeInTheDocument();
+    },
+  );
 });

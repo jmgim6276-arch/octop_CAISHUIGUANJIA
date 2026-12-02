@@ -1,4 +1,4 @@
-"""Install, load, and expose plugins under ``~/.octop/plugins/``."""
+"""Install, load, and expose plugins under ``~/.kxcz/plugins/``."""
 
 from __future__ import annotations
 

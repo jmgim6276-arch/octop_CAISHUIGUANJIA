@@ -23,7 +23,7 @@ class BackupManifest:
     schema_version: int
     created_at: str
     home: str
-    db_file: str = "db/octop.db"
+    db_file: str = "db/kxcz.db"
     database_driver: str = "sqlite"
     database_dump_format: str = "sqlite_file"
     agents: list[AgentBackupEntry] = field(default_factory=list)
@@ -33,6 +33,9 @@ class BackupManifest:
     includes_plugins: bool = False
     includes_knowledge: bool = False
     includes_chats: bool = True
+    includes_customers: bool = False
+    includes_company_accounts: bool = False
+    includes_company_content: bool = False
 
     def to_json(self) -> str:
         payload: dict[str, Any] = {
@@ -50,6 +53,9 @@ class BackupManifest:
             "includes_plugins": self.includes_plugins,
             "includes_knowledge": self.includes_knowledge,
             "includes_chats": self.includes_chats,
+            "includes_customers": self.includes_customers,
+            "includes_company_accounts": self.includes_company_accounts,
+            "includes_company_content": self.includes_company_content,
             "agents": [asdict(a) for a in self.agents],
         }
         return json.dumps(payload, indent=2, ensure_ascii=False)
@@ -72,6 +78,7 @@ class BackupManifest:
             schema_version=int(data.get("schema_version", 0)),
             created_at=str(data.get("created_at", "")),
             home=str(data.get("home", "")),
+            # Archives without this field predate the company namespace.
             db_file=str(data.get("db_file", "db/octop.db")),
             database_driver=str(data.get("database_driver", "sqlite")),
             database_dump_format=str(data.get("database_dump_format", "sqlite_file")),
@@ -79,16 +86,19 @@ class BackupManifest:
             includes_config=bool(data.get("includes_config", True)),
             includes_env=bool(data.get("includes_env", False)),
             includes_skill_packages=bool(data.get("includes_skill_packages", True)),
-            # Older archives never packed ~/.octop/plugins; missing key means omit on restore.
+            # Older archives never packed ~/.kxcz/plugins; missing key means omit on restore.
             includes_plugins=(
                 bool(data["includes_plugins"]) if "includes_plugins" in data else False
             ),
-            # Older archives never packed ~/.octop/knowledge.
+            # Older archives never packed ~/.kxcz/knowledge.
             includes_knowledge=(
                 bool(data["includes_knowledge"]) if "includes_knowledge" in data else False
             ),
             # Legacy archives dumped the full database; missing key means chats are present.
             includes_chats=bool(data["includes_chats"]) if "includes_chats" in data else True,
+            includes_customers=bool(data.get("includes_customers", False)),
+            includes_company_accounts=bool(data.get("includes_company_accounts", False)),
+            includes_company_content=bool(data.get("includes_company_content", False)),
         )
 
     @classmethod

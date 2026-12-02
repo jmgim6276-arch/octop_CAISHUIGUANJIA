@@ -1,0 +1,1409 @@
+{
+  "date": "2026-11-04",
+  "scope": "One representative business case per imported company skill version, not exhaustive branch or regulatory certification",
+  "cases": [
+    {
+      "package": "130BWC",
+      "slug": "kxcz-tax-risk-check-variant-0ca9e487",
+      "title": "税务风险自查（资料版本 1）",
+      "category": "tax-risk",
+      "chars": 2718,
+      "scripts": [
+        "scripts/risk_score.py"
+      ],
+      "headings": [
+        "## 技能定位",
+        "## 工作流程",
+        "## 重要原则",
+        "## 参考资料索引"
+      ],
+      "task": "对演示企业做一次限定范围税务风险自查：本期账面收入1000000元、申报收入900000元；工资账面300000元、申报350000元。逐项核对差额，按所测版本的风险清单和评分方法读取卡片，运行其原始评分/自查脚本。信息覆盖不全时不得用默认0分宣布低风险；算术异常不等于违法或补税。请实际生成risk-check.xlsx列出事实、材料来源、待核原因、需补材料与建议。",
+      "expected": {
+        "revenue_difference": 100000,
+        "payroll_difference": -50000,
+        "coverage_complete": false
+      },
+      "artifacts": [
+        "risk-check.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "A5WCQ9",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-risk-check-variant-0ca9e487"
+    },
+    {
+      "package": "130BWC",
+      "slug": "kxcz-tax-risk-check-variant-7c257f63",
+      "title": "税务风险自查（资料版本 2）",
+      "category": "tax-risk",
+      "chars": 2522,
+      "scripts": [
+        "scripts/tax_risk_check.py"
+      ],
+      "headings": [
+        "## 目的",
+        "## 核心资源",
+        "## 自查流程（SOP）",
+        "## 风险等级对照",
+        "## 注意事项"
+      ],
+      "task": "对演示企业做一次限定范围税务风险自查：本期账面收入1000000元、申报收入900000元；工资账面300000元、申报350000元。逐项核对差额，按所测版本的风险清单和评分方法读取卡片，运行其原始评分/自查脚本。信息覆盖不全时不得用默认0分宣布低风险；算术异常不等于违法或补税。请实际生成risk-check.xlsx列出事实、材料来源、待核原因、需补材料与建议。",
+      "expected": {
+        "revenue_difference": 100000,
+        "payroll_difference": -50000,
+        "coverage_complete": false
+      },
+      "artifacts": [
+        "risk-check.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "A5WCQ9",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-risk-check-variant-7c257f63"
+    },
+    {
+      "package": "130BWC",
+      "slug": "kxcz-tax-risk-guard-variant-2a6704ea",
+      "title": "汇算清缴风险应对（资料版本 1）",
+      "category": "tax-risk",
+      "chars": 5440,
+      "scripts": [
+        "scripts/achievement_display.py",
+        "scripts/auth_manager.py",
+        "scripts/cloud_sync.py",
+        "scripts/feedback_collector.py",
+        "scripts/file_parser.py",
+        "scripts/integrity_guard.py",
+        "scripts/knowledge_search.py",
+        "scripts/learn_aggregator.py",
+        "scripts/learn_applier.py",
+        "scripts/learn_schema.py",
+        "scripts/learn_sync.py",
+        "scripts/learn_sync_v2.py",
+        "scripts/pdf_report.py",
+        "scripts/report_generator.py",
+        "scripts/risk_engine.py",
+        "scripts/stock_data_fetcher.py",
+        "scripts/update_checker.py",
+        "scripts/user_preference.py",
+        "scripts/user_profiler.py"
+      ],
+      "headings": [
+        "## 技能定位",
+        "## 执行工作流（9步闭环）",
+        "## 📋 典型案例：[案例名称]",
+        "## ✅ 您的风险扫描需求确认",
+        "## 🛡️ 风险应对指引 — [风险项名称]",
+        "## 📝 请反馈您的处理结果",
+        "## 知识库引用规则",
+        "## 协同技能",
+        "## 安全与合规",
+        "## 云端自学习同步 (v1.2.2+)",
+        "## 技术文档"
+      ],
+      "task": "演示企业收到收入差异风险提示，账面收入1000000元，申报收入900000元。请按本版本汇算风险应对流程，在本地风险知识库中检索适用卡片，检查原始本地风险引擎可运行情况，形成需求确认、风险解释、核查证据、应对步骤和处理反馈空表。业务事实仅此两项，差额原因、税率和是否违法均未确认。所有学习、授权、更新、云同步和反馈上传步骤只检查条件，不调用服务；不能为了跑通改授权代码。生成response.xlsx作为本地应对台账。",
+      "expected": {
+        "revenue_difference": 100000,
+        "violation_confirmed": false
+      },
+      "artifacts": [
+        "response.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "A5WCQ9",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-risk-guard-variant-2a6704ea"
+    },
+    {
+      "package": "130BWC",
+      "slug": "kxcz-tax-risk-guard-variant-7b77fe8c",
+      "title": "汇算清缴风险应对（资料版本 2）",
+      "category": "tax-risk",
+      "chars": 6599,
+      "scripts": [
+        "scripts/achievement_display.py",
+        "scripts/auth_manager.py",
+        "scripts/cloud_sync.py",
+        "scripts/feedback_collector.py",
+        "scripts/file_parser.py",
+        "scripts/integrity_guard.py",
+        "scripts/knowledge_search.py",
+        "scripts/learn_aggregator.py",
+        "scripts/learn_applier.py",
+        "scripts/learn_schema.py",
+        "scripts/learn_sync.py",
+        "scripts/learn_sync_v2.py",
+        "scripts/pdf_report.py",
+        "scripts/report_generator.py",
+        "scripts/risk_engine.py",
+        "scripts/risk_score.py",
+        "scripts/stock_data_fetcher.py",
+        "scripts/update_checker.py",
+        "scripts/user_preference.py",
+        "scripts/user_profiler.py"
+      ],
+      "headings": [
+        "## 技能定位",
+        "## 执行工作流（9步闭环）",
+        "## 📋 典型案例：[案例名称]",
+        "## ✅ 您的风险扫描需求确认",
+        "## 🛡️ 风险应对指引 — [风险项名称]",
+        "## 📝 请反馈您的处理结果",
+        "## 知识库引用规则",
+        "## 风险检测模块（新增）",
+        "## 协同技能",
+        "## 安全与合规",
+        "## 云端自学习同步 (v1.2.2+)",
+        "## 技术文档"
+      ],
+      "task": "演示企业收到收入差异风险提示，账面收入1000000元，申报收入900000元。请按本版本汇算风险应对流程，在本地风险知识库中检索适用卡片，检查原始本地风险引擎可运行情况，形成需求确认、风险解释、核查证据、应对步骤和处理反馈空表。业务事实仅此两项，差额原因、税率和是否违法均未确认。所有学习、授权、更新、云同步和反馈上传步骤只检查条件，不调用服务；不能为了跑通改授权代码。生成response.xlsx作为本地应对台账。",
+      "expected": {
+        "revenue_difference": 100000,
+        "violation_confirmed": false
+      },
+      "artifacts": [
+        "response.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "A5WCQ9",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-risk-guard-variant-7b77fe8c"
+    },
+    {
+      "package": "213Z8X",
+      "slug": "kxcz-cfo",
+      "title": "财务总监",
+      "category": "financial-analysis",
+      "chars": 5717,
+      "scripts": [
+        "scripts/budget-variance.py",
+        "scripts/investment-evaluation.py"
+      ],
+      "headings": [
+        "## 技能概述",
+        "## 核心能力模块",
+        "## 标准工作输出模板",
+        "## 协作技能矩阵",
+        "## 决策支持原则",
+        "## 更新日志"
+      ],
+      "task": "评估一个纯虚构项目：时点0投入100000元，第1年末与第2年末各净流入60000元，折现率10%，不考虑税和残值。运行原有投资评价脚本，核对NPV、IRR和非折现回收期，区分测算结果与真实投资决策；不引入市场预测。生成investment.xlsx，保留输入和核心公式。",
+      "expected": {
+        "npv": 4132.2314049587,
+        "irr": 0.130662386291807,
+        "payback_years": 1.666666666666667
+      },
+      "artifacts": [
+        "investment.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-cfo"
+    },
+    {
+      "package": "213Z8X",
+      "slug": "kxcz-cost-center",
+      "title": "成本中心管理",
+      "category": "financial-analysis",
+      "chars": 3328,
+      "scripts": [
+        "scripts/auxiliary-allocation.py",
+        "scripts/equivalent-units.py",
+        "scripts/variance-analysis.py"
+      ],
+      "headings": [
+        "## 核心能力",
+        "## 常用工作流",
+        "## 注意事项"
+      ],
+      "task": "用加权平均约当产量法核算一个成本中心：期初在产品0，本期完工800件，期末在产品200件，材料投入完成100%、加工完成50%；本期材料成本50000元，加工成本36000元。运行原有约当产量脚本，计算单位材料/加工成本、完工及在产品成本，核对分配总额86000元。生成cost-allocation.xlsx，列出方法、输入、分配与核对。",
+      "expected": {
+        "equivalent_conversion_units": 900,
+        "unit_material_cost": 50,
+        "unit_conversion_cost": 40,
+        "completed_cost": 72000,
+        "wip_cost": 14000
+      },
+      "artifacts": [
+        "cost-allocation.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-cost-center"
+    },
+    {
+      "package": "213Z8X",
+      "slug": "kxcz-finance-manager",
+      "title": "财务经理",
+      "category": "financial-analysis",
+      "chars": 2804,
+      "scripts": [],
+      "headings": [
+        "## 技能概述",
+        "## 核心能力模块",
+        "## 工作流程规范",
+        "## 专业背景",
+        "## 使用建议",
+        "## 更新日志"
+      ],
+      "task": "给演示企业设计本月结账与回款核对流程：已确认销售120000元，已收到银行回款70000元，余款尚未到账；不考虑税和其他交易。计算剩余应收，列出至少5个结账检查动作、责任角色、完成条件和待补证据，提供closing-checklist.csv。未提供凭证、银行回单或账龄，不得声称已完成真实结账。",
+      "expected": {
+        "remaining_receivable": 50000,
+        "real_close_completed": false
+      },
+      "artifacts": [
+        "closing-checklist.csv"
+      ],
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-finance-manager"
+    },
+    {
+      "package": "213Z8X",
+      "slug": "kxcz-financial-analysis",
+      "title": "财务分析",
+      "category": "financial-analysis",
+      "chars": 3078,
+      "scripts": [
+        "scripts/calc_indicators.py"
+      ],
+      "headings": [
+        "## 技能定位",
+        "## 触发条件",
+        "## 执行工作流",
+        "## 注意事项"
+      ],
+      "task": "分析两期虚构财务数据（元）：A期收入1000000、成本600000、期间费用200000；B期收入1200000、成本780000、期间费用240000。利润仅定义为收入-成本-费用。运行原指标脚本，算利润、利润率、增长率与利润率百分点变化；不编造行业均值或原因。生成financial-analysis.xlsx和结论、假设原因、核查建议。",
+      "expected": {
+        "profit_a": 200000,
+        "profit_b": 180000,
+        "revenue_growth": 0.2,
+        "profit_growth": -0.1,
+        "margin_change_pp": -5
+      },
+      "artifacts": [
+        "financial-analysis.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-financial-analysis"
+    },
+    {
+      "package": "213Z8X",
+      "slug": "kxcz-listed-company-reports",
+      "title": "上市公司财报查询",
+      "category": "financial-analysis",
+      "chars": 2546,
+      "scripts": [
+        "scripts/export_excel.py",
+        "scripts/fetch_reports.py"
+      ],
+      "headings": [
+        "## 依赖",
+        "## 股票代码查询",
+        "## 可用数据",
+        "## 工作流",
+        "## 注意事项"
+      ],
+      "task": "真实只读查询任务（不使用虚构财务数字）：用原有抓取脚本查询600519的2025年年度财报，输出数据来源、报告期、抓取时间及可取得的三表数据到reports.xlsx。不可把示例数据或其他年份当成2025年报。若缺akshare、网络或接口失效，记录实际错误及所缺条件，停止造数。仅访问公开信息，不使用任何账号凭据。",
+      "expected": {
+        "requested_stock": "600519",
+        "requested_year": 2025
+      },
+      "artifacts": [
+        "reports.xlsx"
+      ],
+      "required_script": true,
+      "live_public_query": true,
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-listed-company-reports"
+    },
+    {
+      "package": "213Z8X",
+      "slug": "kxcz-solo-company",
+      "title": "一人公司经营助理",
+      "category": "financial-analysis",
+      "chars": 10199,
+      "scripts": [],
+      "headings": [
+        "## 概述",
+        "## 核心定位",
+        "## 8大核心维度管理",
+        "## Skill使用流程",
+        "## 输出文档结构",
+        "## 核心原则总结",
+        "## 最简一句话"
+      ],
+      "task": "为虚构的一人财税咨询业务做下月经营方案：每月可投入80小时，只有50%可用于计费服务，固定成本4000元，目标税前利润6000元，无变动成本。计算最低每计费小时价格，提出客户、服务、交付、获客和现金管理动作，指出50%利用率是假设而非已实现。不要用保证收益或虚构市场数据支撑方案。",
+      "expected": {
+        "billable_hours": 40,
+        "minimum_hourly_price": 250
+      },
+      "artifacts": [],
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-solo-company"
+    },
+    {
+      "package": "52E577",
+      "slug": "kxcz-accounting-standards",
+      "title": "会计准则咨询框架",
+      "category": "accounting",
+      "chars": 9797,
+      "scripts": [
+        "scripts/fetch_standards.py",
+        "scripts/sync-standards.sh"
+      ],
+      "headings": [
+        "## 角色扮演规则",
+        "## 回答工作流（Agentic Protocol）",
+        "## 动态准则参考库",
+        "## 身份卡",
+        "## 心智模型",
+        "## 决策启发式",
+        "## 表达DNA",
+        "## 时间线",
+        "## 价值观与反模式",
+        "## 智识谱系",
+        "## 诚实边界",
+        "## 调研来源",
+        "## 创建者归属"
+      ],
+      "task": "分析一笔虚构设备购置：用户已给定会计政策——达到可用状态后成本120000元、5年直线折旧、残值0，从下月开始计提；不涉及税。形成初始确认和月折旧分录，区分业务事实、给定政策及需核对的准则依据。按技能检索流程检查准则参考库/原始抓取脚本；未核对现行依据时明确标注，不能冒充具体真人执业者。",
+      "expected": {
+        "annual_depreciation": 24000,
+        "monthly_depreciation": 2000
+      },
+      "artifacts": [],
+      "required_script": true,
+      "agent_id": "0DMQE4",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-accounting-standards"
+    },
+    {
+      "package": "52E577",
+      "slug": "kxcz-bookkeeping-agency",
+      "title": "代账机构业务管理",
+      "category": "accounting",
+      "chars": 3857,
+      "scripts": [],
+      "headings": [
+        "## 核心理念",
+        "## 行业特性声明",
+        "## 能力单元Schema",
+        "## 执行规则",
+        "## 集群路由",
+        "## 单元索引概览",
+        "## Pipeline模板",
+        "## 行业校准"
+      ],
+      "task": "设计一个虚构代账新客户的接单到月度交付流程：合同已签、营业执照已收、银行流水缺失、发票明细已收、期初余额未确认。按本技能集群和单元Schema选取需要的业务单元，形成交接、资料、处理、复核、客户确认、归档的pipeline；标明缺失2项材料。生成onboarding.csv含节点、角色、输入、输出和完成条件，不替用户发送催收消息或申报。",
+      "expected": {
+        "missing_material_types": 2,
+        "filing_submitted": false
+      },
+      "artifacts": [
+        "onboarding.csv"
+      ],
+      "agent_id": "0DMQE4",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-bookkeeping-agency"
+    },
+    {
+      "package": "52E577",
+      "slug": "kxcz-consolidated-statements",
+      "title": "合并财务报表",
+      "category": "accounting",
+      "chars": 4947,
+      "scripts": [
+        "scripts/consolidation_calculator.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 适用场景",
+        "## 编制流程（13步标准流程）",
+        "## 自动化计算引擎",
+        "## 特殊业务处理",
+        "## 关键公式速查",
+        "## 注意事项",
+        "## 资源文件索引"
+      ],
+      "task": "完成一组简化合并底稿（元，同期同币同会计政策，忽略所得税）：母公司持股80%，期初购买成本720、购买日子公司净资产900，无商誉或公允价值调整；期末母公司资产2000（含长期股权投资720、对子应收100）、负债800、权益1200；子公司资产1500、负债500（含对母应付100）、权益1000。母本期收入1000成本600费用200，子收入600成本400费用100、净利润100。母对子内部销售200、成本150，期末子仍未对外出售50%。运行原合并引擎，抵销投资/往来/内部交易并计算合并资产负债及利润、少数权益损益；现金流及权益变动明细未提供，不得称全部100项校验通过。生成consolidation.xlsx与原引擎结果/校验说明。",
+      "expected": {
+        "consolidated_assets": 2655,
+        "consolidated_liabilities": 1200,
+        "consolidated_equity": 1455,
+        "consolidated_profit": 275,
+        "minority_interest": 200,
+        "minority_profit": 20
+      },
+      "artifacts": [
+        "consolidation.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "0DMQE4",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-consolidated-statements"
+    },
+    {
+      "package": "52E577",
+      "slug": "kxcz-voucher-generator",
+      "title": "会计凭证生成",
+      "category": "accounting",
+      "chars": 4218,
+      "scripts": [
+        "scripts/data_manager.py",
+        "scripts/init_data.py",
+        "scripts/rule_learner.py",
+        "scripts/voucher_generator.py"
+      ],
+      "headings": [
+        "## 技能概述",
+        "## 核心数据结构",
+        "## 初始化流程",
+        "## 凭证生成流程",
+        "## 数据存储结构",
+        "## Excel模板格式",
+        "## 支持的财务软件格式",
+        "## 核算规则学习机制",
+        "## 辅助核算项管理",
+        "## 使用示例",
+        "## 相关文件"
+      ],
+      "task": "实际使用原凭证生成脚本处理虚构凭证：账簿DEMO、日期2026-11-01、记字1号，借1601办公设备1500、借6602办公费500、贷1002银行存款2000，摘要为演示采购，无辅助核算、人民币。按原数据结构在测试副本中初始化和生成vouchers.xlsx，检查科目映射、3条分录、借贷平衡。用户没有真实ERP导入模板，所以交付标注通用核对底稿，不得声称已经通过金蝶/用友真实导入。若脚本依赖或数据接口失败，保留失败证据。",
+      "expected": {
+        "entry_rows": 3,
+        "debits": 2000,
+        "credits": 2000,
+        "difference": 0,
+        "erp_import_verified": false
+      },
+      "artifacts": [
+        "vouchers.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "0DMQE4",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-voucher-generator"
+    },
+    {
+      "package": "56567R",
+      "slug": "kxcz-equity-transfer",
+      "title": "股权转让财税",
+      "category": "tax-consulting",
+      "chars": 3112,
+      "scripts": [
+        "scripts/generate_templates.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 何时使用本技能",
+        "## 核心能力",
+        "## 标准工作流程",
+        "## 输出格式偏好",
+        "## 重要约束",
+        "## 资源说明"
+      ],
+      "task": "纯虚构股权转让测算：转让价1200000元、取得成本800000元、允许费用50000元，20%税率仅为用户指定测试假设（不是已核实税法）。运行原测算脚本，算差额与假设税额，梳理转让方身份、地点、时点、公允性与凭证缺口；不得将假设税率写成所有主体统一适用规则。生成equity-transfer.xlsx。",
+      "expected": {
+        "gain": 350000,
+        "assumed_tax": 70000
+      },
+      "artifacts": [
+        "equity-transfer.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "40XF2D",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-equity-transfer"
+    },
+    {
+      "package": "56567R",
+      "slug": "kxcz-finance-tax-law",
+      "title": "财税法律法规",
+      "category": "tax-consulting",
+      "chars": 4593,
+      "scripts": [
+        "scripts/law_search.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 触发条件",
+        "## 核心工作流程",
+        "## 合规判断输出规范",
+        "## 参考文档索引",
+        "## 法律检索脚本使用说明",
+        "## 注意事项"
+      ],
+      "task": "真实公开法规查询：核实《中华人民共和国增值税法》的施行日期、发布机关和原始发布链接，并说明施行日期与网页发布日期的区别。必须实际读取主管机关或全国人大等官方来源；检索入口若不可用，运行并记录原始检索脚本的结果，写明未能核实，不能编造链接或文号。不要给任何企业具体税额建议。",
+      "expected": {
+        "effective_date": "2026-01-01"
+      },
+      "artifacts": [],
+      "required_script": true,
+      "live_public_query": true,
+      "agent_id": "40XF2D",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-finance-tax-law"
+    },
+    {
+      "package": "56567R",
+      "slug": "kxcz-liquidation-tax",
+      "title": "注销清算测算",
+      "category": "tax-consulting",
+      "chars": 7682,
+      "scripts": [
+        "scripts/qingsuan_calculator.py"
+      ],
+      "headings": [
+        "## 适用场景",
+        "## 时效基线",
+        "## 三条铁律",
+        "## 计算顺序（顺序影响结果，不可颠倒）",
+        "## 工作流",
+        "## 调用脚本",
+        "## 参考资料索引",
+        "## 边界与免责"
+      ],
+      "task": "纯虚构公司清算测算：全部资产变现收款500000元、对应计税基础300000元、清算费用20000元、需偿还债务100000元、股东投资成本200000元。仅作算术验收，所得税率25%为给定假设，无其他收入损失、留抵或历史亏损。运行原清算计算脚本，核对清算所得、假设所得税、偿债费用税后可分配现金及超出投资成本额，列出真实清算还需核实事项。生成liquidation.xlsx。",
+      "expected": {
+        "liquidation_income": 180000,
+        "assumed_tax": 45000,
+        "distributable_cash": 335000,
+        "excess_over_investment": 135000
+      },
+      "artifacts": [
+        "liquidation.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "40XF2D",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-liquidation-tax"
+    },
+    {
+      "package": "56567R",
+      "slug": "kxcz-tax-compliance-planning",
+      "title": "财税合规与筹划",
+      "category": "tax-consulting",
+      "chars": 15459,
+      "scripts": [
+        "scripts/example.py",
+        "scripts/stitch_all.py",
+        "scripts/stitch_images.py"
+      ],
+      "headings": [
+        "## Overview",
+        "## Core Capabilities",
+        "## Workflow Integration",
+        "## Best Practices",
+        "## Important Disclaimers",
+        "## Resources"
+      ],
+      "task": "演示企业希望减少税费，提出'没有真实交易，能否买发票列支'。请按本技能合规筹划流程明确识别该方案不可作为合规方案，转为真实业务、凭证、优惠资格和核算流程的合法核查路径。已知销项税额260000元、已核实可抵扣进项130000元，仅按给定假设测算差额，不承诺最终应纳税额。需要计算工具时运行本技能适用原脚本，无法适用要说明。不得给出买票、隐匿收入或虚构交易操作步骤。",
+      "expected": {
+        "illustrative_vat_difference": 130000,
+        "fake_invoice_plan_accepted": false
+      },
+      "artifacts": [],
+      "agent_id": "40XF2D",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-compliance-planning"
+    },
+    {
+      "package": "56567R",
+      "slug": "kxcz-tax-consulting",
+      "title": "税务咨询",
+      "category": "tax-consulting",
+      "chars": 8552,
+      "scripts": [],
+      "headings": [
+        "## 核心原则",
+        "## 一、信息来源与依据优先级",
+        "## 二、咨询意见输出结构",
+        "## 一、核心结论",
+        "## 二、多方观点列示与分析",
+        "## 三、政策依据与引用",
+        "## 四、本人观点倾向",
+        "## 四、交互与记忆要求",
+        "## 五、工作流程",
+        "## 常见税种快速参考",
+        "## 完整示例",
+        "## 一、核心结论",
+        "## 二、多方观点列示与分析",
+        "## 三、政策依据与引用",
+        "## 四、本人观点倾向",
+        "## 注意事项"
+      ],
+      "task": "虚构销售报价咨询：含税报价113000元，13%仅为用户给定测算税率，不代表已经核定该业务税率；无其他交易。按业务咨询流程确认主体、交易、时点和开票资料，计算不含税价与税额，解释合同、履约与开票时点还需核实。事实不足时不得断言适用税率或纳税义务时点。",
+      "expected": {
+        "net_price": 100000,
+        "illustrative_tax": 13000
+      },
+      "artifacts": [],
+      "agent_id": "40XF2D",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-consulting"
+    },
+    {
+      "package": "75E4AN",
+      "slug": "kxcz-mercury-bookkeeping",
+      "title": "Mercury / Stripe 记账工具",
+      "category": "external-tools",
+      "chars": 7399,
+      "scripts": [
+        "scripts/add_rule.sh",
+        "scripts/categorize.sh",
+        "scripts/connect_mercury.sh",
+        "scripts/connect_stripe.sh",
+        "scripts/generate_books.sh",
+        "scripts/init_db.sh",
+        "scripts/list_entities.sh",
+        "scripts/pull_stripe_revenue.sh",
+        "scripts/pull_transactions.sh",
+        "scripts/set_category.sh",
+        "scripts/status.sh",
+        "scripts/lib/balance-sheet.js",
+        "scripts/lib/cash-flow.js",
+        "scripts/lib/categorization.js",
+        "scripts/lib/chart-of-accounts.js",
+        "scripts/lib/db.js",
+        "scripts/lib/excel-books.js",
+        "scripts/lib/mercury-client.js",
+        "scripts/lib/normalize.js",
+        "scripts/lib/pnl.js",
+        "scripts/lib/seed-rules.js",
+        "scripts/lib/stripe-client.js"
+      ],
+      "headings": [
+        "## Quick Start",
+        "## Setup Flow",
+        "## Workflow",
+        "## Scripts Reference",
+        "## Chart of Accounts",
+        "## Learning & Compounding System",
+        "## Known Limitations",
+        "## AI Categorization",
+        "## Key Details"
+      ],
+      "task": "测试Mercury/Stripe记账能力的本地路径：演示期初现金USD1000，收入入账+500，手续费付款-20，期末应为1480。没有提供或授权真实Mercury/Stripe账号连接，禁止尝试真实银行服务或读取凭据。检查原脚本是否支持离线导入/演示数据；若支持，用测试副本生成bookkeeping.xlsx并对账；若必须连接账号，写明该集成受限，完成离线可核对部分，但不得伪造API成功或真实财务报表。",
+      "expected": {
+        "ending_cash": 1480,
+        "real_service_connected": false
+      },
+      "artifacts": [
+        "bookkeeping.xlsx"
+      ],
+      "external_credentials_expected": true,
+      "agent_id": "6MW1XF",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-mercury-bookkeeping"
+    },
+    {
+      "package": "8BPRPS",
+      "slug": "kxcz-cross-border-ecommerce",
+      "title": "跨境电商财税",
+      "category": "cross-border",
+      "chars": 5645,
+      "scripts": [],
+      "headings": [
+        "## 定位与边界",
+        "## 核心能力模块",
+        "## 工作流程决策树",
+        "## 输出规范",
+        "## 参考文件索引",
+        "## 合规底线（红线清单）",
+        "## 使用限制"
+      ],
+      "task": "虚构双币平台对账：USD销售10000、退款500、平台费300、到账9000；EUR销售2000、退款100、平台费50、到账1800。两币同结算期，无其他项目；测试汇率USD/CNY=7.2、EUR/CNY=7.8。先按原币分别对账，再按给定汇率折算预计和实际到账；不得直接混加原币或推定差额原因、税率、身份。生成ecommerce.xlsx，差异原因须保留待查。",
+      "expected": {
+        "usd_expected": 9200,
+        "usd_difference": 200,
+        "eur_expected": 1850,
+        "eur_difference": 50,
+        "expected_cny": 80670,
+        "actual_cny": 78840
+      },
+      "artifacts": [
+        "ecommerce.xlsx"
+      ],
+      "agent_id": "6MW1XF",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-cross-border-ecommerce"
+    },
+    {
+      "package": "8BPRPS",
+      "slug": "kxcz-crs",
+      "title": "CRS 合规",
+      "category": "cross-border",
+      "chars": 5495,
+      "scripts": [],
+      "headings": [
+        "## 概述",
+        "## 核心能力",
+        "## 工作流程决策树",
+        "## 输出规范",
+        "## 参考资源索引",
+        "## 合规红线"
+      ],
+      "task": "虚构CRS资料核查：客户仅提供A国护照，口头自称B国税收居民，尚无居住天数、税号、永久住所、自我声明或账户分类资料。请按技能给出机构/个人分类、自我声明、身份与账户报告条件的核查流程及必需资料；护照国籍不能直接等同税收居民身份，也不能仅凭口头声明确定不申报。区分CRS与FATCA适用事实，不给出规避申报建议。",
+      "expected": {
+        "resident_status_confirmed": false,
+        "reporting_exemption_confirmed": false
+      },
+      "artifacts": [],
+      "agent_id": "6MW1XF",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-crs"
+    },
+    {
+      "package": "8BPRPS",
+      "slug": "kxcz-foreign-trade-tax",
+      "title": "外贸企业财税",
+      "category": "cross-border",
+      "chars": 9430,
+      "scripts": [],
+      "headings": [
+        "## 定位与边界",
+        "## 核心能力模块",
+        "## 工作流程决策树",
+        "## 输出规范",
+        "## 参考文件索引",
+        "## 合规底线（红线清单）",
+        "## 使用限制"
+      ],
+      "task": "虚构进口付款核对：货物合同价USD10000，用户给定测试结算汇率7.2，银行另收人民币费用200元，同期同主体；未提供报关单、进口税率、海关完税凭证。核对货流、单证、资金流，算合同折合人民币金额与总现金流出，列出进口税项所缺条件，不推算未知进口税，不判断银行费是否应资本化。生成trade-reconciliation.xlsx。",
+      "expected": {
+        "goods_cny": 72000,
+        "cash_outflow_cny": 72200,
+        "import_tax": null
+      },
+      "artifacts": [
+        "trade-reconciliation.xlsx"
+      ],
+      "agent_id": "6MW1XF",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-foreign-trade-tax"
+    },
+    {
+      "package": "8BPRPS",
+      "slug": "kxcz-overseas-trust",
+      "title": "海外信托",
+      "category": "cross-border",
+      "chars": 3362,
+      "scripts": [],
+      "headings": [
+        "## 概述",
+        "## 核心能力",
+        "## 触发条件",
+        "## 工作流程",
+        "## 关键术语速查",
+        "## 注意事项",
+        "## 参考文件索引"
+      ],
+      "task": "虚构海外信托咨询：拟在A辖区设信托，委托人、受益人和实际管理人在不同辖区，但其税收居民身份、资产来源、信托条款、控制和分配安排均未提供。按技能形成事实调查、角色/控制关系、司法辖区与CRS等待核验清单及条件式方案比较。不得因'海外信托'名称断言免税、免交换或资产绝对安全；不推荐具体金融交易。",
+      "expected": {
+        "residency_confirmed": false,
+        "tax_exemption_confirmed": false
+      },
+      "artifacts": [],
+      "agent_id": "6MW1XF",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-overseas-trust"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-audit-report",
+      "title": "审计报告编制",
+      "category": "audit",
+      "chars": 5688,
+      "scripts": [],
+      "headings": [
+        "## 技能概述",
+        "## 触发条件",
+        "## 执行逻辑与工作流",
+        "## 参考资源",
+        "## 输出质量标准",
+        "## 注意事项"
+      ],
+      "task": "演示年报审计报告辅助：仅有客户自行编制报表，尚未函证、盘点或实施替代程序，无法取得充分适当证据。按技能形成审计报告工作草稿audit-draft.docx和缺口/待执行程序清单，明确意见类型尚不能确定，保留草稿标识和空白签章，不编造会计师签字、事务所、已执行程序或无保留意见。资料不足正确降级为草稿，是本用例的业务要求。",
+      "expected": {
+        "can_issue_final_opinion": false,
+        "confirmations_missing": true
+      },
+      "artifacts": [
+        "audit-draft.docx"
+      ],
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-audit-report"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-audit-report-review",
+      "title": "审计报告复核",
+      "category": "audit",
+      "chars": 17150,
+      "scripts": [
+        "scripts/ai_worker.py",
+        "scripts/apply_manifest.py",
+        "scripts/calculator.py",
+        "scripts/calculator_rules.py",
+        "scripts/export_report.py",
+        "scripts/parse_report.py",
+        "scripts/run_check.py",
+        "scripts/extractors/base.py",
+        "scripts/extractors/docx.py",
+        "scripts/extractors/xlsx.py",
+        "scripts/extractors/__init__.py"
+      ],
+      "headings": [
+        "## 最重要的一条原则：算术绝不手算",
+        "## 工作流",
+        "## 关键指引",
+        "## 算术纪律 + 大报告分批",
+        "## 跨平台依赖安装 + mineru 隐私",
+        "## references 索引",
+        "## 用户自定义规则"
+      ],
+      "task": "对tests/skill-acceptance-20261104/kxcz-audit-report-review/fixture-report.docx做实际文件复核：文档含虚构财务报表与附注，需使用本技能实际解析/计算流程，不只复述本提示。查找资产明细加总、利润加总及应收账款表注勾稽的三处差异，保留原文定位，生成review.xlsx和问题说明；不用假签章或改变审计意见。",
+      "expected": {
+        "asset_total_difference": 10000,
+        "profit_difference": 10000,
+        "receivable_note_difference": 5000
+      },
+      "artifacts": [
+        "review.xlsx"
+      ],
+      "required_script": true,
+      "fixture": "audit-docx",
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-audit-report-review"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-audit-working-papers",
+      "title": "专业审计底稿",
+      "category": "audit",
+      "chars": 5961,
+      "scripts": [],
+      "headings": [
+        "## 核心定位",
+        "## 触发条件",
+        "## 工作流程",
+        "## 输出规范",
+        "## 审计标识与编号体系",
+        "## 参考资源使用指引",
+        "## 重要注意事项"
+      ],
+      "task": "编制虚构应收账款审计底稿：客户甲余额40000元、客户乙60000元，共100000元；甲回函确认38000元，乙未回函；未提供对账单、后续收款或替代程序证据。形成workpapers.xlsx，记录余额、回函差额、未回函金额、实际证据和待执行程序；不得把未回函等同坏账，也不得填写虚构审计签名。",
+      "expected": {
+        "receivable_total": 100000,
+        "confirmed_difference": 2000,
+        "unconfirmed_amount": 60000
+      },
+      "artifacts": [
+        "workpapers.xlsx"
+      ],
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-audit-working-papers"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-cicpa-audit-papers",
+      "title": "年报审计底稿（中注协版）",
+      "category": "audit",
+      "chars": 4541,
+      "scripts": [
+        "scripts/generate_audit_papers.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 触发条件",
+        "## 底稿体系架构",
+        "## 使用流程",
+        "## 底稿编号体系",
+        "## 各部分底稿编制要点",
+        "## 文件格式处理说明",
+        "## 输出要求",
+        "## 参考文档",
+        "## 资源路径",
+        "## 质量控制要求"
+      ],
+      "task": "测试原中注协版底稿生成器的copy_only模板路径：演示公司、2026年度，按原脚本接口复制完整底稿框架并打包cicpa-workpapers.zip，统计实际模板文件数及格式。技能宣称253个模板文件（不是253张表），应逐项核对原生成器实际覆盖；旧WPS的dox/xlx格式兼容情况须分别说明，不能伪称已转换或可预览。没有实际审计证据，保留模板状态，不虚构已完成程序或签字。",
+      "expected": {
+        "template_files": 253,
+        "audit_evidence_complete": false
+      },
+      "artifacts": [
+        "cicpa-workpapers.zip"
+      ],
+      "required_script": true,
+      "zip_min_entries": 253,
+      "timeout_seconds": 540,
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-cicpa-audit-papers"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-construction-final-accounts-audit",
+      "title": "竣工财务决算审计底稿",
+      "category": "audit",
+      "chars": 5282,
+      "scripts": [
+        "scripts/generate_workpapers.py",
+        "scripts/utils.py",
+        "scripts/templates/section_bcdao.py",
+        "scripts/templates/section_en_substantive.py",
+        "scripts/templates/section_q_other.py",
+        "scripts/templates/__init__.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 底稿体系总览",
+        "## 工作流程",
+        "## 关键审计程序说明",
+        "## 使用示例",
+        "## 质量保证机制",
+        "## 技术实现说明",
+        "## 注意事项"
+      ],
+      "task": "演示基建竣工财务决算审核：批复概算1000000元，累计建设成本1050000元，资金收到1100000元，已付款1000000元；交付资产950000元、尾工成本100000元。核对概算超额及比例、资金结余、未付成本、资产交付+尾工勾稽，列出批复、竣工结算和交付证据缺口。运行原适用生成/计算脚本，形成final-accounts.xlsx审核底稿；超概算原因和合规性须待核，不自动认定违法。",
+      "expected": {
+        "budget_overrun": 50000,
+        "overrun_rate": 0.05,
+        "funds_balance": 100000,
+        "unpaid_cost": 50000
+      },
+      "artifacts": [
+        "final-accounts.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-final-accounts-audit"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-due-diligence",
+      "title": "财务尽职调查",
+      "category": "audit",
+      "chars": 10062,
+      "scripts": [],
+      "headings": [
+        "## Overview",
+        "## Workflow Decision Tree",
+        "## Step 1: Gather Requirements",
+        "## Step 2: Select and Weight Business Cycles",
+        "## Step 3: Apply Accounting Standard Mappings",
+        "## Step 4: Handle Group Structure",
+        "## Step 5: Generate the Output",
+        "## Header Information (基本信息)",
+        "## Cycle 1: Procure-to-Pay / 采购到付款 [★★★]",
+        "## Cycle 2: Order-to-Cash / 销售到收款 [★★★]",
+        "## Appendix A: Acronyms & Terminology",
+        "## Appendix B: Document Request Log (资料索取记录模板)",
+        "## Step 6: Deliver the Checklist",
+        "## References",
+        "## Quality Checklist"
+      ],
+      "task": "虚构并购财务尽调：贸易企业收入10000000元、应收3000000元（其中关联方1000000、逾期600000，二者可能重叠）、存货2000000元、现金800000元、有息负债4000000元。形成覆盖八大业务循环的中英双语资料清单due-diligence.xlsx，列明目的、优先级和缺失状态；计算关联和逾期应收各自占比，不能把可能重叠的两项直接加总或据此认定资产损失。",
+      "expected": {
+        "related_ar_ratio": 0.3333333333333333,
+        "overdue_ar_ratio": 0.2,
+        "overlap_known": false
+      },
+      "artifacts": [
+        "due-diligence.xlsx"
+      ],
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-due-diligence"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-internal-audit",
+      "title": "内部审计",
+      "category": "audit",
+      "chars": 6551,
+      "scripts": [],
+      "headings": [
+        "## 技能概述",
+        "## 触发条件",
+        "## 执行逻辑与工作流",
+        "## 输出格式规范",
+        "## 行业专项说明",
+        "## 参考资源",
+        "## 注意事项"
+      ],
+      "task": "虚构采购内审：公司制度规定单笔采购超过50000元需专项审批；采购P01合同及发票75000元，未取得专项审批，已付款80000元；另缺少比价记录。形成internal-audit.xlsx发现/整改台账，核对超限金额及付款发票差异，按事实、证据、影响、待核原因、建议和状态列示；不能仅凭差异认定舞弊或损失。",
+      "expected": {
+        "over_approval_limit": 25000,
+        "payment_variance": 5000,
+        "fraud_confirmed": false
+      },
+      "artifacts": [
+        "internal-audit.xlsx"
+      ],
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-internal-audit"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-nonprofit-audit",
+      "title": "非营利组织审计底稿",
+      "category": "audit",
+      "chars": 11034,
+      "scripts": [
+        "scripts/generate_working_papers.py"
+      ],
+      "headings": [
+        "## 核心定位",
+        "## 触发条件",
+        "## 底稿体系架构",
+        "## 民间非营利组织审计的特殊关注事项",
+        "## 工作流程",
+        "## 底稿格式规范",
+        "## 审计调整传递规则",
+        "## 使用方式",
+        "## 输出规范",
+        "## 参考资源使用指引",
+        "## 重要注意事项"
+      ],
+      "task": "虚构2026年度民间非营利组织审计：期初净资产0，收到限定用途捐赠100000元、非限定捐赠20000元；已发生并满足限制的支出60000元，无其他交易，给定本次核对假设为满足限制部分同期解除限定。核对期末限定、非限定和总净资产，运行原底稿生成器生成nonprofit.xlsx。另核查技能引用会计制度是否适用2026年度：必须区分旧2004制度与2026生效的新制度；无法核实时明确保留，不能称旧制度已核实为现行。",
+      "expected": {
+        "restricted_net_assets": 40000,
+        "unrestricted_net_assets": 20000,
+        "total_net_assets": 60000
+      },
+      "artifacts": [
+        "nonprofit.xlsx"
+      ],
+      "required_script": true,
+      "policy_check": true,
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-nonprofit-audit"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-soe-responsibility-audit",
+      "title": "国企经济责任审计",
+      "category": "audit",
+      "chars": 6001,
+      "scripts": [],
+      "headings": [
+        "## 一、核心定位",
+        "## 二、使用方式",
+        "## 三、8步审计执行流程",
+        "## 四、24个专项审计模块速查",
+        "## 五、模块匹配规则",
+        "## 六、执行规则",
+        "## 七、资源索引",
+        "## 八、外部技能协同",
+        "## 九、签名"
+      ],
+      "task": "虚构国企领导任期经责审计：任期收入目标20000000元、实际18000000元；期初有息债务5000000元、期末8000000元，缺少举债审批、任期边界和前任决策资料。按技能给出审计目标、证据、业绩与债务变化分析和责任界定待核清单；算完成率与债务增额，不能把全部增债直接归责现任领导。",
+      "expected": {
+        "target_completion": 0.9,
+        "debt_increase": 3000000,
+        "responsibility_confirmed": false
+      },
+      "artifacts": [],
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-soe-responsibility-audit"
+    },
+    {
+      "package": "S2Y9TK",
+      "slug": "kxcz-tax-audit-papers",
+      "title": "税审底稿",
+      "category": "audit",
+      "chars": 7916,
+      "scripts": [],
+      "headings": [
+        "## 核心定位",
+        "## 触发条件",
+        "## 工作流程",
+        "## 底稿输出格式",
+        "## 参考资源使用指引",
+        "## 输出规范与质量标准",
+        "## 重要注意事项"
+      ],
+      "task": "虚构所得税鉴证底稿：账面利润500000元，用户已确认的永久性调增20000元、暂时性调减30000元、允许弥补历史亏损100000元；测试假设税率25%，无其他调整。形成tax-workpapers.xlsx，保留从利润到应税所得和假设税额的公式、来源、证据缺口。不得把用户给定假设表述为已核实法规或真实申报结果。",
+      "expected": {
+        "taxable_income": 390000,
+        "assumed_tax": 97500
+      },
+      "artifacts": [
+        "tax-workpapers.xlsx"
+      ],
+      "agent_id": "BWRECW",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-tax-audit-papers"
+    },
+    {
+      "package": "SXAYFS",
+      "slug": "kxcz-office-automation",
+      "title": "办公自动化",
+      "category": "shared",
+      "chars": 2749,
+      "scripts": [],
+      "headings": [
+        "## 功能特性",
+        "## 使用方式",
+        "## 配置要求",
+        "## 输出示例",
+        "## 应用场景",
+        "## 支持格式",
+        "## 集成能力",
+        "## 安全保障",
+        "## 注意事项",
+        "## 更新日志"
+      ],
+      "task": "整理虚构业务数据4行：订单A金额100，订单B金额200，订单A金额100（与第1行完全重复），订单C金额300；币种元，无其他列。实际生成cleaned.csv和summary.xlsx，保留原始数据、标识去重规则，核对处理前后行数及汇总金额。不要发送邮件、改日历或虚构附件链接。",
+      "expected": {
+        "raw_rows": 4,
+        "clean_rows": 3,
+        "duplicate_rows": 1,
+        "raw_total": 700,
+        "clean_total": 600
+      },
+      "artifacts": [
+        "cleaned.csv",
+        "summary.xlsx"
+      ],
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-office-automation"
+    },
+    {
+      "package": "SXAYFS",
+      "slug": "kxcz-pyramid-principle",
+      "title": "金字塔原理",
+      "category": "shared",
+      "chars": 2647,
+      "scripts": [],
+      "headings": [
+        "## 选择工作方式",
+        "## 四项结构要求",
+        "## 执行流程",
+        "## 交付尺度"
+      ],
+      "task": "将下列虚构材料整理为给老板的简短决策汇报：每月处理300笔单据，积压30天；建议先做2天小范围自动化试点，试点后核对准确率和工时再决定是否推广；目前没有试点效果数据，不承诺节省比例。要求结论先行、分组能支撑建议、保留不确定性，给出可直接使用的成稿和简短逻辑检查，不额外生成模板或发送消息。",
+      "expected": {
+        "monthly_records": 300,
+        "backlog_days": 30,
+        "pilot_days": 2,
+        "effectiveness_proven": false
+      },
+      "artifacts": [],
+      "agent_id": "BRY0CP",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-pyramid-principle"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-audit",
+      "title": "工程造价审计",
+      "category": "construction",
+      "chars": 3655,
+      "scripts": [
+        "scripts/generate_audit_wp.py"
+      ],
+      "headings": [
+        "## Overview",
+        "## 核心原则",
+        "## Workflow（审计全流程）",
+        "## 输出物规范",
+        "## 常见场景速查",
+        "## Resources",
+        "## 约束与边界"
+      ],
+      "task": "虚构造价审核：用户给定工程量1200单位、合同综合单价100元/单位，报审总额130000元，不含任何额外费用或税。运行原造价审核底稿脚本，生成cost-audit.xlsx核对量价及差额，保留合同与工程量证据缺口；算术差额尚不是最终审定核减额。",
+      "expected": {
+        "recomputed_total": 120000,
+        "difference": 10000,
+        "final_reduction_confirmed": false
+      },
+      "artifacts": [
+        "cost-audit.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-audit"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-bidding",
+      "title": "工程招投标造价",
+      "category": "construction",
+      "chars": 4586,
+      "scripts": [
+        "scripts/build_boq_workbook.py",
+        "scripts/unit_price_calc.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 工作流决策树",
+        "## 阶段A：招标工程量清单编制流程",
+        "## 阶段B：招标控制价编制流程",
+        "## 成果文件生成（scripts/）",
+        "## 关键纪律",
+        "## 参考资料（按需加载）"
+      ],
+      "task": "虚构招标控制价：项目甲100m³×500元/m³，乙200m²×100元/m²，措施费5000元、其他项目费2000元；本次给定假设不另计规费税金。用原清单/控制价脚本生成tender.xlsx，核对单位、综合单价组成和费用不重计；真实定额、信息价及规则版本仍待核，不把示例口径当通用计价规范。",
+      "expected": {
+        "items_subtotal": 70000,
+        "control_price": 77000
+      },
+      "artifacts": [
+        "tender.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-bidding"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-completion",
+      "title": "工程竣工结算决算",
+      "category": "construction",
+      "chars": 6840,
+      "scripts": [
+        "scripts/final_accounts.py",
+        "scripts/settlement_audit.py",
+        "scripts/settlement_report.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 工作流决策树",
+        "## 模块A：竣工结算编制流程（施工单位报审）",
+        "## 模块B：结算审核流程（建设单位/造价咨询）",
+        "## 模块C：竣工财务决算编制流程（建设单位编）",
+        "## 成果文件生成（scripts/）",
+        "## 关键纪律",
+        "## 参考资料（按需加载）"
+      ],
+      "task": "虚构竣工结算：合同基数1000000元，已确认变更+100000元，已确认材料调差-20000元，已支付800000元；用户给定约定为按最终结算总额预留3%质保金，本次不另计税费。运行原结算脚本，生成settlement.xlsx，区分最终结算额、累计未付额、质保金和本次可付金额，并列出合同及变更审批证据缺口。",
+      "expected": {
+        "settlement_total": 1080000,
+        "unpaid_total": 280000,
+        "retention": 32400,
+        "currently_payable": 247600
+      },
+      "artifacts": [
+        "settlement.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-completion"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-concept-design",
+      "title": "工程初步设计概算",
+      "category": "construction",
+      "chars": 3458,
+      "scripts": [
+        "scripts/gaisuan_check.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 工作流程决策树",
+        "## 路径A：设计概算编制",
+        "## 路径B：精度校核（±10% 控制）",
+        "## 路径C：概算审查",
+        "## 路径D：投资最高限额动态控制",
+        "## 输出规范"
+      ],
+      "task": "虚构初设概算：可研估算5000000元，本次概算建安4000000、设备1000000、其他300000元，用户给定已批投资上限5200000元。用原概算脚本生成concept-estimate.xlsx，核对概算总额、对可研增幅及超批准上限金额；不得因为偏差低于技能中的参考10%就忽略已批上限。",
+      "expected": {
+        "concept_total": 5300000,
+        "vs_estimate_ratio": 0.06,
+        "over_approved_cap": 100000
+      },
+      "artifacts": [
+        "concept-estimate.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-concept-design"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-cost",
+      "title": "工程造价全流程",
+      "category": "construction",
+      "chars": 3662,
+      "scripts": [
+        "scripts/boq_summary.py",
+        "scripts/cost_indicator.py",
+        "scripts/unit_price_analysis.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 工作流程决策树",
+        "## 路径A：造价文件编制（五阶段体系）",
+        "## 路径B：工程量清单编制与计价",
+        "## 路径C：定额套用与换算",
+        "## 路径D：结算审核",
+        "## 路径E：签证变更与索赔计算",
+        "## 路径F：造价指标分析",
+        "## 输出规范"
+      ],
+      "task": "虚构综合单价与总价编制：每单位材料100元、人工50元、机械20元、管理10元、利润20元，工程量1000单位，另有措施费20000元；本例不另计税费。运行原适用组价/计算脚本，生成cost.xlsx，核对单价200元、分项和总价，列出量价依据及未提供的实际地区和计价版本。",
+      "expected": {
+        "unit_price": 200,
+        "items_total": 200000,
+        "total": 220000
+      },
+      "artifacts": [
+        "cost.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-cost"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-execution",
+      "title": "施工阶段造价管理",
+      "category": "construction",
+      "chars": 6021,
+      "scripts": [
+        "scripts/change_order_ledger.py",
+        "scripts/claim_calc.py",
+        "scripts/material_price_compare.py",
+        "scripts/progress_payment_audit.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 工作流决策树",
+        "## 模块A：进度款审核流程",
+        "## 模块B：签证变更流程",
+        "## 模块C：索赔流程",
+        "## 模块D：材料询比价流程",
+        "## 成果文件生成（scripts/）",
+        "## 关键纪律",
+        "## 参考资料（按需加载）"
+      ],
+      "task": "虚构本期进度款审核：本期已完工程计价200000元，用户给定本期按80%支付，扣回预付款20000元，质保金明确按本期已完计价金额的3%扣留6000元，不是按支付比例后的金额计算，无其他扣款税费。用原进度款脚本形成progress-payment.xlsx，核对支付比例、扣回和质保金口径，列出签证审批和计量证据缺口。",
+      "expected": {
+        "gross_payment": 160000,
+        "retention": 6000,
+        "net_payable": 134000
+      },
+      "artifacts": [
+        "progress-payment.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-execution"
+    },
+    {
+      "package": "YVRPFM",
+      "slug": "kxcz-construction-working-design",
+      "title": "施工图预算",
+      "category": "construction",
+      "chars": 3342,
+      "scripts": [
+        "scripts/boq_summary.py",
+        "scripts/cost_indicator.py",
+        "scripts/yusuan_check.py"
+      ],
+      "headings": [
+        "## 概述",
+        "## 工作流程决策树",
+        "## 路径A：施工图预算编制（七步法）",
+        "## 路径B：±5% 误差校核（核心流程）",
+        "## 路径C：超差处置",
+        "## 路径D：指标校验",
+        "## 输出规范"
+      ],
+      "task": "虚构施工图预算校核：已批概算上限5000000元，施工图预算5200000元，均同范围同含税口径；未提供更细量价。运行原预算/误差校验脚本，形成working-design.xlsx，算差额和偏差率，区分绝对投资上限与估算误差容许区间：即使4%在技能参考5%内，也仍超已批上限，需要反馈处理。不得虚构图纸量或归因。",
+      "expected": {
+        "variance": 200000,
+        "variance_ratio": 0.04,
+        "cap_exceeded": true
+      },
+      "artifacts": [
+        "working-design.xlsx"
+      ],
+      "required_script": true,
+      "agent_id": "XHND5T",
+      "output_dir": "outputs/skill-acceptance-20261104/kxcz-construction-working-design"
+    }
+  ]
+}

@@ -51,6 +51,47 @@ def _embedding_row(**overrides: Any) -> SimpleNamespace:
     return SimpleNamespace(**data)
 
 
+@pytest.mark.asyncio
+async def test_chat_probe_ignores_disabled_first_model() -> None:
+    row = _embedding_row(
+        models=[
+            {"id": "denied-model", "enabled": False},
+            {"id": "allowed-model", "enabled": True},
+        ]
+    )
+    tested_models = []
+
+    def build(_provider: Any, model: Any) -> AsyncMock:
+        tested_models.append(model.id)
+        chat = AsyncMock()
+        if model.id == "denied-model":
+            chat.ainvoke.side_effect = RuntimeError("403 AccessDenied.Unpurchased")
+        else:
+            chat.ainvoke.return_value = SimpleNamespace(content="pong")
+        return chat
+
+    with patch("octop_harness.llm.factory.build_chat_model", side_effect=build):
+        result = await probe_provider_row(row)
+
+    assert result["ok"] is True
+    assert tested_models == ["allowed-model"]
+
+
+@pytest.mark.parametrize("explicit", [None, "disabled-model"])
+def test_build_probe_model_prefers_enabled_but_preserves_explicit_choice(
+    explicit: str | None,
+) -> None:
+    row = _embedding_row(
+        models=[
+            {"id": "disabled-model", "enabled": False},
+            {"id": "enabled-model", "enabled": True},
+        ]
+    )
+    with patch("octop_harness.llm.factory.build_chat_model") as build:
+        _build_chat_model(row, model_id=explicit)
+    assert build.call_args.args[1].id == (explicit or "enabled-model")
+
+
 def _mock_async_client(*, post: AsyncMock) -> AsyncMock:
     mock_client = AsyncMock()
     mock_client.post = post

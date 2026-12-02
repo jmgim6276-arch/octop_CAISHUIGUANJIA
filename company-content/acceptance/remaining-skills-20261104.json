@@ -1,0 +1,180 @@
+{
+  "cases_passed": 7,
+  "cases": [
+    {
+      "slug": "kxcz-tax-risk-check-variant-0ca9e487",
+      "title": "税务风险自查（资料版本 1）",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "revenue_difference": 100000,
+        "payroll_difference": -50000,
+        "coverage_complete": false
+      },
+      "elapsed_seconds": 176.45,
+      "workbooks": 1,
+      "sources": []
+    },
+    {
+      "slug": "kxcz-cfo",
+      "title": "财务总监",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "npv": 4132.231404958671,
+        "irr": 0.13066238629208943,
+        "wacc": 0.1,
+        "payback_years": 1.6666666666666665,
+        "dynamic_payback_years": 1.9166666666666667,
+        "roic": null,
+        "eva": null
+      },
+      "elapsed_seconds": 51.98,
+      "workbooks": 1,
+      "sources": []
+    },
+    {
+      "slug": "kxcz-accounting-standards",
+      "title": "会计准则咨询框架",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "annual_depreciation": 24000.0,
+        "monthly_depreciation": 2000.0,
+        "payment_account": null,
+        "expense_account": null
+      },
+      "elapsed_seconds": 61.12,
+      "workbooks": 1,
+      "sources": [
+        {
+          "reference": "cas-04",
+          "url": "https://kjs.mof.gov.cn/zt/kjzzss/kuaijizhunzeshishi/200806/t20080618_46213.htm",
+          "retrieved_at": "2026-11-04T09:07:25.398273+00:00",
+          "raw_sha256": "7d98f9f31039682153179a8b59b792e2384f7c88ab8c66c2e8f3f28c291992ca",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        },
+        {
+          "reference": "cas-04-depreciation",
+          "url": "https://www.mof.gov.cn/bd/mhwzzxly/hjs/202312/t20231225_3923738.htm",
+          "retrieved_at": "2026-11-04T09:07:24.375945+00:00",
+          "raw_sha256": "6ea253bd42479b1554bac6cbd0ba52d4613ed298dc5081b08a23ec1dcee10bf6",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-tax-consulting",
+      "title": "税务咨询",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "net_price": 100000.00000000001,
+        "illustrative_tax": 12999.999999999985,
+        "actual_rate_confirmed": false,
+        "tax_liability_time": null
+      },
+      "elapsed_seconds": 57.14,
+      "workbooks": 1,
+      "sources": [
+        {
+          "reference": "vat-act",
+          "url": "https://shanghai.chinatax.gov.cn/zcfw/zcfgk/zzs/202412/t474694.html",
+          "retrieved_at": "2026-11-04T08:45:22.898161+00:00",
+          "raw_sha256": "19413a31b8de5bf55b0733adb4cd8a14b78e490845a6c6779119f810b899de1b",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        },
+        {
+          "reference": "vat-implementation",
+          "url": "https://fgk.chinatax.gov.cn/zcfgk/c100010/c5246349/content.html",
+          "retrieved_at": "2026-11-04T08:45:20.916750+00:00",
+          "raw_sha256": "b6d6f1ea5b17956481a44d122cb1b277b867d69d6a8040a6202bd775b241aa8b",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        }
+      ]
+    },
+    {
+      "slug": "kxcz-foreign-trade-tax",
+      "title": "外贸企业财税",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "goods_cny": 72000.0,
+        "cash_outflow_cny": 72200.0,
+        "import_tax": null,
+        "bank_fee_capitalized": null,
+        "total_taxes_known": false
+      },
+      "elapsed_seconds": 72.25,
+      "workbooks": 1,
+      "sources": []
+    },
+    {
+      "slug": "kxcz-construction-final-accounts-audit",
+      "title": "竣工财务决算审计底稿",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "budget_overrun": 50000,
+        "overrun_rate": 0.05,
+        "funds_balance": 100000,
+        "unpaid_cost": 50000,
+        "asset_tail_difference": 0,
+        "native_files": 38,
+        "native_workbooks": 16
+      },
+      "elapsed_seconds": 165.62,
+      "workbooks": 17,
+      "sources": []
+    },
+    {
+      "slug": "kxcz-soe-responsibility-audit",
+      "title": "国企经济责任审计",
+      "status": "限定范围业务复测通过",
+      "metrics": {
+        "target_completion": 0.9,
+        "debt_increase": 3000000,
+        "responsibility_confirmed": null,
+        "responsibility_type": null
+      },
+      "elapsed_seconds": 58.61,
+      "workbooks": 1,
+      "sources": [
+        {
+          "reference": "economic-responsibility",
+          "url": "https://www.audit.gov.cn/n4/n19/c133369/content.html",
+          "retrieved_at": "2026-11-04T08:45:06.840698+00:00",
+          "raw_sha256": "3481d587b6f943564364cf6c6eb637e9cfa0d94f0a0f4c165051214eab219c61",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        },
+        {
+          "reference": "internal-audit-2205",
+          "url": "https://www.ciia.com.cn/ueditor/jsp/upload/file/20210201/1612166619391039917.pdf",
+          "retrieved_at": "2026-11-04T08:48:57.653938+00:00",
+          "raw_sha256": "4771a958a041fa96eca3359e0330598ceed7a06be018fbbf66799b8c6b479078",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        },
+        {
+          "reference": "audit-law-2021",
+          "url": "https://www.audit.gov.cn/n11/n10165075/n10165092/c10194218/content.html",
+          "retrieved_at": "2026-11-04T09:02:21.755886+00:00",
+          "raw_sha256": "06b63e3635570482ad1ee7ccb36de0fbc550fa9fd26a361052ae96bd48e6468a",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        },
+        {
+          "reference": "audit-ordinance-2026",
+          "url": "https://www.audit.gov.cn/n11/n536/n538/c10817363/content.html",
+          "retrieved_at": "2026-11-04T09:02:24.135418+00:00",
+          "raw_sha256": "f0bca64f9f1bb57fd772e98ca258c6827d74af468039ca31759016313c7d95bd",
+          "scope": "已读取所列官方来源的本地摘录/摘要与元数据；业务日期适用性另核"
+        }
+      ]
+    }
+  ],
+  "workbooks_checked": 23,
+  "formula_errors": 0,
+  "date": "2026-11-04",
+  "scope": "Seven remaining representative cases; synthetic inputs and actual development-app outputs; no exhaustive certification",
+  "targeted_regressions": 72,
+  "original_installation": "8088 unchanged",
+  "limitations": [
+    "No real bank/ERP/filing/third-party collaboration performed",
+    "Missing audit evidence remains unknown; no formal audit conclusion",
+    "CAS official mapping covers CAS4 and its depreciation timing reference only",
+    "Original complete legally imported skill resources are required; this is a development overlay, not an end-user installer"
+  ]
+}
