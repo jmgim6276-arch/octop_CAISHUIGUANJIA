@@ -114,3 +114,27 @@ it("applies a fresh reverse lookup after the operator has searched elsewhere", a
   );
   expect(input).toHaveValue("one");
 });
+
+it("shows the matched member, shared company key and confirmed cloud remark together", async () => {
+  state.keys.mockResolvedValue({
+    ...page(["one"]),
+    keys: [
+      {
+        ...key("one"),
+        matched_members: [{ username: "staff", masked_phone: "139****5678" }],
+      },
+    ],
+  });
+  state.keyRemark.mockResolvedValueOnce({
+    suggested_remark: "QA / owner-one / account-one",
+    confirmed: true,
+  });
+  render(<KeyPool {...props()} />);
+  expect(
+    await screen.findByText(/staff.*139\*\*\*\*5678.*Same company name.*one/),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByText("QA / owner-one / account-one"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("13912345678")).not.toBeInTheDocument();
+});

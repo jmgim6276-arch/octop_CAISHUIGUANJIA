@@ -55,6 +55,8 @@ class CompanyModelRepo:
         self,
         *,
         search: str = "",
+        verified_phone_hash: str | None = None,
+        masked_phone: str | None = None,
         lifecycle: str | None = None,
         account_id: str | None = None,
         offset: int = 0,
@@ -77,6 +79,7 @@ class CompanyModelRepo:
         if account_id is not None:
             clauses.append("k.account_id=?")
             parameters.append(account_id)
+        matches: dict[str, list[dict[str, str | None]]] = {}
         if search.strip():
             literal = (
                 search.strip().lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
@@ -93,8 +96,35 @@ class CompanyModelRepo:
                 "(" + " OR ".join(f"LOWER({column}) LIKE ? ESCAPE '!'" for column in columns) + ")"
             )
             parameters.extend(["%" + literal + "%"] * len(columns))
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
         with self.db.connect() as c:
+            if search.strip():
+                members = c.execute(
+                    "SELECT m.account_id,u.username,o.verified_phone_hash FROM company_members m "
+                    "JOIN users u ON u.id=m.user_id "
+                    "LEFT JOIN company_user_origins o ON o.user_id=m.user_id "
+                    "WHERE LOWER(u.username)=? OR o.verified_phone_hash=?",
+                    (search.strip().lower(), verified_phone_hash),
+                ).fetchall()
+                for member in members:
+                    username = member["username"]
+                    if len(username) == 11 and username.isdigit():
+                        username = username[:3] + "****" + username[-4:]
+                    matches.setdefault(member["account_id"], []).append(
+                        {
+                            "username": username,
+                            "masked_phone": masked_phone
+                            if verified_phone_hash
+                            and member["verified_phone_hash"] == verified_phone_hash
+                            else None,
+                        }
+                    )
+                if matches:
+                    ids = ",".join("?" for _ in matches)
+                    clauses[-1] = (
+                        f"({clauses[-1]} OR (k.lifecycle='bound' AND k.account_id IN ({ids})))"
+                    )
+                    parameters.extend(matches)
+            where = " WHERE " + " AND ".join(clauses) if clauses else ""
             total = c.execute(
                 "SELECT COUNT(*) AS total" + _KEY_FROM + where, parameters
             ).fetchone()["total"]
@@ -103,7 +133,15 @@ class CompanyModelRepo:
                 [*parameters, limit, offset],
             ).fetchall()
         return {
-            "keys": [dict(row) for row in rows],
+            "keys": [
+                dict(
+                    row,
+                    matched_members=matches.get(row["account_id"], [])
+                    if row["lifecycle"] == "bound"
+                    else [],
+                )
+                for row in rows
+            ],
             "total": total,
             "offset": offset,
             "limit": limit,

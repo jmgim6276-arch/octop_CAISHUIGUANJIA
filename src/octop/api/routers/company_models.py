@@ -29,7 +29,13 @@ class KeyDraft(BaseModel):
     api_key: SecretStr = Field(repr=False)
 
 
+class MatchedMember(BaseModel):
+    username: str
+    masked_phone: str | None = None
+
+
 class KeyMetadata(BaseModel):
+    matched_members: list[MatchedMember] = Field(default_factory=list)
     key_id: str
     workspace: str
     region: str
@@ -74,6 +80,22 @@ async def key_page(
     return svc.key_page(
         actor, search=search, lifecycle=lifecycle, account_id=account_id, offset=offset, limit=limit
     )
+
+
+class KeySearch(BaseModel):
+    search: str = Field(max_length=200)
+    lifecycle: (
+        Literal["available", "bound", "pending_retirement", "quarantined", "retired"] | None
+    ) = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+@router.post("/company-models/keys/search", response_model=KeyPage)
+async def search_keys(
+    body: KeySearch, actor: Any = Depends(current_user), svc: CompanyModels = Depends(model_service)
+) -> Any:
+    return svc.key_page(actor, **body.model_dump())
 
 
 class KeyBindingMetadata(BaseModel):

@@ -33,6 +33,10 @@ func TestMain(m *testing.M) {
 		if mode == "descendant" {
 			address, pidFile = "127.0.0.1:0", "fixture-child.pid"
 		}
+		if mode == "backend" && os.Getenv("KXCZ_TEST_REFUSE_BIND") == os.Getenv("OCTOP_PORT") {
+			fmt.Fprintln(os.Stderr, "[WinError 10048] error while attempting to bind on address")
+			os.Exit(1)
+		}
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			panic(err)

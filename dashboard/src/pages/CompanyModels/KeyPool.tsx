@@ -186,6 +186,18 @@ export default function KeyPool({
           {data?.keys.map((key) => (
             <li key={key.key_id}>
               <div>
+                {key.matched_members?.map((member) => (
+                  <p key={member.username + (member.masked_phone || "")}>
+                    {t("companyModels.matchedMember")} {member.username}{" "}
+                    {member.masked_phone} → {key.customer_name} → {key.key_id} ·{" "}
+                    {t("companyModels.memberEnterpriseKey")}
+                  </p>
+                ))}
+                {key.lifecycle === "bound" &&
+                  (Boolean(key.matched_members?.length) ||
+                    search.trim() === key.key_id) && (
+                    <KeyRemark keyId={key.key_id} refreshKey={refreshKey} />
+                  )}
                 <strong>
                   {key.customer_name ||
                     t(

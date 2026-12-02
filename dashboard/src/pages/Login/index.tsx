@@ -428,6 +428,18 @@ export default function LoginPage() {
     return null;
   }
 
+  const captchaField = (
+    <CaptchaField
+      ref={captchaRef}
+      config={captcha}
+      resetKey={captchaResetKey}
+      slideHint={t("login.slideHint")}
+      slideVerifiedLabel={t("login.slideVerified")}
+      unsupportedLabel={t("login.unsupportedCaptcha")}
+      onReadyChange={setCaptchaReady}
+    />
+  );
+
   return (
     <div
       className={registerMode ? styles.registration : undefined}
@@ -590,10 +602,14 @@ export default function LoginPage() {
               disabled={loading || sendingSms}
               onChange={(e) => {
                 setPhone(e.target.value);
+                setRegistrationError("");
+                resetCaptcha();
+                setRetryAt(0);
                 setSmsProof(null);
                 setSmsCode("");
               }}
             />
+            {captchaField}
             <div className={styles.smsRow}>
               <Input
                 size="large"
@@ -626,6 +642,14 @@ export default function LoginPage() {
                   : t("companyAccounts.sendSms")}
               </Button>
             </div>
+            {registrationReady &&
+              !captchaReady &&
+              !smsProof &&
+              retrySeconds === 0 && (
+                <p className={styles.smsHint}>
+                  {t("companyAccounts.verifyBeforeSms")}
+                </p>
+              )}
             {smsProof && (
               <p className={styles.smsHint} role="status">
                 {t(
@@ -665,15 +689,7 @@ export default function LoginPage() {
           </p>
         )}
 
-        <CaptchaField
-          ref={captchaRef}
-          config={captcha}
-          resetKey={captchaResetKey}
-          slideHint={t("login.slideHint")}
-          slideVerifiedLabel={t("login.slideVerified")}
-          unsupportedLabel={t("login.unsupportedCaptcha")}
-          onReadyChange={setCaptchaReady}
-        />
+        {!registerMode && captchaField}
 
         <Button
           type="primary"

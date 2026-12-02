@@ -89,6 +89,20 @@ class TurnPerformance(BaseCallbackHandler):
             span["first_text_ms"] = elapsed
 
     def on_llm_end(self, response: Any, *, run_id: UUID, **kwargs: Any) -> None:
+        span = self._models.get(run_id)
+        if span is not None:
+            counts = [
+                usage["input_tokens"]
+                for group in getattr(response, "generations", ())
+                for generation in group
+                if isinstance(
+                    usage := getattr(getattr(generation, "message", None), "usage_metadata", None),
+                    dict,
+                )
+                and isinstance(usage.get("input_tokens"), int)
+            ]
+            # Provider token usage can be absent on streamed or interrupted calls.
+            span["input_tokens"] = sum(counts) if counts else None
         self._end(self._models, run_id, "completed")
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:

@@ -21,6 +21,7 @@ export interface CompanyModelKey {
   account_id: string | null;
   customer_name: string | null;
   owner_username: string | null;
+  matched_members?: { username: string; masked_phone: string | null }[];
   ownership_status: "unassigned" | "bound" | "unresolved";
   lifecycle:
     | "available"
@@ -124,6 +125,16 @@ export const companyModelsApi = {
   clientStatus: () => request<ClientModelStatus>("/company-models/client"),
   overview: () => request<ModelOverview>("/company-models?include_keys=false"),
   keys: (search: string, lifecycle: string, offset: number) => {
+    if (search.trim())
+      return request<KeyPage>(
+        "/company-models/keys/search",
+        json("POST", {
+          search,
+          lifecycle: lifecycle || null,
+          offset,
+          limit: 25,
+        }),
+      );
     const params = new URLSearchParams({
       search,
       offset: String(offset),

@@ -55,7 +55,7 @@ vi.mock("./CaptchaField", async () => {
       useImperativeHandle(ref, () => ({
         getToken: async () => "test-only-token",
       }));
-      return null;
+      return <span data-testid="captcha" />;
     }),
   };
 });
@@ -127,6 +127,19 @@ it("registers a trial with confirmed password, then returns to sign-in without a
   const username = screen.getByLabelText("login.username");
   const password = screen.getByLabelText("login.password");
   const confirm = screen.getByLabelText("companyAccounts.confirmPassword");
+  const phoneField = screen.getByLabelText("companyAccounts.phone");
+  const slider = screen.getByTestId("captcha");
+  const smsButton = screen.getByRole("button", {
+    name: "companyAccounts.sendSms",
+  });
+  expect(
+    phoneField.compareDocumentPosition(slider) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    slider.compareDocumentPosition(smsButton) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   fireEvent.change(username, { target: { value: "trial" } });
   fireEvent.change(password, { target: { value: "FictionalSecure617!" } });
   fireEvent.change(confirm, { target: { value: "different" } });
