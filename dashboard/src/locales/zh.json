@@ -1457,6 +1457,18 @@
     "path_outside_root": "文件路径超出当前专家的存储根目录，无法读写。请改用存储根目录内的路径，或在专家设置中扩大存储根目录（Windows 上请显式指定盘符路径，例如 D:/octop-data）。"
   },
   "chat": {
+    "stagePreparing": "已收到，正在准备回答",
+    "stageModel": "正在整理回答",
+    "stageTool": "正在执行工具",
+    "stageFile": "正在生成文件",
+    "retryDeliverables": "重新加载本轮文件",
+    "fileUnavailable": "文件暂时无法打开，请重试",
+    "turnDeliverables": "本轮生成 {{created}} 个文件，更新 {{updated}} 个文件",
+    "createdFile": "新建",
+    "updatedFile": "更新",
+    "openNativeFile": "用本机应用打开",
+    "previewFile": "预览",
+    "downloadFile": "下载",
     "sharedExpert": {
       "banner": "共享专家 · 由 {{name}} 提供",
       "flag": "共享"

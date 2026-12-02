@@ -1,0 +1,42 @@
+.card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary, #cdd5de);
+  border-radius: 8px;
+  ul {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 0;
+  }
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.name span {
+  overflow-wrap: anywhere;
+}
+.name svg {
+  flex-shrink: 0;
+}
+.actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 70vh;
+  overflow: auto;
+}

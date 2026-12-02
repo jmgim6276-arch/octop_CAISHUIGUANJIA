@@ -24,6 +24,7 @@ import { isLiveAssistantTurn } from "./liveAssistantTurn";
 import {
   awaitingVisibleAssistantReply,
   chatGeneratingPhase,
+  currentGenerationPhase,
 } from "./generatingGate";
 import { useAutoScroll } from "../hooks/useAutoScroll";
 import { findLastBrowserTurnGroupIndex } from "../utils/messageContent";
@@ -321,6 +322,7 @@ export default function MessageList(props: MessageListProps) {
     useVirtualLocked || messageGroups.length >= VIRTUALIZE_THRESHOLD;
 
   const lastMsg = messages[messages.length - 1];
+  const generationPhase = currentGenerationPhase(lastMsg);
   const hasLiveSpeakers = liveSpeakers.length > 0;
   const awaitingVisibleReply = useMemo(
     () => awaitingVisibleAssistantReply(messages),
@@ -332,7 +334,7 @@ export default function MessageList(props: MessageListProps) {
     membersOnly: generatingMembersOnly,
   } = chatGeneratingPhase({
     isStreaming: Boolean(isStreaming),
-    loading: Boolean(loading),
+    loading: Boolean(loading) && lastMsg?.role !== "user",
     lastMessageRole: lastMsg?.role,
     hasLiveSpeakers,
     awaitingVisibleReply,
@@ -812,6 +814,7 @@ export default function MessageList(props: MessageListProps) {
     ),
     [
       showGenerating,
+      generationPhase,
       thinkingStartedAt,
       isAwaitingAssistantReply,
       generatingMembersOnly,

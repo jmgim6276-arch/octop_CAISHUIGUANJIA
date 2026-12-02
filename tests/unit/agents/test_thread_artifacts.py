@@ -323,3 +323,38 @@ def test_append_artifacts_dedupes_by_agent_and_path(tmp_path: Path) -> None:
         ThreadArtifact(path="outbound/a.md", agent_id="member-a"),
         ThreadArtifact(path="outbound/a.md", agent_id="member-b"),
     )
+
+
+def test_script_manifest_binds_only_new_and_changed_outputs(tmp_path: Path) -> None:
+    from octop.infra.agents.threads.deliverables import TurnDeliverables
+
+    ws = tmp_path / "ws"
+    folder = ws / "outputs" / "本轮"
+    folder.mkdir(parents=True)
+    (folder / "old.csv").write_text("old")
+    mw = ThreadArtifactsMiddleware(thread_repo=_FakeThreads(), workspace_dir=ws, profile=tmp_path)
+    req = _request("execute", {"command": 'python scripts/report.py --output-dir "outputs/本轮"'})
+
+    def run(_: Any) -> ToolMessage:
+        (folder / "report.csv").write_text("done")
+        (folder / "temp.csv").write_text("not a deliverable")
+        (folder / "result.json").write_text(
+            '{"status":"completed","artifacts":["outputs/本轮/report.csv"]}', encoding="utf8"
+        )
+        return ToolMessage(content="ok", tool_call_id="tc1")
+
+    with patch(
+        "octop.infra.agents.middleware.thread_artifacts.current_thread_id", return_value="one"
+    ):
+        saved = mw.wrap_tool_call(req, run)
+    assert isinstance(saved, ToolMessage)
+    assert {item["name"] for item in saved.artifact["kxcz_deliverables"]} == {
+        "report.csv",
+        "result.json",
+    }
+    from octop.api.routers.chat.serialize import _serialize_history_message
+
+    projected = _serialize_history_message(saved)
+    assert projected and projected["content"][0]["artifact"] == saved.artifact
+    store = TurnDeliverables(tmp_path, "one")
+    assert all(store.get(x["id"]) for x in saved.artifact["kxcz_deliverables"])

@@ -6,7 +6,10 @@ import { rewritePeerSpeakerId } from "../../../utils/remoteExpert";
 import { ExpertMessageAvatar } from "./MessageSender";
 import styles from "../index.module.less";
 
+import type { GenerationPhase } from "./generatingGate";
+
 interface GeneratingIndicatorProps {
+  phase?: GenerationPhase;
   /** When set, appends elapsed seconds (useful while waiting for the first token). */
   startedAt?: number | null;
   showElapsed?: boolean;
@@ -66,6 +69,7 @@ function GeneratingAvatar({ agentId }: { agentId?: string | null }) {
 }
 
 export default function GeneratingIndicator({
+  phase,
   startedAt = null,
   showElapsed = false,
   membersOnly = false,
@@ -83,7 +87,7 @@ export default function GeneratingIndicator({
 
   const named = speakerNames.filter((n) => n.trim());
   let label: string;
-  if (membersOnly || named.length > 0) {
+  if (membersOnly || (!phase && named.length > 0)) {
     if (named.length === 1) {
       label = t("chat.memberResponding", {
         name: named[0],
@@ -99,6 +103,14 @@ export default function GeneratingIndicator({
         defaultValue: "成员回答中",
       });
     }
+  } else if (phase) {
+    const labels = {
+      preparing: t("chat.stagePreparing", "已收到，正在准备回答"),
+      model: t("chat.stageModel", "正在整理回答"),
+      tool: t("chat.stageTool", "正在执行工具"),
+      file: t("chat.stageFile", "正在生成文件"),
+    };
+    label = showTimer ? `${labels[phase]} · ${elapsed}s` : labels[phase];
   } else if (showTimer) {
     label = t("chat.generatingWithElapsed", {
       seconds: elapsed,

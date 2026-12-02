@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   awaitingVisibleAssistantReply,
   chatGeneratingPhase,
+  currentGenerationPhase,
   shouldShowGenerating,
 } from "./generatingGate";
 
@@ -127,4 +128,29 @@ describe("awaitingVisibleAssistantReply", () => {
       ]),
     ).toBe(false);
   });
+});
+
+it("announces receipt before any token and switches labels on real tool events", () => {
+  expect(currentGenerationPhase({ role: "user" })).toBe("preparing");
+  expect(
+    currentGenerationPhase({
+      role: "tool",
+      status: "streaming",
+      toolData: { name: "read_file" },
+    }),
+  ).toBe("tool");
+  expect(
+    currentGenerationPhase({
+      role: "tool",
+      status: "streaming",
+      toolData: { name: "write_file" },
+    }),
+  ).toBe("file");
+  expect(
+    currentGenerationPhase({
+      role: "tool",
+      status: "done",
+      toolData: { name: "write_file" },
+    }),
+  ).toBe("model");
 });
