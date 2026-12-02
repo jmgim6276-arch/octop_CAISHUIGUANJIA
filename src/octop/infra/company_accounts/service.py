@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import secrets
 import sqlite3
 import time
@@ -54,11 +55,11 @@ class CompanyAccounts:
             raise OctopError(ErrorCode.FORBIDDEN, "company owner required")
         self.active_account(member["account_id"])
 
-    def active_account(self, account_id: str) -> dict[str, Any]:
+    def active_account(self, account_id: str, *, allow_expired: bool = False) -> dict[str, Any]:
         row = self.repo.account(account_id)
         if not row:
             raise OctopError(ErrorCode.NOT_FOUND, "company account not found")
-        if not row["enabled"] or row["expires_at"] <= time.time():
+        if not row["enabled"] or (not allow_expired and row["expires_at"] <= time.time()):
             raise OctopError(ErrorCode.COMPANY_LICENSE_INACTIVE, "software entitlement inactive")
         return row
 
@@ -81,16 +82,10 @@ class CompanyAccounts:
     async def device_add_member(
         self, token: str, *, username: str, password: str, display_name: str = ""
     ) -> dict[str, Any]:
-        actor, account = self.device_owner(token)
-        return await self.provision(
-            actor,
-            account_id=account["account_id"],
-            name=account["name"],
-            contact=account["contact"],
-            expires_at=account["expires_at"],
-            username=username,
-            password=password,
-            display_name=display_name,
+        self.device_owner(token)
+        raise OctopError(
+            ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED,
+            "use member invitation and self password setup",
         )
 
     def device_set_member(self, token: str, member_id: str, enabled: bool) -> None:
@@ -111,6 +106,11 @@ class CompanyAccounts:
                 self.repo.account(member["account_id"]) if member and member["enabled"] else None
             )
             rows = [account] if account else []
+        work_items = (
+            self.services.repos.company_model_repo.restoration_work_items()
+            if actor.is_admin
+            else {}
+        )
         result = []
         for row in rows:
             if row:
@@ -118,7 +118,11 @@ class CompanyAccounts:
                 result.append(
                     {
                         **row,
+                        "model_restoration_task": work_items.get(row["account_id"]),
                         "members": members,
+                        "activation_request": self.services.repos.company_membership_repo.activation_request(
+                            row["account_id"]
+                        ),
                         "license_type": "trial"
                         if row["trial_expires_at"] and not row["activated_at"]
                         else "licensed",
@@ -301,39 +305,57 @@ class CompanyAccounts:
         )
 
     async def login(
-        self, username: str, password: str, device_id: str, device_name: str
+        self,
+        username: str,
+        password: str,
+        device_id: str,
+        device_name: str,
+        membership_protocol: int = 0,
     ) -> dict[str, Any]:
         self.require_authority()
         user = await self.users.authenticate(username, password)
         if not user:
             raise OctopError(ErrorCode.AUTH_FAILED, "invalid credentials")
-        return self.issue_member_session(user, device_id, device_name)
+        return self.issue_member_session(user, device_id, device_name, membership_protocol)
 
-    def issue_member_session(self, user: User, device_id: str, device_name: str) -> dict[str, Any]:
+    def issue_member_session(
+        self, user: User, device_id: str, device_name: str, membership_protocol: int = 0
+    ) -> dict[str, Any]:
         self.require_authority()
         member = self.repo.member(user.id)
         if not member or not member["enabled"]:
             raise OctopError(ErrorCode.COMPANY_LICENSE_INACTIVE, "membership inactive")
-        self.active_account(member["account_id"])
+        self.active_account(member["account_id"], allow_expired=membership_protocol >= 1)
         row = self.services.user_repo.get(user.id)
         assert row is not None
         token = secrets.token_urlsafe(48)
-        self.repo.issue_session(
-            member["member_id"],
-            device_id,
-            device_name,
-            digest(token),
-            digest(row.password_hash or ""),
-        )
+        try:
+            self.repo.issue_session(
+                member["member_id"],
+                device_id,
+                device_name,
+                digest(token),
+                digest(row.password_hash or ""),
+                membership_protocol,
+            )
+        except ValueError as exc:
+            if str(exc) == "membership_client_upgrade_required":
+                raise OctopError(
+                    ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED, "membership client upgrade required"
+                ) from None
+            raise
         self.services.audit_repo.write(
             actor=user.username, action="company.session.login", target=member["member_id"]
         )
-        return {"session_token": token, **self.inspect(token)}
+        return {
+            "session_token": token,
+            **self.inspect(token, allow_restricted=membership_protocol >= 1),
+        }
 
-    def inspect(self, token: str) -> dict[str, Any]:
+    def inspect(self, token: str, *, allow_restricted: bool = False) -> dict[str, Any]:
         self.require_authority()
         row = self.repo.session(digest(token))
-        return self._inspect_row(row)
+        return self._inspect_row(row, allow_restricted=allow_restricted)
 
     def inspect_portal(self, session_id: str, user_id: int) -> dict[str, Any]:
         self.require_authority()
@@ -342,7 +364,9 @@ class CompanyAccounts:
             raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company session inactive")
         return self._inspect_row(row)
 
-    def _inspect_row(self, row: dict[str, Any] | None) -> dict[str, Any]:
+    def _inspect_row(
+        self, row: dict[str, Any] | None, *, allow_restricted: bool = False
+    ) -> dict[str, Any]:
         if (
             not row
             or row["revoked_at"]
@@ -352,18 +376,28 @@ class CompanyAccounts:
             or digest(row["password_hash"] or "") != row["credential_hash"]
         ):
             raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company session inactive")
-        account = self.active_account(row["account_id"])
+        account = self.active_account(
+            row["account_id"],
+            allow_expired=allow_restricted and row["membership_protocol"] >= 1,
+        )
+        if row["membership_version"] > 0 and row["membership_protocol"] < 1:
+            raise OctopError(
+                ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED, "membership client upgrade required"
+            )
         self.repo.touch(row["session_id"])
         return {
+            "access": "full" if account["expires_at"] > time.time() else "restricted",
             "account_id": row["account_id"],
             "account_name": account["name"],
             "member_id": row["member_id"],
             "kind": row["kind"],
+            "member_role": row["member_role"],
             "username": row["username"],
             "display_name": row["display_name"] or row["username"],
             "expires_at": account["expires_at"],
             "session_expires_at": row["expires_at"],
             "session_id": row["session_id"],
+            "membership_version": row["membership_version"],
         }
 
     def logout(self, token: str) -> None:
@@ -382,17 +416,29 @@ class CompanyAccounts:
         await self.users.change_password(identity["username"], old, new)
 
     async def reset_password(
-        self, actor: User, account_id: str, member_id: str, password: str
+        self, actor: User, account_id: str, member_id: str, password: str, *, evidence: str = ""
     ) -> None:
         self.authorize(actor, account_id)
+        if not actor.is_admin:
+            raise OctopError(
+                ErrorCode.FORBIDDEN, "members must reset their own password with phone verification"
+            )
         target = next(
             (m for m in self.repo.members(account_id) if m["member_id"] == member_id), None
         )
         if not target:
             raise OctopError(ErrorCode.NOT_FOUND, "member not found")
-        if target["kind"] == "owner" and not actor.is_admin:
-            raise OctopError(ErrorCode.FORBIDDEN, "operator resets owner password")
+        note = evidence.strip()
+        if not 20 <= len(note) <= 2000:
+            raise OctopError(
+                ErrorCode.COMPANY_MEMBERSHIP_INVALID,
+                "identity verification evidence required",
+                details={"reason": "identity_verification_evidence_required"},
+            )
         await self.users.reset_password(target["username"], password)
         self.services.audit_repo.write(
-            actor=actor.username, action="company.password.reset", target=member_id
+            actor=actor.username,
+            action="company.password.reset",
+            target=member_id,
+            payload=json.dumps({"account_id": account_id, "evidence": note}, ensure_ascii=False),
         )

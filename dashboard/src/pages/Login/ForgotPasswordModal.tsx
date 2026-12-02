@@ -1,3 +1,4 @@
+import CompanyPasswordReset from "./CompanyPasswordReset";
 import { useState } from "react";
 import { Button, Modal, Segmented, Typography } from "antd";
 import { useTranslation } from "react-i18next";
@@ -44,7 +45,7 @@ export default function ForgotPasswordModal({
     >
       <div className={styles.body} data-testid="login-forgot-password">
         {companyAccount ? (
-          <p className={styles.help}>{t("companyAccounts.forgotHint")}</p>
+          <CompanyPasswordReset />
         ) : (
           <>
             <p className={styles.help}>

@@ -36,6 +36,47 @@ const account: CompanyAccount = {
 
 beforeEach(() => vi.clearAllMocks());
 
+it("requires identity evidence for operator password recovery", async () => {
+  const memberApi = {
+    addMember: vi.fn(),
+    resetPassword: vi.fn().mockResolvedValue(undefined),
+  };
+  const onSaved = vi.fn().mockResolvedValue(undefined);
+  render(
+    <AccountForms
+      operation={{ kind: "reset", account, member: account.members[0] }}
+      zone="Asia/Shanghai"
+      memberApi={memberApi}
+      onClose={vi.fn()}
+      onSaved={onSaved}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("companyAccounts.newPassword"), {
+    target: { value: "RecoveryFixture819!" },
+  });
+  fireEvent.change(screen.getByLabelText("companyAccounts.confirmPassword"), {
+    target: { value: "RecoveryFixture819!" },
+  });
+  const save = screen.getByRole("button", { name: "companyAccounts.save" });
+  fireEvent.click(save);
+  await screen.findByText("companyMembership.evidenceLength");
+  expect(memberApi.resetPassword).not.toHaveBeenCalled();
+  fireEvent.change(
+    screen.getByLabelText("companyMembership.verificationEvidence"),
+    { target: { value: " Original purchase record and identity verified. " } },
+  );
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(memberApi.resetPassword).toHaveBeenCalledExactlyOnceWith(
+      "registered",
+      "owner",
+      "RecoveryFixture819!",
+      "Original purchase record and identity verified.",
+    ),
+  );
+  expect(onSaved).toHaveBeenCalledWith(false);
+});
+
 it("activates an existing login using only expiry and entitlement, without creating credentials", async () => {
   vi.mocked(companyAccountsApi.update).mockResolvedValue();
   const onSaved = vi.fn().mockResolvedValue(undefined);

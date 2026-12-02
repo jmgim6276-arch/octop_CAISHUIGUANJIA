@@ -1,4 +1,8 @@
 {
+  "invitation_download": {
+    "failed": "暂时无法下载安装包",
+    "retry": "请使用浏览器返回按钮回到邀请页面，重新预览后再下载；如需重新填写，可粘贴此前复制的邀请链接。若仍然失败，请联系邀请人核对邀请有效期、客户授权以及安装包是否已发布。下载失败不会改变你的账号归属。"
+  },
   "brand": {
     "cli_description": "凯旋创智财税管家命令行。",
     "cli_version_help": "显示已安装的财税管家版本。"
@@ -539,6 +543,8 @@
     "COMPANY_SMS_UNAVAILABLE": "验证码短信暂时不可用，请稍后重试或联系管理员。",
     "COMPANY_SMS_LIMIT": "验证码请求过于频繁，请稍后再试。",
     "COMPANY_ACCOUNT_INVALID": "请填写客户名称、登录账号和有效的软件到期时间。",
+    "COMPANY_CLIENT_UPGRADE_REQUIRED": "账号归属已变更，请升级财税管家后重新登录。",
+    "COMPANY_MEMBERSHIP_INVALID": "无法完成成员变更，请检查邀请、账号状态和权限。",
     "COMPANY_OPERATOR_REQUIRED": "此后台仅供总管理员使用，请在财税管家客户端登录。",
     "COMPANY_LICENSE_INACTIVE": "软件授权已到期或已停用，请联系公司管理员。",
     "COMPANY_AUTH_UNAVAILABLE": "无法连接公司账号服务，请检查网络后重试。启动需要联网验证。",

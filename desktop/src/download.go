@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -100,7 +102,7 @@ func replacePortable(root string) error {
 		}
 		hadCurrent = true
 	}
-	if err := os.Rename(next, root); err != nil {
+	if err := activatePreparedRuntime(next, root); err != nil {
 		if hadCurrent {
 			_ = os.Rename(previous, root)
 		}
@@ -108,6 +110,23 @@ func replacePortable(root string) error {
 	}
 	_ = os.RemoveAll(previous)
 	return nil
+}
+
+// Windows scanners can briefly hold files in the freshly extracted tree.
+// Retry only the final promotion and only while the destination is absent.
+func activatePreparedRuntime(next, root string) error {
+	err := os.Rename(next, root)
+	for _, delay := range []time.Duration{100, 200, 400, 800, 1500} {
+		if runtime.GOOS != "windows" || !(errors.Is(err, syscall.Errno(5)) || errors.Is(err, syscall.Errno(32))) {
+			break
+		}
+		time.Sleep(delay * time.Millisecond)
+		if _, statErr := os.Lstat(root); !errors.Is(statErr, os.ErrNotExist) {
+			break
+		}
+		err = os.Rename(next, root)
+	}
+	return err
 }
 
 func portableVersion(root string) string {

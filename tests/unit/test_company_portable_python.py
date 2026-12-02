@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -70,5 +71,16 @@ def test_isolated_child_imports_relocatable_packages_and_their_pth_files(tmp_pat
     moved = tmp_path / "relocated-app"
     assert root.resolve().is_relative_to(tmp_path.resolve())
     assert moved.resolve().is_relative_to(tmp_path.resolve())
-    root.rename(moved)
+    # Windows can briefly deny moving this freshly executed runtime even after
+    # the child exits. Retry the same rename; never substitute copying or skip
+    # the relocated import assertion. Persistent permission failures still fail.
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            root.rename(moved)
+            break
+        except PermissionError as exc:
+            if sys.platform != "win32" or exc.winerror != 5 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
     verify(moved)

@@ -7,6 +7,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from octop.infra.company_accounts.activity import CompanyTaskActivity
     from octop.infra.company_accounts.client import CompanyClient
     from octop.infra.company_accounts.registration import RegistrationThrottle
 
@@ -19,6 +20,8 @@ from octop.infra.db.repos.bridge_connections import BridgeConnectionRepo
 from octop.infra.db.repos.care_push import CarePushRepo
 from octop.infra.db.repos.channels import ChannelRepo
 from octop.infra.db.repos.company_accounts import CompanyAccountRepo
+from octop.infra.db.repos.company_key_lifecycle import CompanyKeyLifecycleRepo
+from octop.infra.db.repos.company_membership import CompanyMembershipRepo
 from octop.infra.db.repos.company_models import CompanyModelRepo
 from octop.infra.db.repos.connectors import ConnectorRepo
 from octop.infra.db.repos.cron import CronJobRepo
@@ -75,6 +78,20 @@ class RepoBundle:
     customer_repo: CustomerRepo
     company_account_repo: CompanyAccountRepo
     company_model_repo: CompanyModelRepo
+
+    @cached_property
+    def company_task_activity(self) -> CompanyTaskActivity:
+        from octop.infra.company_accounts.activity import CompanyTaskActivity
+
+        return CompanyTaskActivity()
+
+    @cached_property
+    def company_membership_repo(self) -> CompanyMembershipRepo:
+        return CompanyMembershipRepo(self.db)
+
+    @cached_property
+    def company_key_lifecycle_repo(self) -> CompanyKeyLifecycleRepo:
+        return CompanyKeyLifecycleRepo(self.db)
 
     @classmethod
     def from_pool(cls, db: DatabasePool) -> RepoBundle:

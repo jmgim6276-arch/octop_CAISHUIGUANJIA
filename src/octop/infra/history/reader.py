@@ -5,10 +5,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from octop.infra.history.legacy import checkpoint_snapshot, checkpoint_wires
 from octop.infra.history.service import HistoryArchive
+
+CheckpointReader = Callable[
+    [str, str, dict[str, Any] | None], Awaitable[tuple[list[dict[str, Any]], dict[str, Any] | None]]
+]
 
 
 async def read_page(
@@ -20,8 +25,12 @@ async def read_page(
     limit: int,
     offset: int = 0,
     cursor: str | None = None,
+    checkpoint_reader: CheckpointReader | None = None,
 ) -> dict[str, Any]:
     async def legacy(anchor: dict[str, Any]) -> list[Any]:
+        if checkpoint_reader is not None:
+            wires, _ = await checkpoint_reader(agent_id, thread_id, anchor)
+            return wires
         return await checkpoint_wires(registry.get_agent(agent_id), thread_id, anchor)
 
     boundary = None
@@ -78,7 +87,11 @@ async def read_page(
                     }
                 }
             }
-        raw, config = await checkpoint_snapshot(registry.get_agent(agent_id), thread_id, anchor)
+        raw, config = (
+            await checkpoint_reader(agent_id, thread_id, anchor)
+            if checkpoint_reader is not None
+            else await checkpoint_snapshot(registry.get_agent(agent_id), thread_id, anchor)
+        )
         stop = min(len(raw), boundary["before"]) if boundary else max(0, len(raw) - offset)
         start = max(0, stop - limit)
         wires, has_more, before = raw[start:stop], start > 0, start
@@ -95,9 +108,16 @@ async def read_page(
 
 
 async def export_messages(
-    archive: HistoryArchive, registry: Any, agent_id: str, thread_id: str
+    archive: HistoryArchive,
+    registry: Any,
+    agent_id: str,
+    thread_id: str,
+    *,
+    checkpoint_reader: CheckpointReader | None = None,
 ) -> list[Any]:
-    page = await read_page(archive, registry, agent_id, thread_id, limit=1000)
+    page = await read_page(
+        archive, registry, agent_id, thread_id, limit=1000, checkpoint_reader=checkpoint_reader
+    )
     messages = page["messages"]
     while page["has_more"]:
         page = await read_page(
@@ -108,6 +128,7 @@ async def export_messages(
             limit=1000,
             offset=len(messages),
             cursor=page["next_cursor"],
+            checkpoint_reader=checkpoint_reader,
         )
         messages = [*page["messages"], *messages]
     return messages  # type: ignore[no-any-return]

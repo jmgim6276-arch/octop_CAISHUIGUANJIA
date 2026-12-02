@@ -107,6 +107,68 @@ describe("AuthGuard offline boot", () => {
     expect(businessMount).not.toHaveBeenCalled();
   });
 
+  it.each(["/chat", "/experts", "/admin/models"])(
+    "sends restricted users from %s to self service without mounting business content",
+    async (path) => {
+      vi.mocked(getAuthToken).mockReturnValue("restricted-session");
+      vi.mocked(authApi.getAuthStatus).mockResolvedValue({
+        setup_required: false,
+        setup_done: true,
+        enabled: true,
+        has_password: true,
+        wizard_password_exists: false,
+        wizard_password_required: false,
+        database_bound: true,
+        company_auth_mode: "client",
+      });
+      vi.mocked(authApi.me).mockResolvedValue({
+        id: 2,
+        username: "expired",
+        display_name: null,
+        role: "user",
+        locale: "zh",
+        company_auth_mode: "client",
+        company_account: {
+          access: "restricted",
+          account_name: "Expired customer",
+          expires_at: 1,
+          kind: "owner",
+        },
+      });
+      const businessMount = vi.fn();
+      function Business() {
+        businessMount();
+        return <div>business-content</div>;
+      }
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route
+              path={path}
+              element={
+                <AuthGuard>
+                  <Business />
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/company-membership"
+              element={
+                <AuthGuard key="membership">
+                  <div>limited-self-service</div>
+                </AuthGuard>
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+      expect(
+        await screen.findByText("limited-self-service"),
+      ).toBeInTheDocument();
+      expect(businessMount).not.toHaveBeenCalled();
+    },
+  );
+
   it("shows offline panel instead of the protected shell when setup/status fails", async () => {
     vi.mocked(authApi.getAuthStatus).mockRejectedValue(
       new TypeError("Failed to fetch"),

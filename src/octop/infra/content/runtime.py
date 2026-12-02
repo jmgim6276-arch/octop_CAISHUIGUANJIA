@@ -2,12 +2,15 @@
 
 import base64
 import hashlib
+import json
+import logging
 import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -74,54 +77,106 @@ def trusted_keys(path: Path) -> dict[str, Ed25519PublicKey]:
     return result
 
 
-def _available(command: list[str], *, cwd: Path | None = None, timeout: int = 30) -> bool:
+_PYTHON_MODULES = "pandas akshare pdfplumber fitz json_repair PyPDF2 bs4 markdownify kuzu jieba"
+_PYTHON_PROBE = """
+import importlib, sys
+failed = False
+for name in sys.argv[1:]:
+    print("KXCZ_CHECK " + name, flush=True)
     try:
-        return (
-            subprocess.run(
+        importlib.import_module(name)
+    except Exception as exc:
+        failed = True
+        print("KXCZ_ERROR " + name + ": " + type(exc).__name__ + ": " + str(exc), flush=True)
+        if getattr(exc, "winerror", None) in (32, 33):
+            print("KXCZ_TRANSIENT", flush=True)
+raise SystemExit(int(failed))
+"""
+_NODE_PROBE = """
+for (const name of ['better-sqlite3','exceljs','playwright-core']) {
+  console.log('KXCZ_CHECK ' + name);
+  try {
+    const lib = require(name);
+    if (name === 'better-sqlite3') {
+      const db = new lib(':memory:');
+      if (db.prepare('select 1 as n').get().n !== 1) throw Error('SQLite check failed');
+      db.close();
+    }
+  } catch (error) {
+    console.log('KXCZ_ERROR ' + name + ': ' + String(error).split('\\n')[0]);
+    if (error.code === 'EBUSY') console.log('KXCZ_TRANSIENT');
+    process.exitCode = 1;
+  }
+}
+"""
+
+
+def _probe(
+    command: list[str], cwd: Path | None, timeout: int, report: list[dict[str, Any]]
+) -> bool:
+    for attempt in (1, 2):
+        output = b""
+        stderr = b""
+        transient = False
+        try:
+            child = subprocess.run(
                 command,
                 cwd=cwd,
                 capture_output=True,
                 timeout=timeout,
                 check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                if sys.platform == "win32"
-                else 0,
-            ).returncode
-            == 0
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            output = child.stdout
+            stderr = child.stderr
+            outcome = "passed" if child.returncode == 0 else f"exit {child.returncode}"
+        except subprocess.TimeoutExpired as exc:
+            output = exc.stdout or b""
+            stderr = exc.stderr or b""
+            transient = True
+            outcome = f"timeout after {timeout}s"
+        except OSError as exc:
+            transient = getattr(exc, "winerror", None) in {32, 33}
+            outcome = f"{type(exc).__name__}: {exc.strerror} ({exc.errno})"
+        lines = output.decode("utf-8", errors="replace").splitlines()
+        transient = transient or "KXCZ_TRANSIENT" in lines
+        errors = [line[11:][:512] for line in lines if line.startswith("KXCZ_ERROR ")]
+        report.append(
+            {
+                "executable": Path(command[0]).name,
+                "attempt": attempt,
+                "outcome": outcome,
+                "modules_started": [line[11:] for line in lines if line.startswith("KXCZ_CHECK ")],
+                "error": "\n".join(errors)
+                or (stderr.decode("utf-8", "replace")[-1024:] if outcome != "passed" else ""),
+            }
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+        if outcome == "passed":
+            return True
+        if not transient:
+            break
+    return False
 
 
-def capabilities(*, probe_timeout: int = 30) -> set[str]:
+def capabilities(*, probe_timeout: int = 30, report_path: Path | None = None) -> set[str]:
+    report: list[dict[str, Any]] = []
     result = {"company-content-v1"}
-    if _available(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            "import pandas,akshare,pdfplumber,fitz,json_repair,PyPDF2,bs4,markdownify,kuzu,jieba",
-        ],
-        timeout=probe_timeout,
+    if _probe(
+        [sys.executable, "-I", "-X", "utf8", "-c", _PYTHON_PROBE, *_PYTHON_MODULES.split()],
+        None,
+        probe_timeout,
+        report,
     ):
         result.add("company-skills-python")
     node = shutil.which("node")
     root = os.environ.get("KXCZ_NODE_RUNTIME")
-    if (
-        node
-        and root
-        and Path(root).is_dir()
-        and _available(
-            [
-                node,
-                "-e",
-                "const D=require('better-sqlite3');const db=new D(':memory:');"
-                "if(db.prepare('select 1 as n').get().n!==1)process.exit(1);"
-                "db.close();require('exceljs');require('playwright-core');",
-            ],
-            cwd=Path(root),
-            timeout=probe_timeout,
-        )
-    ):
-        result.add("company-skills-node")
+    if node and root and Path(root).is_dir():
+        if _probe([node, "-e", _NODE_PROBE], Path(root), probe_timeout, report):
+            result.add("company-skills-node")
+    else:
+        report.append({"executable": "node", "outcome": "runtime not found"})
+    if report_path is not None:
+        atomic_json(report_path, {"format": 1, "probes": report, "capabilities": sorted(result)})
+    if any(entry["outcome"] != "passed" for entry in report):
+        logging.getLogger(__name__).warning("Company runtime diagnostics: %s", json.dumps(report))
     return result

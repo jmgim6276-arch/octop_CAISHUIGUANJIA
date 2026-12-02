@@ -177,8 +177,13 @@ class CustomerWorker:
             )
 
     async def call_model(self, uid: int, messages: list[dict[str, str]]) -> str:
-        if self.archive.services.company_client is not None:
-            await self.archive.services.company_client.verify_user(uid)
+        client = self.archive.services.company_client
+        if client is not None:
+            async with client.track_task(uid):
+                return await self._call_model(uid, messages)
+        return await self._call_model(uid, messages)
+
+    async def _call_model(self, uid: int, messages: list[dict[str, str]]) -> str:
         state = self.archive.settings(uid)
         if state.get("paused"):
             raise ValueError("analysis_paused")

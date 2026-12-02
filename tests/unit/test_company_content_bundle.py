@@ -306,6 +306,9 @@ async def test_first_login_installs_and_members_join_without_automatic_upgrade(
 async def test_old_installer_fetches_current_published_release(bundled_client, source):
     http, server, publisher, _, requests = bundled_client
     publish(publisher, source, "1.0.1")
+    checkpoint = updates_for(server).installer.root / "cache" / "checkpoint.json"
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint.write_text('{"highest_version":"1.0.1"}', encoding="utf-8")
     response = await login(http)
     assert response.status_code == 200, response.text
     assert updates_for(server).installer.packages.version() == "1.0.1"

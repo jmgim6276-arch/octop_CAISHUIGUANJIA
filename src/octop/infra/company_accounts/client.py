@@ -8,11 +8,14 @@ import json
 import secrets
 import socket
 import time
+from collections.abc import AsyncIterator
 from typing import Any, Literal
+from urllib.parse import quote, urlsplit
 
 import httpx
 from pydantic import BaseModel, Field
 
+from octop.infra.company_accounts.access import RESTRICTED_MEMBERSHIP_ACTIONS
 from octop.infra.company_accounts.service import digest
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -23,6 +26,9 @@ from octop.infra.utils.ulid import new_ulid
 
 
 class RemoteIdentity(BaseModel):
+    access: Literal["full", "restricted"] = "full"
+    member_role: Literal["member", "admin"] = "member"
+    membership_version: int = 0
     account_id: str = Field(min_length=1)
     account_name: str
     member_id: str = Field(min_length=1)
@@ -50,6 +56,7 @@ class CompanyClient:
         self.failures: dict[str, tuple[float, ErrorCode, int]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
         self.provision_lock = asyncio.Lock()
+        self._activity_monitor: asyncio.Task[None] | None = None
         from octop.infra.company_accounts.model_client import CompanyModelAccess
 
         self.models = CompanyModelAccess(self)
@@ -73,7 +80,7 @@ class CompanyClient:
                     headers={"Authorization": "Bearer " + token} if token else {},
                     json=body or {},
                 )
-            if response.status_code in {400, 401, 403, 404, 409, 422, 429, 503}:
+            if response.status_code in {400, 401, 403, 404, 409, 422, 426, 429, 503}:
                 code = (
                     ErrorCode.COMPANY_AUTH_UNAVAILABLE
                     if response.status_code == 503
@@ -95,6 +102,8 @@ class CompanyClient:
                         ErrorCode.FORBIDDEN,
                         ErrorCode.NOT_FOUND,
                         ErrorCode.COMPANY_ACCOUNT_INVALID,
+                        ErrorCode.COMPANY_MEMBERSHIP_INVALID,
+                        ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED,
                         ErrorCode.COMPANY_MODEL_UNAVAILABLE,
                         ErrorCode.COMPANY_MODEL_CONFIG_INVALID,
                         ErrorCode.COMPANY_REGISTRATION_LIMIT,
@@ -144,6 +153,7 @@ class CompanyClient:
                 "password": password,
                 "device_id": device,
                 "device_name": socket.gethostname()[:100],
+                "membership_protocol": 1,
             },
         )
         try:
@@ -152,28 +162,28 @@ class CompanyClient:
             raise OctopError(
                 ErrorCode.COMPANY_AUTH_UNAVAILABLE, "invalid company response"
             ) from None
-        if identity.kind not in {"owner", "member"} or identity.expires_at <= time.time():
+        if identity.session_expires_at <= time.time() or (
+            identity.access == "full" and identity.expires_at <= time.time()
+        ):
             raise OctopError(ErrorCode.COMPANY_LICENSE_INACTIVE, "software entitlement inactive")
         # One local identity per authority/member. Never attach to a similarly named legacy user.
         local_name = "company_" + digest(self.url + ":" + identity.member_id)[:32]
         async with self.provision_lock:
             row = self.services.user_repo.get_by_username(local_name)
             if row is None:
-                permissions = [
-                    k for k, v in PERMISSIONS.items() if v.category != "admin" or v.page == "models"
-                ]
                 user = await self.users.create(
                     username=local_name,
                     password=secrets.token_hex(24) + "a1",
-                    role="admin" if identity.kind == "owner" else "user",
+                    role="user",
                     display_name=identity.display_name,
-                    permissions=permissions,
+                    permissions=self.local_permissions(identity),
                 )
             else:
                 existing_user = self.users.get_by_id(row.id)
                 if existing_user is None:
                     raise OctopError(ErrorCode.USER_DISABLED, "local member disabled")
                 user = existing_user
+            await self._sync_local_access(user.id, identity)
         ref = new_ulid()
         value = {
             "user_id": user.id,
@@ -186,6 +196,12 @@ class CompanyClient:
         )
         self.services.settings_repo.set("company:active:" + str(user.id), ref)
         self.checked[ref] = (time.monotonic(), identity)
+        if identity.access == "restricted":
+            self.models.clear(user.id)
+            self.services.settings_repo.set(
+                "company:model:status:" + str(user.id), ErrorCode.COMPANY_LICENSE_INACTIVE.value
+            )
+            return user, ref
         try:
             await self.models.bootstrap(user.id)
         except OctopError as exc:
@@ -203,7 +219,9 @@ class CompanyClient:
             raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company login required")
         return dict(value)
 
-    async def verify(self, ref: str, user_id: int, *, force: bool = False) -> RemoteIdentity:
+    async def verify(
+        self, ref: str, user_id: int, *, force: bool = False, allow_restricted: bool = False
+    ) -> RemoteIdentity:
         binding = self.binding(ref, user_id)
         async with self.locks.setdefault(ref, asyncio.Lock()):
             failed = self.failures.get(ref)
@@ -214,8 +232,10 @@ class CompanyClient:
                 not force
                 and cached
                 and time.monotonic() - cached[0] < 60
-                and min(cached[1].expires_at, cached[1].session_expires_at) > time.time()
+                and cached[1].session_expires_at > time.time()
+                and (cached[1].access == "restricted" or cached[1].expires_at > time.time())
             ):
+                self._require_access(cached[1], allow_restricted=allow_restricted)
                 return cached[1]
             try:
                 value = RemoteIdentity.model_validate(
@@ -223,7 +243,8 @@ class CompanyClient:
                 )
                 if (
                     value.member_id != binding["member_id"]
-                    or min(value.expires_at, value.session_expires_at) <= time.time()
+                    or value.session_expires_at <= time.time()
+                    or (value.access == "full" and value.expires_at <= time.time())
                 ):
                     raise OctopError(
                         ErrorCode.COMPANY_LICENSE_INACTIVE, "software entitlement inactive"
@@ -238,8 +259,43 @@ class CompanyClient:
                     ErrorCode.COMPANY_AUTH_UNAVAILABLE, "invalid company response"
                 ) from None
             self.failures.pop(ref, None)
+            await self._sync_local_access(user_id, value)
             self.checked[ref] = (time.monotonic(), value)
+            self._require_access(value, allow_restricted=allow_restricted)
             return value
+
+    @staticmethod
+    def local_permissions(identity: RemoteIdentity) -> list[str]:
+        permissions = [
+            key
+            for key, value in PERMISSIONS.items()
+            if value.category != "admin" or value.page == "models"
+        ]
+        if identity.kind == "owner" or identity.member_role == "admin":
+            permissions.append("users")
+        return permissions
+
+    async def _sync_local_access(self, user_id: int, identity: RemoteIdentity) -> None:
+        row = self.services.user_repo.get(user_id)
+        if row is None:
+            raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "local identity unavailable")
+        permissions = self.local_permissions(identity)
+        # Company management is a scoped capability, never a local superuser role.
+        if row.role != "user":
+            if self.users is not None:
+                await self.users.set_role(row.username, "user")
+            else:
+                self.services.user_repo.set_role(user_id, "user")
+        if set(row.permissions) != set(permissions):
+            if self.users is not None:
+                await self.users.set_permissions(row.username, permissions)
+            else:
+                self.services.user_repo.set_permissions(user_id, permissions)
+
+    @staticmethod
+    def _require_access(identity: RemoteIdentity, *, allow_restricted: bool) -> None:
+        if identity.access == "restricted" and not allow_restricted:
+            raise OctopError(ErrorCode.COMPANY_LICENSE_INACTIVE, "software entitlement inactive")
 
     def profile(self, user_id: int) -> dict[str, Any]:
         ref = self.services.settings_repo.get("company:active:" + str(user_id)) or ""
@@ -249,6 +305,67 @@ class CompanyClient:
     async def verify_user(self, user_id: int) -> RemoteIdentity:
         ref = self.services.settings_repo.get("company:active:" + str(user_id)) or ""
         return await self.verify(ref, user_id)
+
+    async def _report_activity(
+        self, user_id: int, active_tasks: int, *, require_full: bool = False
+    ) -> None:
+        ref = self.services.settings_repo.get("company:active:" + str(user_id)) or ""
+        identity = await self.verify(ref, user_id, force=True, allow_restricted=not require_full)
+        binding = self.binding(ref, user_id)
+        await self.request(
+            "activity",
+            token=binding["remote_token"],
+            body={
+                "active_tasks": active_tasks,
+                "membership_version": identity.membership_version,
+            },
+        )
+
+    async def report_activity(self, user_id: int) -> None:
+        await self.services.repos.company_task_activity.report_current(
+            self.url,
+            user_id,
+            lambda count: self._report_activity(user_id, count),
+        )
+
+    async def report_online_devices(self) -> None:
+        for user in self.services.user_repo.list():
+            ref = self.services.settings_repo.get("company:active:" + str(user.id))
+            if not ref:
+                continue
+            try:
+                await self.report_activity(user.id)
+            except OctopError:
+                # Failed contact remains unknown at the authority; never send zero
+                # on behalf of an unreachable or revoked device session.
+                continue
+
+    def start_activity_monitor(self) -> None:
+        if self._activity_monitor is not None and not self._activity_monitor.done():
+            return
+
+        async def monitor() -> None:
+            while True:
+                await self.report_online_devices()
+                await asyncio.sleep(30)
+
+        self._activity_monitor = asyncio.create_task(monitor(), name="company-device-activity")
+
+    async def stop_activity_monitor(self) -> None:
+        task, self._activity_monitor = self._activity_monitor, None
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    @contextlib.asynccontextmanager
+    async def track_task(self, user_id: int) -> AsyncIterator[None]:
+        async with self.services.repos.company_task_activity.track(
+            self.url,
+            user_id,
+            lambda count: self._report_activity(user_id, count, require_full=True),
+        ):
+            yield
 
     async def manage_members(
         self,
@@ -263,12 +380,42 @@ class CompanyClient:
         binding = self.binding(ref, user_id)
         return await self.request("members/" + action, token=binding["remote_token"], body=body)
 
+    async def manage_membership(
+        self, ref: str, user_id: int, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        await self.verify(
+            ref,
+            user_id,
+            force=True,
+            allow_restricted=body.get("action") in RESTRICTED_MEMBERSHIP_ACTIONS,
+        )
+        binding = self.binding(ref, user_id)
+        await self.report_activity(user_id)
+        result = await self.request("membership", token=binding["remote_token"], body=body)
+        if body.get("action") in {"invite", "create-member"}:
+            # Public invitations target the pinned company service, never this device.
+            result["invitation_url"] = (
+                self.url + "/company-invite#token=" + quote(str(result["token"]), safe="")
+                if urlsplit(self.url).scheme == "https"
+                else None
+            )
+        if (
+            body.get("action") in {"transfer", "resume-invitation", "exit", "ownership-accept"}
+            and result.get("state") == "completed"
+        ):
+            self.checked.pop(ref, None)
+            self.models.clear(user_id)
+            result["reauthenticate"] = True
+        return result
+
     async def logout(self, ref: str, user_id: int) -> None:
         binding = self.binding(ref, user_id)
         self.checked.pop(ref, None)
         self.models.clear(user_id)
         # Revoke locally even if the authority is unreachable. Never revive this binding.
         self.services.secret_repo.rotate("company:binding:" + ref, b"{}")
+        if self.services.settings_repo.get("company:active:" + str(user_id)) == ref:
+            self.services.settings_repo.delete("company:active:" + str(user_id))
         with contextlib.suppress(OctopError):
             await self.request("logout", token=binding["remote_token"])
 

@@ -34,7 +34,9 @@ admin can clear the lockout with `POST /api/users/{id}/unlock-login`.
 `/api/auth/oidc/callback`, `/api/auth/oidc/exchange`, `/api/auth/oauth/status`,
 `/api/auth/oauth/start`, `/api/auth/oauth/callback`, `/api/auth/oauth/exchange`,
 `/api/auth/ldap/status`,
-`/api/connectors/oauth/callback`, and `/api/internal/mcp/*`. All other routes are JWT-gated by
+`/api/connectors/oauth/callback`, and `/api/internal/mcp/*`. Company-account
+routes have additional exact exemptions and device-session authentication;
+see [Company membership](company-membership-api.md). Other routes are JWT-gated by
 `api/middleware/jwt_auth.py`; the setup lockdown middleware
 (`api/middleware/setup_lockdown.py`) additionally blocks non-setup
 routes until the wizard finishes.

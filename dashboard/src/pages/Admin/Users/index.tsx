@@ -20,7 +20,7 @@ import dingtalkIcon from "../../../assets/channels/dingtalk.svg";
 import openidIcon from "../../../assets/providers/openid.svg";
 import styles from "./index.module.less";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
-import CompanyMembers from "./CompanyMembers";
+import CompanyUsers from "./CompanyUsers";
 
 type TabKey = "local" | "roles" | OauthAppKind | "oidc" | "ldap";
 
@@ -117,8 +117,9 @@ export default function AdminUsersPage() {
   });
 
   if (user?.company_auth_mode === "client") {
-    return user.company_account?.kind === "owner" ? (
-      <CompanyMembers />
+    return user.company_account?.kind === "owner" ||
+      user.company_account?.member_role === "admin" ? (
+      <CompanyUsers />
     ) : (
       <ForbiddenPage />
     );

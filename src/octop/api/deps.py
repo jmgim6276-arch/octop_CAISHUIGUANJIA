@@ -45,10 +45,19 @@ _JWT_EXEMPT_EXACT = (
     "/api/auth/phone-code",
     "/api/auth/registration",
     "/api/company-auth/register",
+    "/api/company-auth/invitation/preview",
+    "/api/company-auth/invitation/installer",
+    "/api/company-auth/invitation/register",
     "/api/company-auth/phone-code",
     "/api/company-auth/registration",
     "/api/company-auth/login",
     "/api/company-auth/inspect",
+    "/api/company-auth/activity",
+    "/api/company-auth/membership",
+    "/api/company-auth/password-reset",
+    "/api/auth/company-password-reset",
+    "/api/auth/company-invitation/preview",
+    "/api/auth/company-invitation/register",
     "/api/company-auth/logout",
     "/api/company-auth/password",
     "/api/company-auth/models",
@@ -153,14 +162,32 @@ def resolve_user_from_token(server: OctopServer, token: str) -> User:
 
 
 async def ensure_company_access(
-    server: Any, user: User, token: str, *, force: bool = False
+    server: Any, user: User, token: str, *, force: bool = False, allow_restricted: bool = False
 ) -> None:
     from octop.infra.company_accounts.client import client_for
 
     client = client_for(server)
     if client is not None:
         claims = _decode(server, token)
-        await client.verify(str(claims.get("company_session") or ""), user.id, force=force)
+        identity = await client.verify(
+            str(claims.get("company_session") or ""),
+            user.id,
+            force=force,
+            allow_restricted=allow_restricted,
+        )
+        # The request may hold a User cached before another runtime refreshed roles.
+        user.role = "user"
+        user.permissions = client.local_permissions(identity)
+
+
+def allows_restricted_company_session(request: Request) -> bool:
+    # Membership actions enforce their own narrower allowlist in the domain service.
+    return (request.method, request.url.path) in {
+        ("GET", "/api/auth/me"),
+        ("GET", "/api/company-members/personal-export"),
+        ("POST", "/api/company-members/personal-export/local"),
+        ("POST", "/api/company-members/membership"),
+    }
 
 
 def company_session_reference(server: Any, token: str) -> str:
@@ -216,7 +243,13 @@ async def current_user(
     if not raw:
         raise OctopError(ErrorCode.AUTH_FAILED, "missing credentials")
     user = resolve_user_from_token(server, raw)
-    await ensure_company_access(server, user, raw, force=request.url.path == "/api/auth/me")
+    await ensure_company_access(
+        server,
+        user,
+        raw,
+        force=request.url.path == "/api/auth/me",
+        allow_restricted=allows_restricted_company_session(request),
+    )
     return user
 
 

@@ -1,5 +1,6 @@
 """Prepare public, signed resources during installation, without any user DB."""
 
+import logging
 import shutil
 import tempfile
 from pathlib import Path
@@ -18,7 +19,9 @@ def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
     if not bundle.is_dir():
         return
     inspect_bundle(bundle)
-    supported = capabilities(probe_timeout=120)
+    supported = capabilities(
+        probe_timeout=120, report_path=runtime / "public-content" / "install-diagnostics.json"
+    )
     cache = ReleaseCache(
         runtime / "public-content" / "cache",
         trusted_keys(bundle / "trust.json"),
@@ -40,10 +43,31 @@ def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
     # Rebuild those views from signed archives; never copy unverified source files.
     if previous is not None and previous.resolve() != runtime.resolve():
         releases = previous / "public-content" / "cache" / "releases"
-        if releases.is_dir():
-            for release in sorted(releases.iterdir()):
+        recover_previous_bundle = False
+        try:
+            old_releases = sorted(releases.iterdir())
+        except FileNotFoundError:
+            old_releases = []
+        except PermissionError:
+            logging.getLogger(__name__).warning("Previous public release index is inaccessible")
+            recover_previous_bundle = True
+            old_releases = []
+        for release in old_releases:
+            try:
                 if (release / "content.zip").is_file() and (release / "release.json").is_file():
                     prepare(release)
+            except PermissionError:
+                # Previous installer directories are kept by NSIS. Never grant
+                # access to them or copy an unverified expanded source.
+                logging.getLogger(__name__).warning(
+                    "Previous public archive is inaccessible: %s", release.name
+                )
+                recover_previous_bundle = True
+        if recover_previous_bundle:
+            try:
+                prepare(previous / "company-content")
+            except (PermissionError, FileNotFoundError):
+                logging.getLogger(__name__).warning("Previous signed bundle is unavailable")
     prepare(bundle)
     save_capabilities(runtime, supported)
 

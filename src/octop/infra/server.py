@@ -688,6 +688,8 @@ class OctopServer:
                 await bridge_mgr.resume_auto_connections()
 
         asyncio.create_task(_resume_bridges(), name="bridge-auto-resume")
+        if self.services.company_client is not None:
+            self.services.company_client.start_activity_monitor()
 
     async def refresh_plugin_channels(self) -> None:
         """Reconcile only changed kinds and report registration failures to callers."""
@@ -785,6 +787,8 @@ class OctopServer:
             dispose_all_browse_sessions()
         finally:
             if self.services is not None:
+                if self.services.company_client is not None:
+                    await self.services.company_client.stop_activity_monitor()
                 self.services.db.close()
             self.services = None
             self.app_runtime = None

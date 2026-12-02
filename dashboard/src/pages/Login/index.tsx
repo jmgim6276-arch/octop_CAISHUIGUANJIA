@@ -792,6 +792,15 @@ export default function LoginPage() {
           </div>
         )}
 
+        {companyMode === "client" && !registerMode && (
+          <Button
+            block
+            disabled={loading}
+            onClick={() => navigate("/company-invite")}
+          >
+            {t("companyMembership.joinTeam")}
+          </Button>
+        )}
         {providers.length > 0 && (
           <>
             <div

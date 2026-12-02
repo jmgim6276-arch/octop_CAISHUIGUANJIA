@@ -7,6 +7,7 @@ from typing import Any
 
 from octop.infra.db.pool import DatabasePool
 from octop.infra.db.repos._base import insert_returning_id, now_ts
+from octop.infra.db.repos.company_key_history import record_key_binding
 from octop.infra.utils.ulid import new_ulid
 
 
@@ -54,7 +55,9 @@ class CompanyAccountRepo:
     def members(self, account_id: str) -> list[dict[str, Any]]:
         with self.db.connect() as c:
             rows = c.execute(
-                "SELECT m.*,u.username,u.display_name FROM company_members m JOIN users u ON u.id=m.user_id "
+                "SELECT m.*,u.username,u.display_name,COALESCE(o.origin,'unknown') AS origin "
+                "FROM company_members m JOIN users u ON u.id=m.user_id "
+                "LEFT JOIN company_user_origins o ON o.user_id=m.user_id "
                 "WHERE m.account_id=? ORDER BY m.kind DESC,m.created_at,m.id",
                 (account_id,),
             ).fetchall()
@@ -89,8 +92,8 @@ class CompanyAccountRepo:
                         raise ValueError("model_registration_unavailable")
                     lock = " FOR UPDATE SKIP LOCKED" if self.db.dialect == "postgresql" else ""
                     model_key = c.execute(
-                        "SELECT key_id FROM company_model_keys WHERE account_id IS NULL AND enabled=1 ORDER BY id LIMIT 1"
-                        + lock
+                        "SELECT key_id FROM company_model_keys WHERE account_id IS NULL AND enabled=1 "
+                        "AND lifecycle='available' ORDER BY id LIMIT 1" + lock
                     ).fetchone()
                     if model_key is None:
                         raise ValueError("model_registration_unavailable")
@@ -128,7 +131,7 @@ class CompanyAccountRepo:
                 seat = 1
                 if model_key is not None:
                     c.execute(
-                        "UPDATE company_model_keys SET account_id=?,updated_at=? WHERE key_id=?",
+                        "UPDATE company_model_keys SET account_id=?,lifecycle='bound',updated_at=? WHERE key_id=?",
                         (account_id, now, model_key["key_id"]),
                     )
                 if initial_grant is not None:
@@ -167,6 +170,20 @@ class CompanyAccountRepo:
             c.execute(
                 "INSERT INTO company_members(member_id,account_id,user_id,kind,seat,created_at) VALUES (?,?,?,?,?,?)",
                 (member_id, account_id, uid, "owner" if owner else "member", seat, now),
+            )
+            if owner and model_key is not None:
+                record_key_binding(c, model_key["key_id"], account_id, now)
+            c.execute(
+                "INSERT INTO company_user_origins(user_id,origin,evidence,independent_account_id,"
+                "verified_phone_hash,recorded_at) VALUES (?,?,?,?,?,?)",
+                (
+                    uid,
+                    "personal" if trial else "company_created",
+                    "self_registration" if trial else "operator_or_team_creation",
+                    account_id if trial else None,
+                    phone_verification[1] if phone_verification else None,
+                    now,
+                ),
             )
         return member_id
 
@@ -249,6 +266,11 @@ class CompanyAccountRepo:
                 "activated_at=CASE WHEN ? THEN COALESCE(activated_at,?) ELSE activated_at END WHERE account_id=?",
                 (name, contact, expires_at, int(enabled), now_ts(), activate, now_ts(), account_id),
             )
+            if enabled and expires_at > now_ts():
+                c.execute(
+                    "UPDATE company_activation_requests SET resolved_at=? WHERE account_id=? AND resolved_at IS NULL",
+                    (now_ts(), account_id),
+                )
             if activate and first_purchase_allowance is not None:
                 c.execute(
                     "INSERT INTO company_model_grants(account_id,phase,token_allowance,starts_at,"
@@ -306,13 +328,30 @@ class CompanyAccountRepo:
         device_name: str,
         token_hash: str,
         credential_hash: str,
+        membership_protocol: int = 0,
     ) -> str:
         sid = new_ulid()
         now = now_ts()
         with self.db.transaction() as c:
+            lock = " FOR UPDATE OF u" if self.db.dialect == "postgresql" else ""
+            identity = c.execute(
+                "SELECT u.id FROM users u JOIN company_members m ON m.user_id=u.id "
+                "WHERE m.member_id=?" + lock,
+                (member_id,),
+            ).fetchone()
+            origin = (
+                c.execute(
+                    "SELECT membership_version FROM company_user_origins WHERE user_id=?",
+                    (identity["id"],),
+                ).fetchone()
+                if identity
+                else None
+            )
+            if origin and origin["membership_version"] > 0 and membership_protocol < 1:
+                raise ValueError("membership_client_upgrade_required")
             c.execute(
-                "INSERT INTO company_sessions(session_id,token_hash,member_id,device_id,device_name,credential_hash,created_at,last_seen,expires_at) VALUES (?,?,?,?,?,?,?,?,?) "
-                "ON CONFLICT(member_id,device_id) DO UPDATE SET session_id=excluded.session_id,token_hash=excluded.token_hash,device_name=excluded.device_name,credential_hash=excluded.credential_hash,created_at=excluded.created_at,last_seen=excluded.last_seen,expires_at=excluded.expires_at,revoked_at=NULL",
+                "INSERT INTO company_sessions(session_id,token_hash,member_id,device_id,device_name,credential_hash,created_at,last_seen,expires_at,membership_protocol) VALUES (?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(member_id,device_id) DO UPDATE SET session_id=excluded.session_id,token_hash=excluded.token_hash,device_name=excluded.device_name,credential_hash=excluded.credential_hash,created_at=excluded.created_at,last_seen=excluded.last_seen,expires_at=excluded.expires_at,membership_protocol=excluded.membership_protocol,revoked_at=NULL",
                 (
                     sid,
                     token_hash,
@@ -323,6 +362,7 @@ class CompanyAccountRepo:
                     now,
                     now,
                     now + 30 * 86400,
+                    membership_protocol,
                 ),
             )
         return sid
@@ -330,7 +370,7 @@ class CompanyAccountRepo:
     def session(self, token_hash: str) -> dict[str, Any] | None:
         with self.db.connect() as c:
             row = c.execute(
-                "SELECT s.*,m.account_id,m.user_id,m.kind,m.enabled AS member_enabled,u.disabled,u.username,u.display_name,u.password_hash FROM company_sessions s JOIN company_members m ON m.member_id=s.member_id JOIN users u ON u.id=m.user_id WHERE s.token_hash=?",
+                "SELECT s.*,m.account_id,m.user_id,m.kind,m.member_role,m.enabled AS member_enabled,u.disabled,u.username,u.display_name,u.password_hash,COALESCE(o.membership_version,0) AS membership_version FROM company_sessions s JOIN company_members m ON m.member_id=s.member_id JOIN users u ON u.id=m.user_id LEFT JOIN company_user_origins o ON o.user_id=u.id WHERE s.token_hash=?",
                 (token_hash,),
             ).fetchone()
         return dict(row) if row else None

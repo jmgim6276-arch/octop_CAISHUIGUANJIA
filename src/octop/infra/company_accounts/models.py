@@ -20,6 +20,7 @@ from octop.infra.company_accounts.model_validation import validate_tool_roundtri
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
+from octop.infra.utils.ulid import new_ulid
 
 
 class CompanyModel(BaseModel):
@@ -161,17 +162,191 @@ class CompanyModels:
             )
         return CompanyCatalog.model_validate_json(row["payload_json"])
 
-    def overview(self, actor: User) -> dict[str, Any]:
+    def overview(self, actor: User, *, include_keys: bool = True) -> dict[str, Any]:
         self.accounts.require_operator(actor)
         current = self.repo.catalog()
         return {
-            "keys": self.repo.keys(),
+            "keys": self.repo.keys() if include_keys else [],
             "catalog": json.loads(current["payload_json"]) if current else None,
             "releases": [
                 {"version": row["version"], "validated_at": row["validated_at"]}
                 for row in self.repo.catalogs()
             ],
         }
+
+    def key_remark(self, actor: User, key_id: str) -> dict[str, Any]:
+        self.accounts.require_operator(actor)
+        try:
+            return self.repo.remark_status(key_id)
+        except ValueError as exc:
+            raise OctopError(ErrorCode.COMPANY_MODEL_CONFIG_INVALID, str(exc)) from None
+
+    def confirm_key_remark(self, actor: User, key_id: str, snapshot: dict[str, str]) -> None:
+        self.accounts.require_operator(actor)
+        try:
+            self.repo.confirm_remark(key_id, snapshot=snapshot, operator=actor.username)
+        except ValueError as exc:
+            raise OctopError(ErrorCode.COMPANY_MODEL_CONFIG_INVALID, str(exc)) from None
+
+    def key_history(self, actor: User, key_id: str) -> list[dict[str, Any]]:
+        self.accounts.require_operator(actor)
+        if self.repo.key(key_id) is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "model key missing")
+        return self.services.repos.company_key_lifecycle_repo.history(key_id)
+
+    def key_page(
+        self,
+        actor: User,
+        *,
+        search: str = "",
+        lifecycle: str | None = None,
+        account_id: str | None = None,
+        offset: int = 0,
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        self.accounts.require_operator(actor)
+        return self.repo.key_page(
+            search=search, lifecycle=lifecycle, account_id=account_id, offset=offset, limit=limit
+        )
+
+    def pending_issuance(self, actor: User, key_id: str) -> list[dict[str, Any]]:
+        self.accounts.require_operator(actor)
+        return self.services.repos.company_key_lifecycle_repo.pending_issuance(key_id)
+
+    def reconcile_interrupted_issuance(
+        self,
+        actor: User,
+        key_id: str,
+        *,
+        request_ids: list[str],
+        latest_possible_expiry: int,
+        workers_stopped: bool,
+        upstream_stopped: bool,
+        note: str,
+    ) -> None:
+        self.accounts.require_operator(actor)
+        try:
+            self.services.repos.company_key_lifecycle_repo.reconcile_interrupted_issuance(
+                key_id,
+                request_ids=request_ids,
+                latest_possible_expiry=latest_possible_expiry,
+                workers_stopped=workers_stopped,
+                upstream_stopped=upstream_stopped,
+                operator=actor.username,
+                note=note,
+                now=int(time.time()),
+            )
+        except ValueError as exc:
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_CONFIG_INVALID,
+                "issuance reconciliation rejected",
+                details={"reason": str(exc)},
+            ) from None
+
+    def retire_key(
+        self,
+        actor: User,
+        key_id: str,
+        *,
+        final_usage: int,
+        cutoff_at: int,
+        upstream_stopped: bool,
+        requests_reconciled: bool,
+        note: str,
+    ) -> None:
+        self.accounts.require_operator(actor)
+        try:
+            self.services.repos.company_key_lifecycle_repo.retire(
+                key_id,
+                operator=actor.username,
+                final_usage=final_usage,
+                cutoff_at=cutoff_at,
+                upstream_stopped=upstream_stopped,
+                requests_reconciled=requests_reconciled,
+                note=note,
+                now=int(time.time()),
+            )
+        except ValueError as exc:
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_CONFIG_INVALID,
+                "key retirement rejected",
+                details={"reason": str(exc)},
+            ) from None
+        self.services.audit_repo.write(
+            actor=actor.username,
+            action="company.model.key.retire",
+            target=key_id,
+        )
+
+    async def validate_reuse(
+        self, actor: User, key_id: str, *, client: httpx.AsyncClient
+    ) -> dict[str, Any]:
+        self.accounts.require_operator(actor)
+        key = self.repo.key(key_id)
+        if not key or key["lifecycle"] != "retired" or key["account_id"] is not None:
+            raise OctopError(ErrorCode.COMPANY_MODEL_CONFIG_INVALID, "retired key required")
+        catalog = self.catalog()
+        try:
+            secret = self._cipher().decrypt(key["encrypted_key"].encode()).decode()
+        except InvalidToken:
+            raise OctopError(ErrorCode.COMPANY_MODEL_UNAVAILABLE, "model key unavailable") from None
+        await self._validate_key_models(
+            catalog,
+            workspace=key["workspace"],
+            region=key["region"],
+            api_key=secret,
+            client=client,
+        )
+        now = int(time.time())
+        check_id = new_ulid()
+        try:
+            self.services.repos.company_key_lifecycle_repo.record_reuse_validation(
+                check_id=check_id,
+                key=key,
+                catalog_version=catalog.version,
+                operator=actor.username,
+                now=now,
+            )
+        except ValueError as exc:
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_CONFIG_INVALID,
+                "reuse validation changed",
+                details={"reason": str(exc)},
+            ) from None
+        return {"check_id": check_id, "validated_at": now, "expires_at": now + 900}
+
+    def reuse_key(
+        self,
+        actor: User,
+        key_id: str,
+        *,
+        check_id: str,
+        usage_baseline: int,
+        measured_at: int,
+        all_credentials_expired: bool,
+        note: str,
+    ) -> None:
+        self.accounts.require_operator(actor)
+        try:
+            self.services.repos.company_key_lifecycle_repo.reuse(
+                key_id,
+                check_id=check_id,
+                operator=actor.username,
+                usage_baseline=usage_baseline,
+                measured_at=measured_at,
+                all_credentials_expired=all_credentials_expired,
+                note=note,
+                now=int(time.time()),
+            )
+        except ValueError as exc:
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_CONFIG_INVALID,
+                "key reuse rejected",
+                details={"reason": str(exc)},
+            ) from None
+        self.services.audit_repo.write(
+            actor=actor.username, action="company.model.key.reuse", target=key_id
+        )
 
     def account_status(self, actor: User, account_id: str) -> dict[str, Any]:
         self.accounts.require_operator(actor)
@@ -181,7 +356,7 @@ class CompanyModels:
         return {
             "account_id": account_id,
             "key_id": key["key_id"] if key else None,
-            "key_enabled": bool(key and key["enabled"]),
+            "key_enabled": bool(key and key["enabled"] and key["lifecycle"] == "bound"),
             "grant": self.repo.grant(account_id),
         }
 
@@ -200,17 +375,31 @@ class CompanyModels:
         return self.account_status(actor, account_id)
 
     def update_grant(
-        self, actor: User, account_id: str, *, enabled: bool, token_allowance: int
+        self,
+        actor: User,
+        account_id: str,
+        *,
+        enabled: bool,
+        token_allowance: int,
+        reconciliation_note: str = "",
     ) -> None:
         self.accounts.require_operator(actor)
         if token_allowance < 0:
             raise OctopError(ErrorCode.COMPANY_MODEL_CONFIG_INVALID, "invalid model allowance")
         try:
-            self.repo.update_grant(account_id, enabled=enabled, token_allowance=token_allowance)
-        except ValueError:
-            raise OctopError(ErrorCode.NOT_FOUND, "model grant missing") from None
+            self.repo.update_grant(
+                account_id,
+                enabled=enabled,
+                token_allowance=token_allowance,
+                reconciliation_note=reconciliation_note,
+            )
+        except ValueError as exc:
+            raise OctopError(ErrorCode.COMPANY_MODEL_CONFIG_INVALID, str(exc)) from None
         self.services.audit_repo.write(
-            actor=actor.username, action="company.model.grant.update", target=account_id
+            actor=actor.username,
+            action="company.model.grant.update",
+            target=account_id,
+            payload=reconciliation_note.strip(),
         )
 
     async def _validate_key_models(
@@ -403,6 +592,7 @@ class CompanyModels:
         if (
             not key
             or not key["enabled"]
+            or key["lifecycle"] != "bound"
             or not grant
             or not grant["enabled"]
             or grant["token_allowance"] <= 0
@@ -442,6 +632,15 @@ class CompanyModels:
             raise OctopError(
                 ErrorCode.COMPANY_MODEL_UNAVAILABLE, "company model entitlement expires soon"
             )
+        lifecycle = self.services.repos.company_key_lifecycle_repo
+        request_id = new_ulid()
+        try:
+            lifecycle.begin_issuance(
+                key["key_id"], identity["account_id"], request_id, now=int(time.time())
+            )
+        except ValueError:
+            raise OctopError(ErrorCode.COMPANY_MODEL_UNAVAILABLE, "model key is retiring") from None
+        issued_expiry: int | None = None
         try:
             mother = self._cipher().decrypt(key["encrypted_key"].encode()).decode()
             temporary = await issue_temporary_credential(
@@ -451,10 +650,13 @@ class CompanyModels:
                 mother_key=mother,
                 entitlement_expires_at=deadline,
             )
+            issued_expiry = temporary.expires_at
         except (InvalidToken, TokenIssueError):
             raise OctopError(
                 ErrorCode.COMPANY_MODEL_UNAVAILABLE, "temporary model credential unavailable"
             ) from None
+        finally:
+            lifecycle.finish_issuance(request_id, issued_expiry, now=int(time.time()))
         # A stop, password reset, catalog publication or grant change during the
         # upstream call must prevent delivery. Issued upstream tokens are not revocable.
         new_identity, new_key, new_grant = self._eligible(session)

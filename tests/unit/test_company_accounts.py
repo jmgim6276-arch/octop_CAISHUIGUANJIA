@@ -14,6 +14,7 @@ from octop.api.middleware.jwt_auth import install as jwt_gate
 from octop.api.middleware.setup_lockdown import install as setup_gate
 from octop.api.routers.auth import router as auth_router
 from octop.api.routers.company_accounts import router
+from octop.api.routers.company_membership import router as company_membership_router
 from octop.api.routers.company_models import router as company_models_router
 from octop.api.routers.providers import admin_router as provider_admin_router
 from octop.api.routers.setup import router as setup_router
@@ -400,6 +401,23 @@ async def test_v23_upgrade_preserves_existing_paid_entitlement_and_session(autho
     with svc.services.db.connect() as c:
         c.execute("ALTER TABLE company_accounts DROP COLUMN trial_expires_at")
         c.execute("ALTER TABLE company_accounts DROP COLUMN activated_at")
+        c.execute("DROP TABLE company_membership_invites")
+        c.execute("DROP TABLE company_membership_history")
+        c.execute("DROP TABLE company_ownership_transfers")
+        c.execute("DROP TABLE company_key_credential_requests")
+        c.execute("DROP TABLE company_key_bindings")
+        c.execute("DROP TABLE company_key_reuse_checks")
+        c.execute("DROP TABLE company_device_activity")
+        c.execute("DROP TABLE company_password_notices")
+        c.execute("DROP TABLE company_activation_requests")
+        c.execute("ALTER TABLE company_model_keys DROP COLUMN next_usage_baseline")
+        c.execute("ALTER TABLE company_members DROP COLUMN member_role")
+        c.execute("DROP TABLE company_user_origins")
+        c.execute("ALTER TABLE company_accounts DROP COLUMN archived_at")
+        c.execute("ALTER TABLE company_sessions DROP COLUMN membership_protocol")
+        c.execute("ALTER TABLE company_model_keys DROP COLUMN lifecycle")
+        c.execute("ALTER TABLE company_model_grants DROP COLUMN reconciliation_required")
+        c.execute("ALTER TABLE company_model_grants DROP COLUMN reconciliation_ceiling")
         c.execute("UPDATE _schema_version SET version=23")
     run_migrations(svc.services.db)
     run_migrations(svc.services.db)
@@ -415,6 +433,7 @@ def app_for(server):
     app.state.octop_server = server
     app.include_router(router, prefix="/api")
     app.include_router(company_models_router, prefix="/api")
+    app.include_router(company_membership_router, prefix="/api")
     app.include_router(auth_router, prefix="/api/auth")
     app.include_router(setup_router, prefix="/api")
     app.dependency_overrides[get_server] = lambda: server
@@ -512,6 +531,126 @@ async def test_company_model_operator_boundary(authority):
     with pytest.raises(OctopError) as exc:
         CompanyModels(svc).keys(owner)
     assert exc.value.code == ErrorCode.COMPANY_OPERATOR_REQUIRED
+
+
+async def test_task_activity_endpoint_is_session_bound_and_rejects_stale_membership(authority):
+    svc, admin, server = authority
+    await provision(svc, admin)
+    session = await svc.login(
+        "fiction-owner", "FictionalSecure617!", "activity-device-123", "QA", 1
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://authority"
+    ) as http:
+        body = {"active_tasks": 2, "membership_version": 0}
+        assert (await http.post("/api/company-auth/activity", json=body)).status_code == 401
+        headers = {"Authorization": "Bearer " + session["session_token"]}
+        report = await http.post("/api/company-auth/activity", json=body, headers=headers)
+        assert report.status_code == 204, report.text
+        user = svc.users.get("fiction-owner")
+        repo = svc.services.repos.company_membership_repo
+        assert repo.task_status(user.id, now=int(time.time())) == {
+            "online_tasks": 2,
+            "unknown_devices": 0,
+        }
+        stale = await http.post(
+            "/api/company-auth/activity", json={**body, "membership_version": 1}, headers=headers
+        )
+        assert stale.status_code == 409
+        assert repo.task_status(user.id, now=int(time.time()))["online_tasks"] == 2
+        svc.logout(session["session_token"])
+        assert (
+            await http.post("/api/company-auth/activity", json=body, headers=headers)
+        ).status_code == 401
+
+
+async def test_membership_change_requires_new_protocol_without_disabling_unchanged_legacy_users(
+    authority,
+):
+    svc, admin, server = authority
+    await provision(svc, admin)
+    user = svc.users.get("fiction-owner")
+    legacy = await svc.login("fiction-owner", "FictionalSecure617!", "legacy-device-123", "QA")
+    assert svc.inspect(legacy["session_token"])["membership_version"] == 0
+    with svc.services.db.transaction() as c:
+        c.execute(
+            "UPDATE company_user_origins SET membership_version=1 WHERE user_id=?", (user.id,)
+        )
+    with pytest.raises(OctopError) as old_session:
+        svc.inspect(legacy["session_token"])
+    assert old_session.value.code == ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://authority"
+    ) as http:
+        body = {
+            "username": "fiction-owner",
+            "password": "FictionalSecure617!",
+            "device_id": "legacy-device-123",
+            "device_name": "QA",
+        }
+        blocked = await http.post("/api/company-auth/login", json=body)
+        assert blocked.status_code == 426, blocked.text
+        assert blocked.json()["error"]["code"] == "COMPANY_CLIENT_UPGRADE_REQUIRED"
+        assert "session_token" not in blocked.json()
+        upgraded = await http.post(
+            "/api/company-auth/login", json={**body, "membership_protocol": 1}
+        )
+        assert upgraded.status_code == 200, upgraded.text
+        assert upgraded.json()["membership_version"] == 1
+        token = upgraded.json()["session_token"]
+        # A subsequent legacy attempt must not replace a valid upgraded device session.
+        assert (await http.post("/api/company-auth/login", json=body)).status_code == 426
+        assert svc.inspect(token)["membership_version"] == 1
+
+
+async def test_key_search_http_pagination_metadata_and_operator_boundary(authority):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    for suffix in ("one", "two"):
+        models.add_key(
+            admin,
+            key_id="lookup-" + suffix,
+            workspace="ws-fiction",
+            region="cn-beijing",
+            description="QA lookup",
+            api_key="sk-fiction-never-return",
+        )
+    models.repo.allocate(account["account_id"])
+    owner = svc.users.get("fiction-owner")
+    with pytest.raises(OctopError) as denied:
+        models.key_page(owner, search="lookup")
+    assert denied.value.code == ErrorCode.COMPANY_OPERATOR_REQUIRED
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(server)), base_url="http://authority"
+    ) as http:
+        assert (await http.get("/api/company-models/keys")).status_code == 401
+        login = await http.post(
+            "/api/auth/login",
+            json={"username": admin.username, "password": "FictionalSecure617!"},
+        )
+        assert login.status_code == 200
+        headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+        page = await http.get(
+            "/api/company-models/keys", params={"search": "lookup", "limit": 1}, headers=headers
+        )
+        assert page.status_code == 200, page.text
+        result = page.json()
+        assert result["total"] == 2 and len(result["keys"]) == 1
+        row = result["keys"][0]
+        assert row["owner_username"] == "fiction-owner"
+        assert row["account_id"] == account["account_id"]
+        assert row["lifecycle"] == "bound"
+        assert "encrypted_key" not in row and "sk-fiction" not in page.text
+        filtered = await http.get(
+            "/api/company-models/keys", params={"lifecycle": "available"}, headers=headers
+        )
+        assert filtered.json()["total"] == 1
+        assert filtered.json()["keys"][0]["key_id"] == "lookup-two"
+        overview = await http.get(
+            "/api/company-models", params={"include_keys": "false"}, headers=headers
+        )
+        assert overview.json()["keys"] == []
 
 
 async def test_grant_clock_is_fixed_at_registration_and_purchase_before_first_model_use(authority):
@@ -732,6 +871,71 @@ async def test_owner_cannot_manage_other_company_or_change_license(authority):
         await provision(svc, member, "bad-member", a["account_id"])
 
 
+async def test_restricted_session_does_not_restore_expired_entitlement(authority):
+    svc, admin, _ = authority
+    account = await provision(svc, admin)
+    aid = account["account_id"]
+    legacy = await svc.login("fiction-owner", "FictionalSecure617!", "legacy-device-123", "Legacy")
+    svc.update(admin, aid, name=account["name"], contact="", expires_at=1, enabled=True)
+    with pytest.raises(OctopError) as legacy_error:
+        svc.inspect(legacy["session_token"], allow_restricted=True)
+    assert legacy_error.value.code == ErrorCode.COMPANY_LICENSE_INACTIVE
+    with pytest.raises(OctopError):
+        await svc.login("fiction-owner", "FictionalSecure617!", "legacy-device-123", "Legacy")
+
+    result = await svc.login(
+        "fiction-owner", "FictionalSecure617!", "modern-device-123", "Modern", 1
+    )
+    token = result["session_token"]
+    assert result["access"] == "restricted"
+    assert result["expires_at"] == 1
+    assert svc.inspect(token, allow_restricted=True)["access"] == "restricted"
+    # Business callers and the administrative portal remain full-access only by default.
+    with pytest.raises(OctopError) as business_error:
+        svc.inspect(token)
+    assert business_error.value.code == ErrorCode.COMPANY_LICENSE_INACTIVE
+    with pytest.raises(OctopError):
+        svc.device_owner(token)
+    row = svc.repo.session_by_id(result["session_id"])
+    with pytest.raises(OctopError):
+        svc.inspect_portal(result["session_id"], row["user_id"])
+
+    svc.update(
+        admin,
+        aid,
+        name=account["name"],
+        contact="",
+        expires_at=int(time.time()) + 9000,
+        enabled=True,
+    )
+    assert svc.inspect(token)["access"] == "full"
+    svc.update(admin, aid, name=account["name"], contact="", expires_at=1, enabled=False)
+    with pytest.raises(OctopError):
+        svc.inspect(token, allow_restricted=True)
+    with pytest.raises(OctopError):
+        await svc.login("fiction-owner", "FictionalSecure617!", "modern-device-123", "Modern", 1)
+
+
+async def test_restricted_session_still_obeys_password_and_device_revocation(authority):
+    svc, admin, _ = authority
+    account = await provision(svc, admin)
+    svc.update(
+        admin, account["account_id"], name=account["name"], contact="", expires_at=1, enabled=True
+    )
+    result = await svc.login(
+        "fiction-owner", "FictionalSecure617!", "modern-device-123", "Modern", 1
+    )
+    await svc.users.reset_password("fiction-owner", "NewFictional842!")
+    with pytest.raises(OctopError) as error:
+        svc.inspect(result["session_token"], allow_restricted=True)
+    assert error.value.code == ErrorCode.COMPANY_SESSION_REVOKED
+    again = await svc.login("fiction-owner", "NewFictional842!", "modern-device-123", "Modern", 1)
+    svc.revoke(admin, account["account_id"], again["session_id"])
+    with pytest.raises(OctopError) as error:
+        svc.inspect(again["session_token"], allow_restricted=True)
+    assert error.value.code == ErrorCode.COMPANY_SESSION_REVOKED
+
+
 async def test_license_expiry_disable_password_reset_and_device_revocation(authority):
     svc, admin, server = authority
     a = await provision(svc, admin)
@@ -856,6 +1060,113 @@ async def test_client_fresh_login_boot_online_check_and_rejects_local_bypass(
     db.close()
 
 
+async def test_expired_client_can_read_own_status_but_cannot_use_business_routes(
+    authority, tmp_path, monkeypatch
+):
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    svc.update(
+        admin, account["account_id"], name=account["name"], contact="", expires_at=1, enabled=True
+    )
+    paths = PathLayout(tmp_path / "restricted-client")
+    db = SqlitePool(paths.db)
+    run_migrations(db)
+    services = SharedServices(
+        paths,
+        OctopConfig(company_auth_mode="client", company_auth_url="http://127.0.0.1:8094"),
+        RepoBundle.from_pool(db),
+    )
+    services.secret_repo.get_or_create("jwt", lambda: b"b" * 32)
+    users = UserManager(services)
+    remote = services.company_client
+    remote.transport = httpx.ASGITransport(app_for(server))
+
+    async def forbidden_bootstrap(*args, **kwargs):
+        pytest.fail("restricted login must not bootstrap models")
+
+    monkeypatch.setattr(remote.models, "bootstrap", forbidden_bootstrap)
+    local = SimpleNamespace(
+        services=services, user_manager=users, _started=True, database_bound=True, app_runtime=None
+    )
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app_for(local)), base_url="http://client"
+        ) as http:
+            response = await http.post(
+                "/api/auth/login",
+                json={"username": "fiction-owner", "password": "FictionalSecure617!"},
+            )
+            assert response.status_code == 200, response.text
+            headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+            uid = response.json()["user"]["id"]
+            ref = services.settings_repo.get("company:active:" + str(uid))
+            assert response.json()["user"]["company_account"]["access"] == "restricted"
+            # Exercise both cached and revalidated access; denial must not poison status checks.
+            for force in (False, True):
+                with pytest.raises(OctopError) as error:
+                    await remote.verify(ref, uid, force=force)
+                assert error.value.code == ErrorCode.COMPANY_LICENSE_INACTIVE
+                assert (await remote.verify(ref, uid, allow_restricted=True)).access == "restricted"
+                denied = await http.get("/api/probe", headers=headers)
+                assert denied.status_code == 403, denied.text
+                status = await http.get("/api/auth/me", headers=headers)
+                assert status.status_code == 200, status.text
+                assert status.json()["company_account"]["access"] == "restricted"
+            state = await http.post(
+                "/api/company-members/membership", headers=headers, json={"action": "state"}
+            )
+            assert state.status_code == 200, state.text
+            assert state.json()["unknown_devices"] == 0
+            for body in (
+                {"action": "members"},
+                {"action": "invite", "phone": "13800000009"},
+                {"action": "create-member", "phone": "13800000009", "username": "not-created"},
+            ):
+                denied = await http.post(
+                    "/api/company-members/membership", headers=headers, json=body
+                )
+                assert denied.status_code == 403, denied.text
+            with pytest.raises(OctopError) as error:
+                async with remote.track_task(uid):
+                    pytest.fail("restricted client started a business task")
+            assert error.value.code == ErrorCode.COMPANY_LICENSE_INACTIVE
+            import json
+            import zipfile
+            from io import BytesIO
+
+            from octop.infra.history.service import HistoryArchive
+            from octop.infra.history.store import HistoryStore
+
+            store = HistoryStore(paths.root / "export-history.sqlite", identity="export-test")
+            local.app_runtime = SimpleNamespace(
+                agent_registry=SimpleNamespace(workspace_for_agent=lambda _: None),
+                history_archive=HistoryArchive(
+                    store,
+                    services.thread_message_repo,
+                    services.repos.trajectory_event_repo,
+                    enabled=True,
+                ),
+            )
+            try:
+                assert (await http.get("/api/company-members/personal-export")).status_code == 401
+                exported = await http.get("/api/company-members/personal-export", headers=headers)
+                assert exported.status_code == 200, exported.text
+                assert exported.headers["cache-control"] == "no-store"
+                with zipfile.ZipFile(BytesIO(exported.content)) as zipped:
+                    assert json.loads(zipped.read("profile.json"))["id"] == uid
+                    assert "password_hash" not in zipped.read("profile.json").decode()
+                # Non-loopback Host cannot request a write to the server Downloads folder.
+                assert (
+                    await http.post("/api/company-members/personal-export/local", headers=headers)
+                ).status_code == 403
+            finally:
+                store.close()
+            assert (await http.post("/api/auth/logout", headers=headers)).status_code == 204
+            assert (await http.get("/api/auth/me", headers=headers)).status_code == 401
+    finally:
+        db.close()
+
+
 def test_client_url_is_pinned_and_https_except_loopback():
     with pytest.raises(ValueError):
         OctopConfig(company_auth_mode="client", company_auth_url="http://company.example")
@@ -939,7 +1250,28 @@ async def test_device_rotation_and_password_reset_scope(authority):
             owner, b["account_id"], b["members"][0]["member_id"], "Changed842!"
         )
     assert err.value.code == ErrorCode.FORBIDDEN
-    await svc.reset_password(admin, a["account_id"], a["members"][0]["member_id"], "Changed842!")
+    for evidence in ("", "short", " " * 30):
+        with pytest.raises(OctopError) as err:
+            await svc.reset_password(
+                admin,
+                a["account_id"],
+                a["members"][0]["member_id"],
+                "Changed842!",
+                evidence=evidence,
+            )
+        assert err.value.code == ErrorCode.COMPANY_MEMBERSHIP_INVALID
+        svc.inspect(second["session_token"])
+    await svc.reset_password(
+        admin,
+        a["account_id"],
+        a["members"][0]["member_id"],
+        "Changed842!",
+        evidence="Confirmed customer identity against original purchase record.",
+    )
+    events = svc.services.audit_repo.query(action="company.password.reset")
+    assert len(events) == 1
+    assert "original purchase record" in events[0].payload
+    assert "Changed842!" not in events[0].payload
     with pytest.raises(OctopError):
         svc.inspect(second["session_token"])
     with pytest.raises(ValueError, match="full-user restore"):
@@ -1157,6 +1489,7 @@ async def test_concurrent_phone_registrations_create_only_one_grant(authority):
 
 async def test_customer_owner_manages_cloud_members_from_client(authority, tmp_path):
     svc, admin, server = authority
+    ready_registration(svc)
     account = await provision(svc, admin)
     outsider = await provision(svc, admin, username="unrelated-owner")
     paths = PathLayout(tmp_path / "member-client")
@@ -1193,21 +1526,56 @@ async def test_customer_owner_manages_cloud_members_from_client(authority, tmp_p
                 json={"username": "orphan-local", "password": "FictionalSecure617!"},
             )
             assert local_create.status_code == 403
+            local_id = login.json()["user"]["id"]
+            for method, path, body in (
+                ("GET", "/api/users", None),
+                ("GET", f"/api/users/{local_id}", None),
+                ("PATCH", f"/api/users/{local_id}", {"role": "admin"}),
+                (
+                    "POST",
+                    f"/api/users/{local_id}/reset-password",
+                    {"new_password": "Unauthorized927!"},
+                ),
+                ("DELETE", f"/api/users/{local_id}", None),
+            ):
+                response = await client.request(method, path, headers=headers, json=body)
+                assert response.status_code == 403, response.text
+            assert not users.get_by_id(local_id).is_admin
             listed = await client.get("/api/company-members", headers=headers)
             assert listed.status_code == 200, listed.text
             assert listed.json()["account_id"] == account["account_id"]
-            # Owner plus four members exceeds the obsolete four-person ceiling.
+            obsolete = await client.post(
+                "/api/company-members",
+                headers=headers,
+                json={"username": "blocked-old-flow", "password": "FictionalSecure617!"},
+            )
+            assert obsolete.status_code == 426
+            # Owner plus four self-activated company identities exceeds the old ceiling.
             for n in range(4):
-                created = await client.post(
-                    "/api/company-members",
+                phone = f"1380000010{n}"
+                invite = await client.post(
+                    "/api/company-members/membership",
                     headers=headers,
                     json={
+                        "action": "create-member",
+                        "phone": phone,
                         "username": f"cloud-member-{n}",
-                        "password": "FictionalSecure617!",
-                        "display_name": "QA",
                     },
                 )
-                assert created.status_code == 200, created.text
+                assert invite.status_code == 200, invite.text
+                proof = await services.company_client.request("phone-code", body={"phone": phone})
+                await services.company_client.request(
+                    "invitation/register",
+                    body={
+                        "token": invite.json()["token"],
+                        "username": f"cloud-member-{n}",
+                        "password": "FictionalSecure617!",
+                        "phone": phone,
+                        "challenge_id": proof["challenge_id"],
+                        "sms_code": "123456",
+                    },
+                )
+            created = await client.get("/api/company-members", headers=headers)
             assert len(created.json()["members"]) == 5
             assert (
                 users.count() == 1
@@ -1264,14 +1632,11 @@ async def test_customer_owner_manages_cloud_members_from_client(authority, tmp_p
                 headers=headers,
                 json={"member_id": member["member_id"], "new_password": "ReplacementSecure618!"},
             )
-            assert reset.status_code == 204
-            with pytest.raises(OctopError):
-                await svc.login(
-                    "cloud-member-0", "FictionalSecure617!", "another-computer-12345", "QA"
-                )
+            assert reset.status_code == 403
+            await svc.login("cloud-member-0", "FictionalSecure617!", "another-computer-12345", "QA")
             member_login = await client.post(
                 "/api/auth/login",
-                json={"username": "cloud-member-0", "password": "ReplacementSecure618!"},
+                json={"username": "cloud-member-0", "password": "FictionalSecure617!"},
             )
             assert member_login.status_code == 200
             denied = await client.get(
@@ -1354,3 +1719,235 @@ async def test_two_registrations_cannot_claim_the_last_key(authority):
     with svc.services.db.connect() as c:
         assert c.execute("SELECT COUNT(*) FROM company_phone_trials").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM company_model_grants").fetchone()[0] == 1
+
+
+async def test_membership_service_invites_use_verified_phone_identity_and_roles(authority):
+    from octop.infra.company_accounts.membership import CompanyMembership
+    from octop.infra.company_accounts.phone_verification import PhoneVerification
+
+    svc, admin, _ = authority
+    account = await provision(svc, admin)
+    await provision(svc, admin, username="ordinary-member", account_id=account["account_id"])
+    owner = svc.users.get("fiction-owner")
+    ordinary = svc.users.get("ordinary-member")
+    membership = CompanyMembership(svc)
+    invite = membership.create_invitation(owner, "13800000001")
+    from octop.infra.company_accounts.service import digest
+
+    stored = membership.repo.invite(digest(invite["token"]))
+    assert stored["phone_hash"] == PhoneVerification(svc.services).phone_hash("13800000001")
+    assert invite["token"] not in repr(stored)
+    assert "13800000001" not in repr(stored)
+    with pytest.raises(OctopError):
+        membership.create_invitation(ordinary, "13800000001")
+    membership.set_role(owner, ordinary.id, "admin")
+    assert membership.create_invitation(ordinary, "13800000002")["invite_id"]
+    with pytest.raises(OctopError):
+        membership.set_role(ordinary, ordinary.id, "admin")
+    with pytest.raises(OctopError):
+        CompanyModels(svc).overview(ordinary)
+
+
+async def test_invited_registration_http_joins_existing_customer_and_can_login(authority):
+    from octop.infra.company_accounts.membership import CompanyMembership
+
+    svc, admin, server = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="team-key",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fiction",
+    )
+    models.repo.allocate(account["account_id"])
+    catalog = CompanyCatalog(
+        version="qa", default_model="qa-model", models=[{"id": "qa-model", "name": "QA"}]
+    )
+    models.repo.publish("qa", catalog.model_dump_json(), validated_at=1)
+    owner = svc.users.get("fiction-owner")
+    invite = CompanyMembership(svc).create_invitation(owner, "13800000003")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_for(server)), base_url="http://qa"
+    ) as http:
+        preview = await http.post(
+            "/api/company-auth/invitation/preview", json={"token": invite["token"]}
+        )
+        assert preview.status_code == 200
+        assert preview.json()["owner_username"] == "fiction-owner"
+        assert "key_id" not in preview.json()
+        assert preview.headers["cache-control"] == "no-store"
+        sent = await http.post("/api/company-auth/phone-code", json={"phone": "13800000003"})
+        assert sent.status_code == 200
+        registered = await http.post(
+            "/api/company-auth/invitation/register",
+            json={
+                "token": invite["token"],
+                "username": "invited-person",
+                "password": "FictionalSecure617!",
+                "phone": "13800000003",
+                "challenge_id": sent.json()["challenge_id"],
+                "sms_code": "123456",
+            },
+        )
+        assert registered.status_code == 201, registered.text
+        login = await http.post(
+            "/api/company-auth/login",
+            json={
+                "username": "invited-person",
+                "password": "FictionalSecure617!",
+                "device_id": "invited-device-12345",
+                "device_name": "QA",
+            },
+        )
+        assert login.status_code == 200
+        assert login.json()["account_id"] == account["account_id"]
+        assert login.json()["kind"] == "member"
+    assert len(svc.repo.accounts()) == 1
+    assert len(models.repo.keys()) == 1
+    with svc.services.db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM company_phone_trials").fetchone()[0] == 0
+
+
+async def test_key_history_and_retirement_are_operator_only(authority):
+    from octop.api.routers.company_models import KeyBindingMetadata
+
+    svc, admin, _ = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="history-key",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fiction",
+    )
+    models.repo.allocate(account["account_id"])
+    owner = svc.users.get("fiction-owner")
+    with pytest.raises(OctopError) as denied:
+        models.key_history(owner, "history-key")
+    assert denied.value.code == ErrorCode.COMPANY_OPERATOR_REQUIRED
+    rows = models.key_history(admin, "history-key")
+    assert len(rows) == 1
+    public = KeyBindingMetadata.model_validate(rows[0]).model_dump()
+    assert public["account_id"] == account["account_id"]
+    assert public["owner_username"] == "fiction-owner"
+    assert "encrypted_key" not in public
+    args = {
+        "final_usage": 0,
+        "cutoff_at": int(time.time()),
+        "upstream_stopped": True,
+        "requests_reconciled": True,
+        "note": "QA",
+    }
+    with pytest.raises(OctopError) as denied:
+        models.retire_key(owner, "history-key", **args)
+    assert denied.value.code == ErrorCode.COMPANY_OPERATOR_REQUIRED
+    with svc.services.db.transaction() as c:
+        c.execute(
+            "UPDATE company_model_keys SET lifecycle='pending_retirement' WHERE key_id='history-key'"
+        )
+    with pytest.raises(OctopError):
+        models.retire_key(admin, "history-key", **args)
+    assert models.repo.bound_key(account["account_id"]) is not None
+
+
+async def test_operator_reuse_revalidates_model_then_requires_fresh_usage_baseline(authority):
+    svc, admin, _ = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="reuse-service",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fiction",
+    )
+    models.repo.allocate(account["account_id"])
+    catalog = CompanyCatalog(
+        version="reuse-v1", default_model="qa-model", models=[{"id": "qa-model", "name": "QA"}]
+    )
+    models.repo.publish(catalog.version, catalog.model_dump_json(), validated_at=int(time.time()))
+    with svc.services.db.transaction() as c:
+        c.execute("DELETE FROM company_members WHERE account_id=?", (account["account_id"],))
+        c.execute(
+            "UPDATE company_model_keys SET lifecycle='pending_retirement' WHERE key_id='reuse-service'"
+        )
+    models.retire_key(
+        admin,
+        "reuse-service",
+        final_usage=1000,
+        cutoff_at=int(time.time()),
+        upstream_stopped=True,
+        requests_reconciled=True,
+        note="Fixture cloud reconciliation",
+    )
+    requests = []
+
+    def handle(request):
+        requests.append(request.url.path)
+        if request.url.path.endswith("/tokens"):
+            return httpx.Response(
+                200, json={"token": "st-fiction", "expires_at": int(time.time()) + 300}
+            )
+        return completion(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        check = await models.validate_reuse(admin, "reuse-service", client=http)
+    assert requests
+    assert models.repo.key("reuse-service")["lifecycle"] == "retired"
+    models.reuse_key(
+        admin,
+        "reuse-service",
+        check_id=check["check_id"],
+        usage_baseline=1020,
+        measured_at=int(time.time()),
+        all_credentials_expired=True,
+        note="Baseline includes validation usage",
+    )
+    assert models.repo.key("reuse-service")["lifecycle"] == "available"
+    assert models.repo.key("reuse-service")["next_usage_baseline"] == 1020
+
+
+async def test_remark_confirmation_and_interrupted_issuance_are_operator_only(authority):
+    svc, admin, _ = authority
+    account = await provision(svc, admin)
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="remark-key",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fiction",
+    )
+    models.repo.allocate(account["account_id"])
+    owner = svc.users.get("fiction-owner")
+    status = models.key_remark(admin, "remark-key")
+    snapshot = {
+        k: status[k] for k in ("account_id", "binding_id", "customer_name", "owner_username")
+    }
+    for action in (
+        lambda: models.key_remark(owner, "remark-key"),
+        lambda: models.confirm_key_remark(owner, "remark-key", snapshot),
+        lambda: models.pending_issuance(owner, "remark-key"),
+        lambda: models.reconcile_interrupted_issuance(
+            owner,
+            "remark-key",
+            request_ids=["request"],
+            latest_possible_expiry=0,
+            workers_stopped=True,
+            upstream_stopped=True,
+            note="Fictional operator evidence",
+        ),
+    ):
+        with pytest.raises(OctopError) as denied:
+            action()
+        assert denied.value.code == ErrorCode.COMPANY_OPERATOR_REQUIRED
+    models.confirm_key_remark(admin, "remark-key", snapshot)
+    assert models.key_remark(admin, "remark-key")["confirmed"]
+    assert models.pending_issuance(admin, "remark-key") == []

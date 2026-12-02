@@ -20,7 +20,17 @@ from octop.infra.users.resource_policy import (
 )
 from octop.infra.utils.locale import resolve_request_locale
 
-router = APIRouter()
+
+def require_local_user_management(request: Request, server: Any = Depends(get_server)) -> None:
+    if server.services.config.company_auth_mode == "client" and not (
+        request.method == "GET" and request.url.path.endswith("/avatar")
+    ):
+        raise OctopError(
+            ErrorCode.FORBIDDEN, "manage company identities through company membership"
+        )
+
+
+router = APIRouter(dependencies=[Depends(require_local_user_management)])
 
 UserBatchAction = Literal["enable", "disable", "delete", "set_token_quota", "set_max_agents"]
 

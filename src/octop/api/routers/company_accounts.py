@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from octop.api.common.client_ip import resolve_client_ip
 from octop.api.deps import company_session_reference, current_user, extract_raw_token, get_server
@@ -42,6 +42,8 @@ def service(server: Any = Depends(get_server)) -> CompanyAccounts:
 
 
 class MemberOut(BaseModel):
+    origin: Literal["personal", "company_created", "unknown"] = "unknown"
+    member_role: Literal["member", "admin"] = "member"
     member_id: str
     user_id: int
     username: str
@@ -51,7 +53,17 @@ class MemberOut(BaseModel):
     seat: int | None
 
 
+class ActivationRequestOut(BaseModel):
+    requested_at: int
+    resolved_at: int | None
+    requested_by_username: str
+
+
 class AccountOut(BaseModel):
+    model_restoration_task: (
+        Literal["retire_old_key", "allocate_key", "review_allowance", "activate_allowance"] | None
+    ) = None
+    activation_request: ActivationRequestOut | None = None
     account_id: str
     name: str
     contact: str
@@ -102,6 +114,65 @@ class PhoneCodeDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     phone: str = Field(min_length=1, max_length=32)
     captcha_token: str | None = Field(default=None, max_length=4096)
+
+
+class InvitationTokenBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: SecretStr = Field(min_length=32, max_length=128, repr=False)
+
+
+class InvitationPreview(BaseModel):
+    state: Literal["invited", "accepted"] = "invited"
+    identity_origin: Literal["personal", "company_created"]
+    requested_username: str | None
+    customer_name: str
+    owner_username: str | None
+    software_expires_at: int
+    invitation_expires_at: int
+
+
+class InvitedRegistration(RegistrationDraft):
+    token: SecretStr = Field(min_length=32, max_length=128, repr=False)
+
+
+class InvitedRegistrationOut(BaseModel):
+    username: str
+    user_id: int
+
+
+@router.post(
+    "/company-auth/invitation/preview",
+    response_model=InvitationPreview,
+    summary="Preview an invitation without consuming it",
+)
+async def preview_invitation(
+    body: InvitationTokenBody, svc: CompanyAccounts = Depends(service)
+) -> Any:
+    from octop.infra.company_accounts.membership import CompanyMembership
+
+    return CompanyMembership(svc).preview(body.token.get_secret_value())
+
+
+@router.post(
+    "/company-auth/invitation/register",
+    response_model=InvitedRegistrationOut,
+    status_code=201,
+    summary="Register directly into the invited team without a new trial or key",
+)
+async def register_invitation(
+    body: InvitedRegistration, request: Request, svc: CompanyAccounts = Depends(service)
+) -> Any:
+    from octop.infra.company_accounts.membership import CompanyMembership
+
+    return await CompanyMembership(svc).register_invited(
+        token=body.token.get_secret_value(),
+        username=body.username,
+        password=body.password,
+        phone=body.phone,
+        challenge_id=body.challenge_id,
+        sms_code=body.sms_code,
+        source=resolve_client_ip(request),
+    )
 
 
 class PhoneCodeOut(BaseModel):
@@ -187,6 +258,10 @@ class ChangePasswordBody(PasswordBody):
     old_password: str = Field(min_length=1, max_length=200)
 
 
+class RecoveryPasswordBody(PasswordBody):
+    evidence: str = Field(min_length=20, max_length=2000)
+
+
 class DeviceOut(BaseModel):
     session_id: str
     member_id: str
@@ -199,6 +274,9 @@ class DeviceOut(BaseModel):
 
 
 class IdentityOut(BaseModel):
+    access: Literal["full", "restricted"] = "full"
+    member_role: Literal["member", "admin"] = "member"
+    membership_version: int = 0
     account_id: str
     account_name: str
     member_id: str
@@ -215,8 +293,15 @@ class LoginOut(IdentityOut):
 
 
 class LoginDraft(MemberDraft):
+    membership_protocol: int = Field(default=0, ge=0, le=1)
     device_id: str = Field(min_length=16, max_length=128)
     device_name: str = Field(min_length=1, max_length=100)
+
+
+class ActivityBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_tasks: int = Field(ge=0, le=100000)
+    membership_version: int = Field(ge=0)
 
 
 def bearer(value: str | None = Header(None, alias="Authorization")) -> str:
@@ -330,7 +415,9 @@ async def revoke(
     "/company-auth/login", response_model=LoginOut, summary="Sign in a licensed software member"
 )
 async def login(body: LoginDraft, svc: CompanyAccounts = Depends(service)) -> Any:
-    return await svc.login(body.username, body.password, body.device_id, body.device_name)
+    return await svc.login(
+        body.username, body.password, body.device_id, body.device_name, body.membership_protocol
+    )
 
 
 @router.post(
@@ -339,7 +426,19 @@ async def login(body: LoginDraft, svc: CompanyAccounts = Depends(service)) -> An
     summary="Verify membership, expiry and device session online",
 )
 async def inspect(token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)) -> Any:
-    return svc.inspect(token)
+    return svc.inspect(token, allow_restricted=True)
+
+
+@router.post(
+    "/company-auth/activity", status_code=204, summary="Report current device task activity"
+)
+async def activity(
+    body: ActivityBody, token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)
+) -> Response:
+    from octop.infra.company_accounts.membership import CompanyMembership
+
+    CompanyMembership(svc).report_activity(token, body.active_tasks, body.membership_version)
+    return Response(status_code=204)
 
 
 @router.post("/company-auth/logout", status_code=204, summary="Revoke the current software session")
@@ -368,11 +467,13 @@ async def change_password(
 async def reset_password(
     account_id: str,
     member_id: str,
-    body: PasswordBody,
+    body: RecoveryPasswordBody,
     actor: Any = Depends(current_user),
     svc: CompanyAccounts = Depends(service),
 ) -> Response:
-    await svc.reset_password(actor, account_id, member_id, body.new_password)
+    await svc.reset_password(
+        actor, account_id, member_id, body.new_password, evidence=body.evidence
+    )
     return Response(status_code=204)
 
 

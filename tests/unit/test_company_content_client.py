@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 import threading
 
 import pytest
@@ -274,3 +275,66 @@ async def test_prepared_update_commits_idempotently_after_decision(tmp_path, sou
     await WorkspaceContent(updater.root).commit(ws)
     assert updater.state()["version"] == "1.0.0"
     assert not (updater.root / "pending.json").exists()
+
+
+def test_unreadable_legacy_source_rebuilt_from_verified_archive(cache, source, monkeypatch):
+    from octop.infra.content import client
+
+    key, store = cache
+    verified = release(source, key, store)
+    root = store.release_root(verified.catalog.version)
+    payload = (root / "content.zip").read_bytes()
+    envelope = (root / "release.json").read_bytes()
+    validate = client.validate_source
+    denied = True
+
+    def legacy_acl(path):
+        nonlocal denied
+        if denied:
+            denied = False
+            raise PermissionError("legacy cache")
+        return validate(path)
+
+    monkeypatch.setattr(client, "validate_source", legacy_acl)
+    assert store.stage(payload, envelope).catalog == verified.catalog
+    assert validate(root / "source") == verified.catalog
+    assert store.release_root(verified.catalog.version) != root
+    assert validate(store.release_root(verified.catalog.version) / "source") == verified.catalog
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ACL")
+def test_denied_source_acl_rebuilds_user_cache_in_chinese_path(source, tmp_path):
+    import csv
+    import subprocess
+
+    sid = next(
+        csv.reader(
+            subprocess.check_output(
+                ["whoami", "/user", "/fo", "csv", "/nh"], encoding="utf8", errors="replace"
+            ).splitlines()
+        )
+    )[-1]
+    key = Ed25519PrivateKey.generate()
+    store = ReleaseCache(
+        tmp_path / "用户数据" / "cache",
+        {key_id(key.public_key()): key.public_key()},
+        app_version="1.0.2",
+        capabilities={"python"},
+    )
+    verified = release(source, key, store)
+    original = store.release_root(verified.catalog.version)
+    payload = (original / "content.zip").read_bytes()
+    envelope = (original / "release.json").read_bytes()
+    private = tmp_path / "业务资料.txt"
+    private.write_text("个人业务", encoding="utf8")
+    target = str(original / "source")
+    subprocess.run(["icacls", target, "/deny", f"*{sid}:(RA,RD)"], check=True)
+    try:
+        with pytest.raises(PermissionError):
+            list((original / "source").iterdir())
+        store.stage(payload, envelope)
+        assert store.release_root(verified.catalog.version) != original
+        assert store.load(verified.catalog.version).catalog == verified.catalog
+        assert private.read_text(encoding="utf8") == "个人业务"
+    finally:
+        subprocess.run(["icacls", target, "/remove:d", f"*{sid}"], check=True)
