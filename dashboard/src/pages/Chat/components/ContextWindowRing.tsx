@@ -35,6 +35,7 @@ interface ContextWindowRingProps {
   usedTokens: number | null;
   /** No provider usage_metadata — ring/breakdown are local estimates. */
   usageEstimated?: boolean;
+  modelCapacity?: number | null;
   maxTokens: number;
   agentId?: string | null;
   threadId?: string | null;
@@ -47,6 +48,7 @@ interface ContextWindowRingProps {
 export default function ContextWindowRing({
   usedTokens,
   usageEstimated = false,
+  modelCapacity,
   maxTokens,
   agentId,
   threadId,
@@ -153,8 +155,7 @@ export default function ContextWindowRing({
     return 0;
   }, [breakdown, hintUsed, max]);
 
-  const ringMax =
-    breakdown && breakdown.max_tokens > 0 ? breakdown.max_tokens : max;
+  const ringMax = modelCapacity ? max : breakdown?.max_tokens || max;
 
   const { usedPct, strokeColor, dashOffset, circumference } = useMemo(() => {
     const usedRatio = ringMax > 0 ? Math.min(ringUsed / ringMax, 1) : 0;
@@ -194,7 +195,7 @@ export default function ContextWindowRing({
     segments: [] as ContextUsageBreakdown["segments"],
   };
   const displayUsed = display.used_tokens > 0 ? display.used_tokens : ringUsed;
-  const displayMax = display.max_tokens > 0 ? display.max_tokens : ringMax;
+  const displayMax = ringMax;
   const displayPct = contextUsedPercent(displayUsed, displayMax);
   const segments =
     display.segments.length > 0
@@ -215,6 +216,14 @@ export default function ContextWindowRing({
       <div className={styles.contextUsageTitle}>
         {t("chat.contextWindow.breakdownTitle")}
       </div>
+      {modelCapacity && (
+        <div>
+          {t("chat.contextWindow.capacityBudget", {
+            capacity: modelCapacity.toLocaleString(),
+            budget: max.toLocaleString(),
+          })}
+        </div>
+      )}
       <div className={styles.contextUsageSubtitle}>
         {t("chat.contextWindow.breakdownPercent", { percent: displayPct })}
       </div>

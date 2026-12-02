@@ -1,11 +1,11 @@
 {
   "fixed": {
-    "file_version": "0.9.26"
+    "file_version": "1.0.5"
   },
   "info": {
     "0000": {
-      "ProductVersion": "0.9.26",
-      "FileVersion": "0.9.26",
+      "ProductVersion": "1.0.5",
+      "FileVersion": "1.0.5",
       "CompanyName": "凯旋创智",
       "FileDescription": "凯旋创智财税管家",
       "LegalCopyright": "Copyright © 2026",

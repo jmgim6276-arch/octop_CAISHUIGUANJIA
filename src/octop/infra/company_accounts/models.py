@@ -11,6 +11,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from octop.infra.agents.providers.bailian_limits import catalog_limits
 from octop.infra.company_accounts.model_tokens import (
     TokenIssueError,
     issue_temporary_credential,
@@ -167,9 +168,13 @@ class CompanyModels:
     def overview(self, actor: User, *, include_keys: bool = True) -> dict[str, Any]:
         self.accounts.require_operator(actor)
         current = self.repo.catalog()
+        catalog = json.loads(current["payload_json"]) if current else None
         return {
             "keys": self.repo.keys() if include_keys else [],
-            "catalog": json.loads(current["payload_json"]) if current else None,
+            "catalog": catalog,
+            "model_limits": catalog_limits(model["id"] for model in catalog["models"])
+            if catalog
+            else {},
             "releases": [
                 {"version": row["version"], "validated_at": row["validated_at"]}
                 for row in self.repo.catalogs()
@@ -628,6 +633,7 @@ class CompanyModels:
             raise OctopError(ErrorCode.COMPANY_MODEL_UNAVAILABLE, "company model grant expired")
         return {
             "catalog": json.loads(catalog.model_dump_json()),
+            "model_limits": catalog_limits(model.id for model in catalog.models),
             "base_url": workspace_origin(key["workspace"], key["region"]) + "/compatible-mode/v1",
             "usage_scope": "local_device",
             "phase": grant["phase"],
@@ -689,6 +695,7 @@ class CompanyModels:
             )
         return {
             "catalog": json.loads(catalog.model_dump_json()),
+            "model_limits": catalog_limits(model.id for model in catalog.models),
             "base_url": workspace_origin(key["workspace"], key["region"]) + "/compatible-mode/v1",
             "api_key": temporary.token,
             "expires_at": temporary.expires_at,

@@ -42,16 +42,6 @@ function modelContextWindow(m: ResolvedModel | undefined): number | null {
   return window && window > 0 ? window : null;
 }
 
-function findModelWindow(
-  availableModels: ResolvedModel[],
-  ref: string | null | undefined,
-): number | null {
-  const key = (ref || "").trim();
-  if (!key) return null;
-  const match = availableModels.find((m) => modelOptionValue(m) === key);
-  return modelContextWindow(match);
-}
-
 export function useChatContextWindow(
   messages: ChatMessage[],
   contextUsage: TokenUsage | null | undefined,
@@ -60,34 +50,55 @@ export function useChatContextWindow(
   agentDefaultModel?: string | null,
   /** Global preferred model (settings active-model) used when composer is Auto. */
   activeModelRef?: string | null,
-  agentConfig?: { max_input_length?: number | null } | null,
+  agentConfig?: {
+    max_tokens?: number | null;
+    max_input_length?: number | null;
+  } | null,
 ) {
-  const contextMaxTokens = useMemo(() => {
-    const fromAgentConfig = readPositiveNumber(agentConfig?.max_input_length);
-    if (fromAgentConfig != null) return fromAgentConfig;
-
-    const fromSelected = findModelWindow(availableModels, selectedModel);
-    if (fromSelected != null) return fromSelected;
-
-    const fromAgent = findModelWindow(availableModels, agentDefaultModel);
-    if (fromAgent != null) return fromAgent;
-
-    const fromActive = findModelWindow(availableModels, activeModelRef);
-    if (fromActive != null) return fromActive;
-
-    // AUTO with no settings row yet — same order as resolve_first_model_ref.
-    const first = availableModels[0];
-    const fromFirst = modelContextWindow(first);
-    if (fromFirst != null) return fromFirst;
-
-    return DEFAULT_MAX;
-  }, [
-    selectedModel,
-    availableModels,
-    agentDefaultModel,
-    activeModelRef,
-    agentConfig?.max_input_length,
-  ]);
+  const chosen =
+    [selectedModel, agentDefaultModel, activeModelRef]
+      .map(
+        (ref) =>
+          ref && availableModels.find((m) => modelOptionValue(m) === ref),
+      )
+      .find((m): m is ResolvedModel => Boolean(m)) ?? availableModels[0];
+  const modelCapacity = modelContextWindow(chosen);
+  const configured = readPositiveNumber(agentConfig?.max_input_length);
+  const lastTask =
+    [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  let contextMaxTokens = configured ?? modelCapacity ?? DEFAULT_MAX;
+  if (
+    chosen &&
+    modelCapacity &&
+    [
+      "qwen3.8-flash",
+      "qwen3.7-plus",
+      "qwen3.8-max",
+      "qwen3-max",
+      "kimi-k2.5",
+    ].includes(chosen.model)
+  ) {
+    const tier = /逐字全文比对|全文逐条比对|全文逐字比对/.test(lastTask)
+      ? modelCapacity
+      : /多合同|跨合同|合同交叉|跨期对账|长报告|经营分析报告|经营复盘/.test(
+          lastTask,
+        )
+      ? 512_000
+      : 256_000;
+    contextMaxTokens = Math.min(
+      configured ?? tier,
+      tier,
+      chosen.max_input_tokens ?? modelCapacity,
+      modelCapacity -
+        Math.max(
+          16_384,
+          Math.min(
+            chosen.max_tokens ?? modelCapacity,
+            agentConfig?.max_tokens ?? 0,
+          ),
+        ),
+    );
+  }
 
   const contextUsedTokens = useMemo(() => {
     const fromStream = usageContextInput(contextUsage);
@@ -99,7 +110,7 @@ export function useChatContextWindow(
     return null;
   }, [contextUsage, messages]);
 
-  return { contextMaxTokens, contextUsedTokens };
+  return { contextMaxTokens, contextUsedTokens, modelCapacity };
 }
 
 /** Build ``provider/model`` ref from an active-model API payload. */

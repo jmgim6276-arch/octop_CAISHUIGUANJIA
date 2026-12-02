@@ -14,7 +14,10 @@
           "input": [
             "text",
             "image"
-          ]
+          ],
+          "context_window": 1000000,
+          "max_input_tokens": 991808,
+          "max_output_tokens": 131072
         },
         {
           "id": "qwen3.7-plus",
@@ -23,7 +26,10 @@
           "input": [
             "text",
             "image"
-          ]
+          ],
+          "context_window": 1000000,
+          "max_input_tokens": 991808,
+          "max_output_tokens": 131072
         },
         {
           "id": "qwen3.8-flash",
@@ -32,7 +38,10 @@
           "input": [
             "text",
             "image"
-          ]
+          ],
+          "context_window": 1000000,
+          "max_input_tokens": 991808,
+          "max_output_tokens": 131072
         },
         {
           "id": "deepseek-v4-pro-0813",
@@ -73,6 +82,29 @@
           "input": [
             "text"
           ]
+        },
+        {
+          "id": "qwen3-max",
+          "name": "qwen3-max",
+          "enabled": false,
+          "input": [
+            "text"
+          ],
+          "context_window": 262144,
+          "max_input_tokens": 258048,
+          "max_output_tokens": 65536
+        },
+        {
+          "id": "kimi-k2.5",
+          "name": "kimi-k2.5",
+          "enabled": false,
+          "input": [
+            "text",
+            "image"
+          ],
+          "context_window": 262144,
+          "max_input_tokens": 229376,
+          "max_output_tokens": 16384
         }
       ]
     },

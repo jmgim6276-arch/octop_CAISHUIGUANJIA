@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
+from octop.infra.agents.providers.bailian_limits import ModelLimits, catalog_limits
 from octop.infra.company_accounts.models import CompanyCatalog
 from octop.infra.errors import ErrorCode, OctopError
 
@@ -23,6 +24,7 @@ COMPANY_CREDENTIAL_MARKER = "company-session-required"
 
 
 class ModelConfiguration(BaseModel):
+    model_limits: dict[str, ModelLimits] = Field(default_factory=dict)
     catalog: CompanyCatalog
     base_url: str
     usage_scope: Literal["local_device"]
@@ -136,8 +138,11 @@ class CompanyModelAccess:
                 raise OctopError(
                     ErrorCode.COMPANY_MODEL_CONFIG_INVALID, "company provider name already used"
                 )
+            limits = catalog_limits(model.id for model in config.catalog.models)
+            limits.update({key: value.model_dump() for key, value in config.model_limits.items()})
             model_rows = [
-                model.model_dump(exclude={"replacement"}) for model in config.catalog.models
+                {**model.model_dump(exclude={"replacement"}), **limits.get(model.id, {})}
+                for model in config.catalog.models
             ]
             # The first model is the fallback only when the user has not selected
             # a personal/explicit model. Never rewrite existing active-model pins.

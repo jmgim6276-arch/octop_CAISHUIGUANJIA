@@ -195,7 +195,7 @@ class TurnDeliverables:
             self.directory / "entries" / _key(call_id) / (entry["id"][32:] + ".json"),
             json.dumps(entry).encode(),
         )
-        return {key: entry[key] for key in ("id", "name", "path", "kind")}
+        return {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
 
     def get(self, item: str) -> tuple[str, Path] | None:
         if not re.fullmatch(r"[0-9a-f]{64}", item):

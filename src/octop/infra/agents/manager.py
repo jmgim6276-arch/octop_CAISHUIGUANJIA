@@ -54,6 +54,7 @@ from octop.infra.agents.settings.profile import (
 )
 from octop.infra.agents.settings.runtime_limits import (
     AGENT_RUNTIME_CONFIG_KEYS,
+    agent_model_settings,
     apply_agent_runtime_to_stream_request,
     merge_agent_runtime_values,
 )
@@ -1166,7 +1167,9 @@ class AgentManager:
         return "already exists in the registry" in str(exc)
 
     def _octop_harness_or_none(self, agent_id: str) -> HarnessAgent | None:
-        if self._harness_manager is None:
+        if self._harness_manager is None or not callable(
+            getattr(self._harness_manager, "get_agent", None)
+        ):
             return None
         try:
             return self._harness_manager.get_agent(agent_id).agent
@@ -3924,7 +3927,33 @@ class AgentManager:
             configurable = dict(req.get("configurable") or {})
             configurable["plugin_tool_configs"] = tool_configs
             req["configurable"] = configurable
-        return apply_agent_runtime_to_stream_request(req, agent_cfg)
+        req = apply_agent_runtime_to_stream_request(req, agent_cfg)
+        agent = self._octop_harness_or_none(agent_id)
+        if agent is None:
+            return req
+        from octop.infra.agents.middleware.fiscal_context import install_protection, work_budget
+
+        ref = self._stream_model_label(agent_id, req, str(req.get("thread_id") or ""))
+        if not ref:
+            ref = self.resolve_fallback_model_ref() or ""
+        model_id = ref.rsplit("/", 1)[-1]
+        messages = req.get("messages") or []
+        task = ""
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "user":
+                task = str(message.get("content") or "")
+                break
+            if getattr(message, "type", "") == "human":
+                task = str(message.content)
+                break
+        from octop.infra.agents.settings.runtime_limits import agent_max_input_tokens
+
+        output = agent_model_settings(agent_cfg).get("max_tokens", 0)
+        budget = work_budget(model_id, task, agent_max_input_tokens(agent_cfg), output)
+        if budget is not None:
+            req["configurable"] = {**(req.get("configurable") or {}), "kxcz_work_budget": budget}
+        install_protection(getattr(agent, "_summarization_mw", None))
+        return req
 
     def _stream_model_label(self, agent_id: str, request: dict[str, Any], thread_id: str) -> str:
         raw = request.get("model")
