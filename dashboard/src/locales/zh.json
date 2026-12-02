@@ -1762,6 +1762,7 @@
     "composerContextLabel": "消息附加上下文",
     "contextWindow": {
       "tooltip": "上下文占用 {{used}} / {{max}} · {{percent}}%（最近一次模型请求）",
+      "capacityBudget": "模型容量 {{capacity}} · 本专家工作预算 {{budget}} tokens",
       "breakdownTitle": "上下文使用",
       "breakdownPercent": "已用 {{percent}}%",
       "breakdownHint": "显示当前上下文窗口占用，不是本轮计费合计。",

@@ -145,6 +145,7 @@ interface ChatInputActionsRowProps {
   agentId?: string | null;
   threadId?: string | null;
   contextUsedTokens?: number | null;
+  modelCapacity?: number | null;
   contextMaxTokens?: number;
   decisionSaved?: number;
   availableModels?: ResolvedModel[];
@@ -213,6 +214,7 @@ export default function ChatInputActionsRow({
   threadId,
   contextUsedTokens = null,
   decisionSaved = 0,
+  modelCapacity,
   contextMaxTokens = 128_000,
   availableModels,
   selectedModel,
@@ -1126,6 +1128,7 @@ export default function ChatInputActionsRow({
         <ContextWindowRing
           usedTokens={contextUsedTokens}
           usageEstimated={contextUsedTokens == null}
+          modelCapacity={modelCapacity}
           maxTokens={contextMaxTokens}
           agentId={agentId}
           threadId={threadId}

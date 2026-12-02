@@ -598,15 +598,16 @@ function ChatPageInner() {
   useEffect(() => {
     rememberChatModel(selectedModel || activeModelRef);
   }, [selectedModel, activeModelRef]);
-  const { contextMaxTokens, contextUsedTokens } = useChatContextWindow(
-    messages,
-    contextUsage,
-    selectedModel,
-    availableModels,
-    activeAgent?.default_model,
-    activeModelRef,
-    activeAgent,
-  );
+  const { contextMaxTokens, contextUsedTokens, modelCapacity } =
+    useChatContextWindow(
+      messages,
+      contextUsage,
+      selectedModel,
+      availableModels,
+      activeAgent?.default_model,
+      activeModelRef,
+      activeAgent,
+    );
 
   const sessionUsage = useMemo(() => {
     const acc: TokenUsage = {};
@@ -1909,6 +1910,7 @@ function ChatPageInner() {
               threadId={activeThreadId}
               defaultModel={activeAgent?.default_model ?? null}
               contextUsedTokens={contextUsedTokens}
+              modelCapacity={modelCapacity}
               contextMaxTokens={contextMaxTokens}
               decisionSaved={decisionSaved}
             />

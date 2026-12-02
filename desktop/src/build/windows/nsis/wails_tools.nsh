@@ -17,7 +17,7 @@
     !define INFO_PRODUCTNAME "财税管家"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "0.9.31"
+    !define INFO_PRODUCTVERSION "1.0.5"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "(c) 2026, 凯旋创智"

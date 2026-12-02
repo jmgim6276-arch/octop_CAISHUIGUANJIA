@@ -137,6 +137,7 @@ interface ChatInputProps {
   threadId?: string | null;
   defaultModel?: string | null;
   contextUsedTokens?: number | null;
+  modelCapacity?: number | null;
   contextMaxTokens?: number;
   decisionSaved?: number;
 }
@@ -193,6 +194,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       threadId,
       defaultModel,
       contextUsedTokens = null,
+      modelCapacity,
       contextMaxTokens = 128_000,
       decisionSaved = 0,
     },
@@ -1006,6 +1008,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             agentId={agentId}
             threadId={threadId}
             contextUsedTokens={contextUsedTokens}
+            modelCapacity={modelCapacity}
             contextMaxTokens={contextMaxTokens}
             decisionSaved={decisionSaved}
             availableModels={availableModels}
