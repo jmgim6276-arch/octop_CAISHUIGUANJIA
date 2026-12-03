@@ -17,8 +17,8 @@ from octop.infra.content.release import (
 from octop.infra.content.runtime import trusted_keys
 from octop.infra.content.storage import atomic_new_tree
 
-EXPERT_ID = "kxcz-sales-coach"
-SOURCE = Path(__file__).resolve().parents[2] / "company-content/experts" / EXPERT_ID
+EXPERT_IDS = ("kxcz-sales-coach", "kxcz-growth-advisor")
+SOURCE = Path(__file__).resolve().parents[2] / "company-content/experts"
 CAPABILITIES = {"company-content-v1", "company-skills-node", "company-skills-python"}
 
 
@@ -26,33 +26,38 @@ def build_draft(base: VerifiedRelease, version: str) -> bytes:
     if version_tuple(version) <= version_tuple(base.catalog.version):
         raise ContentError("new content version must exceed the base version")
     catalog = parse_json(base.files["catalog.json"])
-    if any(expert["id"] == EXPERT_ID for expert in catalog["experts"]):
-        raise ContentError("sales expert already exists")
     files = dict(base.files)
-    manifest = parse_json((SOURCE / "manifest.json").read_bytes())
-    assert manifest["id"] == EXPERT_ID
-    assets = []
-    for filename, target in (("AGENTS.md", "AGENTS.md"), ("manifest.json", ".kxcz/manifest.json")):
-        path = f"experts/{EXPERT_ID}/{filename}"
-        if path in files:
-            raise ContentError("expert asset already exists")
-        data = (SOURCE / filename).read_bytes()
-        files[path] = data
-        catalog["files"][path] = {"size": len(data), "sha256": sha256(data)}
-        assets.append({"source": path, "target": target})
-    catalog["experts"].append(
-        {
-            "id": EXPERT_ID,
-            "name": manifest["label"]["zh"],
-            "description": manifest["description"]["zh"],
-            "icon_name": manifest["icon_name"],
-            "color": manifest["color"],
-            "assets": assets,
-            "required_capabilities": ["company-content-v1"],
-            "skills": [],
-            "packages": [],
-        }
-    )
+    for expert_id in EXPERT_IDS:
+        if any(expert["id"] == expert_id for expert in catalog["experts"]):
+            raise ContentError(f"expert already exists: {expert_id}")
+        manifest = parse_json((SOURCE / expert_id / "manifest.json").read_bytes())
+        if manifest["id"] != expert_id:
+            raise ContentError("expert manifest ID mismatch")
+        assets = []
+        for filename, target in (
+            ("AGENTS.md", "AGENTS.md"),
+            ("manifest.json", ".kxcz/manifest.json"),
+        ):
+            path = f"experts/{expert_id}/{filename}"
+            if path in files:
+                raise ContentError("expert asset already exists")
+            data = (SOURCE / expert_id / filename).read_bytes()
+            files[path] = data
+            catalog["files"][path] = {"size": len(data), "sha256": sha256(data)}
+            assets.append({"source": path, "target": target})
+        catalog["experts"].append(
+            {
+                "id": expert_id,
+                "name": manifest["label"]["zh"],
+                "description": manifest["description"]["zh"],
+                "icon_name": manifest["icon_name"],
+                "color": manifest["color"],
+                "assets": assets,
+                "required_capabilities": ["company-content-v1"],
+                "skills": [],
+                "packages": [],
+            }
+        )
     catalog["version"] = version
     files["catalog.json"] = canonical_json(catalog)
     buffer = io.BytesIO()

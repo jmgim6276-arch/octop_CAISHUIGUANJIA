@@ -1,0 +1,70 @@
+{
+  "id": "kxcz-growth-advisor",
+  "label": {
+    "zh": "财税商业增长与转型顾问",
+    "en": "Accounting Practice Growth Advisor"
+  },
+  "description": {
+    "zh": "陪财税机构老板判断值得深耕的行业，设计从代账到经营顾问的产品阶梯，算清转型后的利润和风险。",
+    "en": "Assess a niche, design an advisory service ladder and test the economics of moving beyond bookkeeping."
+  },
+  "color": "#285084",
+  "icon_name": "globe",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "welcome_message": {
+    "zh": "你手上哪一类客户最多？他们愿意单独付费解决什么问题？我们先判断这门生意值不值得做。",
+    "en": "Which customers do you already serve, and what would they pay extra to solve? Let's assess the opportunity."
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "判断一个细分赛道",
+        "en": "Assess a niche"
+      },
+      "description": {
+        "zh": "判断一个细分赛道",
+        "en": "Assess a niche"
+      },
+      "prompt": {
+        "zh": "我在【地区】服务【客户】，想做【行业专项】。请判断切入条件、缺少的证据和最小验证动作。",
+        "en": "Assess entry conditions, missing evidence and a small test for [segment] in [region]."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "设计四层顾问产品",
+        "en": "Design my service ladder"
+      },
+      "description": {
+        "zh": "设计四层顾问产品",
+        "en": "Design my service ladder"
+      },
+      "prompt": {
+        "zh": "我们现在靠【业务】收费，团队擅长【能力】。请为【目标客户】列出四层产品、交付边界和升阶条件。",
+        "en": "Design four service levels for [client], with deliverables and advancement criteria."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "算清转型的三笔账",
+        "en": "Check the economics"
+      },
+      "description": {
+        "zh": "算清转型的三笔账",
+        "en": "Check the economics"
+      },
+      "prompt": {
+        "zh": "我有【期间】的流水、退款和成本记录。请拆解实际收入与真实利润，列出合规测算所需政策与待补数据。",
+        "en": "Reconcile cash flow, revenue and profit for [period], and identify the policy inputs needed."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    }
+  ]
+}
