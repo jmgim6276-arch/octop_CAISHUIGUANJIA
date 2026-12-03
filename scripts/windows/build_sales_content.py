@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import json
 import zipfile
 from pathlib import Path
 
@@ -22,7 +23,7 @@ SOURCE = Path(__file__).resolve().parents[2] / "company-content/experts"
 CAPABILITIES = {"company-content-v1", "company-skills-node", "company-skills-python"}
 
 
-def build_draft(base: VerifiedRelease, version: str) -> bytes:
+def build_draft(base: VerifiedRelease, version: str, *, standard: bool = False) -> bytes:
     if version_tuple(version) <= version_tuple(base.catalog.version):
         raise ContentError("new content version must exceed the base version")
     catalog = parse_json(base.files["catalog.json"])
@@ -58,6 +59,8 @@ def build_draft(base: VerifiedRelease, version: str) -> bytes:
                 "packages": [],
             }
         )
+    if standard:
+        curate(catalog, files)
     catalog["version"] = version
     files["catalog.json"] = canonical_json(catalog)
     buffer = io.BytesIO()
@@ -67,6 +70,81 @@ def build_draft(base: VerifiedRelease, version: str) -> bytes:
     draft = buffer.getvalue()
     inspect_archive(draft)
     return draft
+
+
+def curate(catalog: dict, files: dict[str, bytes]) -> None:
+    """Select templates, preserving the complete original inventory for existing owners."""
+    by_id = {item["id"]: item for item in catalog["experts"]}
+    proposal = by_id["kxcz-tax-consulting-proposal"]
+    plan = json.loads((SOURCE / "standard-consulting.json").read_bytes())
+    catalog["experts"] = []
+    for spec in plan:
+        expert = by_id[spec["id"]]
+        expert["name"] = spec["name"]
+        expert["skills"] = list(dict.fromkeys([*expert["skills"], "kxcz-pyramid-principle"]))
+        expert["packages"] = list(dict.fromkeys([*expert["packages"], *spec["packages"]]))
+        assets = expert["assets"]
+        if expert["id"] == "kxcz-tax-consultant":
+            expert["skills"] = list(dict.fromkeys(expert["skills"] + proposal["skills"]))
+            for asset in proposal["assets"]:
+                target = asset["target"]
+                if target == ".kxcz/manifest.json":
+                    continue
+                existing = next((a for a in assets if a["target"] == target), None)
+                if existing and existing["source"] == asset["source"]:
+                    continue
+                if target == "AGENTS.md":
+                    target = "tools/proposal/guide.md"
+                elif target == "资料清单.md":
+                    target = "tools/proposal/资料清单.md"
+                elif existing:
+                    raise ContentError(f"proposal resource collision: {target}")
+                assets.append({"target": target, "source": asset["source"]})
+        for asset in assets:
+            target = asset["target"]
+            if target not in {"AGENTS.md", ".kxcz/manifest.json"}:
+                continue
+            data = files[asset["source"]]
+            if target == "AGENTS.md":
+                data += (
+                    "\n\n## "
+                    + spec["name"]
+                    + "\n"
+                    + spec["guide"]
+                    + " 需要组织书面结论时按需使用金字塔原理。\n"
+                ).encode()
+            else:
+                manifest = parse_json(data)
+                for lang in ("zh", "en"):
+                    if (
+                        lang == "zh"
+                        or manifest["label"].get(lang) == expert.get("name")
+                        or any(ord(c) > 127 for c in manifest["label"].get(lang, ""))
+                    ):
+                        manifest["label"][lang] = spec["name"]
+                data = canonical_json(manifest)
+            path = f"shared/standard/{expert['id']}/{target.split('/')[-1]}"
+            asset["source"] = path
+            files[path] = data
+            catalog["files"][path] = {"size": len(data), "sha256": sha256(data)}
+        catalog["experts"].append(expert)
+
+    # 1.0.5 rejects files under experts/<absent-id>. Retain their exact bytes
+    # under shared/ and remap references without registering extra templates.
+    kept = {item["id"] for item in catalog["experts"]}
+    for source in list(catalog["files"]):
+        parts = source.split("/")
+        if parts[0] != "experts" or parts[1] in kept:
+            continue
+        target = "shared/legacy/" + source
+        if target in files:
+            raise ContentError(f"legacy archive collision: {source}")
+        catalog["files"][target] = catalog["files"].pop(source)
+        files[target] = files.pop(source)
+        for item in catalog["experts"]:
+            for asset in item["assets"]:
+                if asset["source"] == source:
+                    asset["source"] = target
 
 
 def main() -> None:
@@ -83,7 +161,7 @@ def main() -> None:
         app_version="1.0.5",
         capabilities=CAPABILITIES,
     )
-    draft = build_draft(base, args.version)
+    draft = build_draft(base, args.version, standard=True)
     atomic_new_tree(args.output, {"content.zip": draft})
 
 

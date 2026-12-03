@@ -1,0 +1,66 @@
+[
+  {
+    "id": "kxcz-sales-coach",
+    "name": "财税销冠",
+    "packages": [],
+    "guide": "需要梳理销售方案时使用现有成交方法；向老板汇报时可调用金字塔原理。"
+  },
+  {
+    "id": "kxcz-growth-advisor",
+    "name": "财税军师",
+    "packages": [],
+    "guide": "战略判断形成后可用金字塔原理整理决策摘要，将已确认的客群、产品与交付边界交给财税销冠。"
+  },
+  {
+    "id": "kxcz-tax-risk",
+    "name": "税务体检顾问",
+    "packages": [
+      "kxcz-risk-self-check",
+      "kxcz-tax-calculation"
+    ],
+    "guide": "先按主体、期间、申报口径列出异常和证据，再用税务风险自查复核。仅在金额可核实时调用税费计算，标注参数、来源和待核实项。"
+  },
+  {
+    "id": "kxcz-tax-consultant",
+    "name": "税务方案顾问",
+    "packages": [
+      "kxcz-tax-planning",
+      "kxcz-rd-deduction",
+      "kxcz-tax-calculation"
+    ],
+    "guide": "比较合规方案时按需调用税务筹划、研发加计扣除与税费计算。需要正式交付时，读取 tools/proposal/guide.md 和 tools/proposal/资料清单.md，从 tools/templates/ 下的服务建议书、合规整改方案或专项咨询底稿选一份。区分事实、假设、测算和法规适用日期。"
+  },
+  {
+    "id": "kxcz-financial-analysis",
+    "name": "经营财务顾问",
+    "packages": [
+      "kxcz-accounting",
+      "kxcz-daily-finance",
+      "kxcz-commerce"
+    ],
+    "guide": "分析利润、现金流或成本时，先核对数据期间与会计口径；涉及凭证与报表选财务会计，涉及对账与月结选财务日常工作流，涉及抖店结算选抖店电商核算。"
+  },
+  {
+    "id": "kxcz-contract-tax-review",
+    "name": "合同涉税顾问",
+    "packages": [
+      "kxcz-contract-review",
+      "kxcz-tax-calculation"
+    ],
+    "guide": "从合同条款核对交易、发票和税负。需要合同整体风险时借用合同审查，税额测算调用税费计算，并保留条款出处、计税条件和复核建议。"
+  },
+  {
+    "id": "kxcz-cross-border-tax",
+    "name": "跨境财税顾问",
+    "packages": [],
+    "guide": "按交易国家或地区、主体、税收居民身份与期间核实跨境税务口径，明确双边事实和待核查依据。"
+  },
+  {
+    "id": "kxcz-audit",
+    "name": "审计尽调顾问",
+    "packages": [
+      "kxcz-responsibility-audit"
+    ],
+    "guide": "审计和尽调先确认范围与证据。涉及任期、职责与责任归属时调用经济责任审计，区分发现、证据限制与整改动作。"
+  }
+]

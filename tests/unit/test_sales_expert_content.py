@@ -36,9 +36,7 @@ async def test_sales_expert_arrives_through_content_update(source, cache, instal
     await installer.apply(updated, 1, baseline_release=previous)
     ids = installer.state()["users"]["1"]["experts"]
     assert ids[EXPERT_IDS[0]]["agent_id"] != ids[EXPERT_IDS[1]]["agent_id"]
-    for expert_id, label in zip(
-        EXPERT_IDS, ["财税拓客成交专家", "财税商业增长与转型顾问"], strict=True
-    ):
+    for expert_id, label in zip(EXPERT_IDS, ["财税销冠", "财税军师"], strict=True):
         ws = installer.manager.workspace_for_agent(ids[expert_id]["agent_id"])
         assert (
             await ws.adownload_bytes("AGENTS.md") == (SOURCE / expert_id / "AGENTS.md").read_bytes()
