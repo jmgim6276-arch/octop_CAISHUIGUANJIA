@@ -140,6 +140,11 @@ export default function ReleasePanel({
   const zone = useServerTimezone();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pilot, setPilot] = useState<{
+    version: string;
+    ids: string;
+    sequence: number;
+  } | null>(null);
   const transition = async (
     version: string,
     action: "promote" | "withdraw" | "restore",
@@ -169,6 +174,44 @@ export default function ReleasePanel({
         )}
       </p>
       {error && <Alert type="error" message={error} showIcon />}
+      <Modal
+        title="编辑公司内容试点名单"
+        open={!!pilot}
+        onCancel={() => setPilot(null)}
+        confirmLoading={busy}
+        onOk={async () => {
+          if (!pilot) return;
+          setBusy(true);
+          setError("");
+          try {
+            await api.pilot(
+              pilot.version,
+              pilot.ids
+                .trim()
+                .split(/[,，\s]+/)
+                .filter(Boolean),
+              pilot.sequence,
+            );
+            setPilot(null);
+            await refresh();
+          } catch (err) {
+            setPilot(null);
+            setError(contentError(err, t("companyContent.saveFailed"), t));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <p>
+          版本 {pilot?.version}
+          。每行填写一个完整客户编号。清空将停止试点，全量版本保持不变。
+        </p>
+        <Input.TextArea
+          aria-label="试点客户编号"
+          value={pilot?.ids}
+          onChange={(e) => pilot && setPilot({ ...pilot, ids: e.target.value })}
+        />
+      </Modal>
       {receipts ? (
         overview.receipts.length ? (
           [...overview.receipts]
@@ -214,6 +257,20 @@ export default function ReleasePanel({
               <p className={styles.muted}>{date(r.created_at)}</p>
             </div>
             <div className={styles.actions}>
+              {r.status === "test" && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    setPilot({
+                      version: r.version,
+                      ids: (overview.pilots?.[r.version] ?? []).join("\n"),
+                      sequence: overview.sequence,
+                    })
+                  }
+                >
+                  试点名单（{overview.pilots?.[r.version]?.length ?? 0}）
+                </Button>
+              )}
               {(r.status === "withdrawn"
                 ? ["restore" as const]
                 : [

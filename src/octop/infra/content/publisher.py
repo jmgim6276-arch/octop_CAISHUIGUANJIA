@@ -259,6 +259,7 @@ class ContentPublisher:
             row = state["releases"].get(version)
             if row is None:
                 raise ContentError("release not found")
+            state.setdefault("pilots", {}).pop(version, None)
             if action == "promote":
                 if row["status"] == "withdrawn":
                     raise ContentError("restore the release to test before promotion")
@@ -295,6 +296,59 @@ class ContentPublisher:
             "release": state["releases"].get(version),
         }
 
+    def set_pilot(self, version: str, accounts: list[str], expected_sequence: int) -> None:
+        with content_lock(self.root):
+            state = self._state()
+            if state["sequence"] != expected_sequence:
+                raise ContentError("release changed; refresh before editing pilots")
+            row = state["releases"].get(version)
+            stable = state["channels"]["stable"]
+            if (
+                not row
+                or row["status"] != "test"
+                or not stable
+                or version_tuple(version) <= version_tuple(stable)
+            ):
+                raise ContentError("pilot requires a signed test release newer than stable")
+            pilots = state.setdefault("pilots", {})
+            if any(
+                set(ids).intersection(accounts)
+                for v, ids in pilots.items()
+                if v != version and version_tuple(v) > version_tuple(stable)
+            ):
+                raise ContentError("account already enrolled in a different pilot")
+            if accounts:
+                pilots[version] = sorted(set(accounts))
+            else:
+                pilots.pop(version, None)
+            state["sequence"] += 1
+            self._save(state)
+
+    @staticmethod
+    def _pilot(state: dict[str, Any], version: str, account_id: str | None) -> bool:
+        stable = state["channels"]["stable"]
+        return bool(
+            account_id
+            and stable
+            and state["releases"].get(version, {}).get("status") == "test"
+            and account_id in state.get("pilots", {}).get(version, [])
+            and version_tuple(version) > version_tuple(stable)
+        )
+
+    def customer_latest(self, account_id: str) -> dict[str, Any]:
+        state = self._state()
+        version = next(
+            (v for v in state.get("pilots", {}) if self._pilot(state, v, account_id)),
+            state["channels"]["stable"],
+        )
+        row = state["releases"].get(version)
+        # Installed clients accept only stable on the wire; never alter the global channel.
+        return {
+            "sequence": state["sequence"],
+            "channel": "stable",
+            "release": {**row, "status": "stable"} if row else None,
+        }
+
     def stable_releases(self, before: str, *, limit: int = 50) -> dict[str, Any]:
         """Bounded customer history; never include drafts, receipts or test releases."""
         boundary = version_tuple(before)
@@ -314,20 +368,30 @@ class ContentPublisher:
             "next_before": rows[limit - 1]["version"] if len(rows) > limit else None,
         }
 
-    def stable_release(self, version: str) -> dict[str, Any]:
+    def stable_release(self, version: str, *, account_id: str | None = None) -> dict[str, Any]:
         version_tuple(version)
-        row = self._state()["releases"].get(version)
+        state = self._state()
+        row = state["releases"].get(version)
+        if row and self._pilot(state, version, account_id):
+            return {**row, "status": "stable"}
         if row is None or row["status"] != "stable":
             raise ContentError("release unavailable")
         return dict(row)
 
-    def download(self, version: str, *, test_access: bool = False) -> tuple[bytes, bytes]:
+    def download(
+        self, version: str, *, test_access: bool = False, account_id: str | None = None
+    ) -> tuple[bytes, bytes]:
         with content_lock(self.root):
-            row = self._state()["releases"].get(version)
+            state = self._state()
+            row = state["releases"].get(version)
             if (
                 not row
                 or row["status"] == "withdrawn"
-                or (row["status"] == "test" and not test_access)
+                or (
+                    row["status"] == "test"
+                    and not test_access
+                    and not self._pilot(state, version, account_id)
+                )
             ):
                 raise ContentError("release unavailable")
             root = self.root / "releases" / row["version"]

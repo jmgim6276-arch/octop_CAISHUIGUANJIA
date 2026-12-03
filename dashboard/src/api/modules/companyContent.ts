@@ -61,6 +61,7 @@ export interface ContentReceipt {
   updated_at: number;
 }
 export interface ContentOverview {
+  pilots?: Record<string, string[]>;
   sequence: number;
   channels: Record<string, string | null>;
   drafts: ContentDraft[];
@@ -123,6 +124,11 @@ export const companyContentApi = {
     request<ContentRelease>(
       `${path(draft.id)}/publish`,
       json("POST", { revision: draft.revision, notes }),
+    ),
+  pilot: (version: string, account_ids: string[], sequence: number) =>
+    request<void>(
+      `/content-admin/releases/${encodeURIComponent(version)}/pilot`,
+      json("PUT", { account_ids, sequence }),
     ),
   transition: (version: string, action: "promote" | "withdraw" | "restore") =>
     request<void>(
