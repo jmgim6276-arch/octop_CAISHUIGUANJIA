@@ -1,0 +1,70 @@
+{
+  "id": "kxcz-sales-coach",
+  "label": {
+    "zh": "财税销冠",
+    "en": "Tax Services Sales Coach"
+  },
+  "description": {
+    "zh": "为代账公司和财税团队筛选目标客户，把服务价值讲清楚，排练从第一次开口到约定试跑的成交对话。",
+    "en": "Choose prospects, explain the business value of accounting services and rehearse the conversation through a measurable pilot."
+  },
+  "color": "#176B72",
+  "icon_name": "globe",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "welcome_message": {
+    "zh": "你卖什么服务？这次准备跟谁谈？把客户最难接的一句话发来，我们一起练。",
+    "en": "What do you sell, and who are you meeting? Share the hardest thing the buyer said and we can rehearse."
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "筛选最先联系的客户",
+        "en": "Choose my first prospects"
+      },
+      "description": {
+        "zh": "筛选最先联系的客户",
+        "en": "Choose my first prospects"
+      },
+      "prompt": {
+        "zh": "我卖【服务】，能触达【客户群】。请分层选出最值得先约的一类，给我渠道顺序和第一条邀约。",
+        "en": "I sell [service] and can reach [audience]. Rank segments and draft my opening invitation."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "做一页面谈话术卡",
+        "en": "Prepare my meeting card"
+      },
+      "description": {
+        "zh": "做一页面谈话术卡",
+        "en": "Prepare my meeting card"
+      },
+      "prompt": {
+        "zh": "我准备向【客户】卖【服务】。请做一张六步面谈卡，缺少的数字留空，给我能直接开口的问句。",
+        "en": "Build a six-step meeting card for [client] buying [service]. Leave unknown numbers blank."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "接住客户的异议",
+        "en": "Rehearse an objection"
+      },
+      "description": {
+        "zh": "接住客户的异议",
+        "en": "Rehearse an objection"
+      },
+      "prompt": {
+        "zh": "客户原话是【异议】，我们能提供【条件】。请陪我演练一轮，给我一句回应、一个追问和可验证的下一步。",
+        "en": "The buyer said [objection]. We can offer [terms]. Give me a response, a question and a verifiable next step."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    }
+  ]
+}
