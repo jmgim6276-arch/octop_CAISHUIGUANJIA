@@ -82,7 +82,13 @@ class ReceiptOut(BaseModel):
     updated_at: int
 
 
+class PilotBody(BaseModel):
+    account_ids: list[str] = Field(max_length=500)
+    sequence: int = Field(ge=0)
+
+
 class OverviewOut(BaseModel):
+    pilots: dict[str, list[str]] = Field(default_factory=dict)
     sequence: int
     channels: dict[str, str | None]
     drafts: list[DraftOut]
@@ -277,6 +283,20 @@ async def publish(
     return await run(publisher.publish_test, draft_id, body.revision, notes=body.notes)
 
 
+@router.put("/content-admin/releases/{version}/pilot", status_code=204)
+async def set_pilot(
+    version: Version,
+    body: PilotBody,
+    publisher: ContentPublisher = Depends(operator),
+    service: ContentAuthority = Depends(authority),
+) -> Response:
+    for identifier in body.account_ids:
+        if not identifier or service.accounts.repo.account(identifier) is None:
+            raise OctopError(ErrorCode.COMPANY_CONTENT_INVALID, "unknown pilot account")
+    await run(publisher.set_pilot, version, body.account_ids, body.sequence)
+    return Response(status_code=204)
+
+
 @router.post(
     "/content-admin/releases/{version}/{action}",
     status_code=204,
@@ -303,7 +323,7 @@ async def latest(
     service: ContentAuthority = Depends(authority),
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    return await run(service.publisher.latest)
+    return await run(service.publisher.customer_latest, identity["account_id"])
 
 
 @router.get(
@@ -335,7 +355,7 @@ async def stable_release(
     service: ContentAuthority = Depends(authority),
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    return await run(service.publisher.stable_release, version)
+    return await run(service.publisher.stable_release, version, account_id=identity["account_id"])
 
 
 @router.get(
@@ -348,7 +368,7 @@ async def download(
     identity: dict[str, Any] = Depends(licensed_identity),
     service: ContentAuthority = Depends(authority),
 ) -> Response:
-    data, _ = await run(service.publisher.download, version)
+    data, _ = await run(service.publisher.download, version, account_id=identity["account_id"])
     return Response(data, media_type="application/zip", headers={"Cache-Control": "no-store"})
 
 

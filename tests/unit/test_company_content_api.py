@@ -151,3 +151,54 @@ async def test_unknown_telemetry_is_rejected_and_openapi_has_typed_upload(system
     upload = schema["paths"]["/api/content-admin/drafts"]["post"]
     assert upload["requestBody"]["content"]["application/zip"]["schema"]["format"] == "binary"
     assert "application/json" in upload["responses"]["201"]["content"]
+
+
+async def test_customer_pilot_is_scoped_for_legacy_clients(system, source):
+    import json
+
+    client, content, accounts, actor, account, token, admin, _ = system
+    op = {"Authorization": "Bearer " + admin}
+    customer = {"Authorization": "Bearer " + token}
+    await accounts.provision(
+        actor,
+        name="other",
+        contact="",
+        expires_at=int(time.time()) + 86400,
+        username="other",
+        password="FictionalSecure617!",
+    )
+    login = await accounts.login("other", "FictionalSecure617!", "fictional-device-0002", "other")
+    other = {"Authorization": "Bearer " + login["session_token"]}
+    pub = content.publisher
+    for version in ("1.0.0", "1.0.1"):
+        path = source / "catalog.json"
+        doc = json.loads(path.read_bytes())
+        doc["version"] = version
+        path.write_text(json.dumps(doc), encoding="utf8")
+        payload, _ = build_release(source, pub.signing_key)
+        draft = pub.import_draft(payload)
+        pub.publish_test(draft["id"], draft["revision"], notes="fixture")
+        if version == "1.0.0":
+            pub.transition(version, "promote")
+    url = "/api/content-admin/releases/1.0.1/pilot"
+    body = {"account_ids": [account["account_id"]], "sequence": pub.overview()["sequence"]}
+    assert (await client.put(url, json=body, headers=customer)).status_code != 204
+    assert (await client.put(url, json=body, headers=op)).status_code == 204
+    assert (await client.put(url, json=body, headers=op)).status_code != 204
+    for headers, version in ((customer, "1.0.1"), (other, "1.0.0")):
+        latest = (await client.get("/api/company-content/latest", headers=headers)).json()[
+            "release"
+        ]
+        assert (latest["version"], latest["status"]) == (version, "stable")
+        for route in ("release", "download"):
+            result = await client.get(
+                "/api/company-content/" + route + "?version=1.0.1", headers=headers
+            )
+            assert (result.status_code == 200) == (version == "1.0.1")
+    assert pub.latest()["release"]["version"] == "1.0.0"
+    pub.transition("1.0.1", "withdraw")
+    assert pub.customer_latest(account["account_id"])["release"]["version"] == "1.0.0"
+    pub.transition("1.0.1", "restore")
+    assert pub.customer_latest(account["account_id"])["release"]["version"] == "1.0.0"
+    pub.transition("1.0.1", "promote")
+    assert pub.latest()["release"]["version"] == "1.0.1"
