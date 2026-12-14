@@ -1,0 +1,70 @@
+{
+  "id": "kxcz-opportunity",
+  "label": {
+    "zh": "财税商机官",
+    "en": "Opportunity Advisor"
+  },
+  "description": {
+    "zh": "从客户档案、授权账表与企业变更中筛选服务机会，提醒跟进。",
+    "en": "Review client records, business changes and deadlines for service opportunities."
+  },
+  "color": "#1F608C",
+  "icon_name": "globe",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "welcome_message": {
+    "zh": "选择一位客户或上传台账，我会列出值得核实的服务需求。也可以先领取空白模板。",
+    "en": "Select a client, supply a workbook or request a blank template."
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "领取商机台账",
+        "en": "Get workbook"
+      },
+      "description": {
+        "zh": "领取商机台账",
+        "en": "Get workbook"
+      },
+      "prompt": {
+        "zh": "生成空白台账，告诉我必填项。",
+        "en": "Get workbook"
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "筛选存量客户",
+        "en": "Rank clients"
+      },
+      "description": {
+        "zh": "筛选存量客户",
+        "en": "Rank clients"
+      },
+      "prompt": {
+        "zh": "用本次台账离线初筛，列出优先核实的三家企业和依据。",
+        "en": "Rank clients"
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "查看近期提醒",
+        "en": "Review deadlines"
+      },
+      "description": {
+        "zh": "查看近期提醒",
+        "en": "Review deadlines"
+      },
+      "prompt": {
+        "zh": "按已核验日历和跟进记录列出30天内事项、负责人和到期日。",
+        "en": "Review deadlines"
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    }
+  ]
+}
