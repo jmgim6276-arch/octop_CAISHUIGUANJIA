@@ -16,7 +16,7 @@ def build(base, output):
         raise ValueError("Expected reviewed 2026.12.5 standard draft")
     _, files = inspect_archive(data)
     catalog = json.loads(files["catalog.json"])
-    catalog["version"] = "2026.12.14"
+    catalog["version"] = "2026.12.17"
     eid = "kxcz-opportunity"
     root = Path(__file__).resolve().parents[2] / "company-content/experts" / eid
     manifest = json.loads((root / "manifest.json").read_bytes())
