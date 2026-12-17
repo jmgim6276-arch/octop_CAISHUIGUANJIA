@@ -1,0 +1,23 @@
+# Opt-in only after read-only verification. This template never deploys itself.
+[Unit]
+Description=KXCZ reconcile transferred company keys against Bailian audit logs
+After=network-online.target kxcz-accounts.service
+ConditionPathExists=/etc/kxcz-accounts/key-recycle.json
+
+[Service]
+Type=oneshot
+User=kxcz-accounts
+Group=kxcz-accounts
+WorkingDirectory=/opt/kxcz-accounts
+Environment=OCTOP_COMPANY_AUTH_MODE=authority
+Environment=PYTHONNOUSERSITE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/kxcz-accounts/sls.env
+ExecStart=/opt/kxcz-accounts/recycle-venv/bin/python -m octop.infra.company_accounts.key_recycling --config /etc/kxcz-accounts/key-recycle.json --database /var/lib/kxcz-accounts/kxcz.db --apply
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kxcz-accounts
+ProtectHome=true
+TimeoutStartSec=15min

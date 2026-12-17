@@ -421,8 +421,8 @@ class CompanyModels:
             payload=reconciliation_note.strip(),
         )
 
+    @staticmethod
     async def _validate_key_models(
-        self,
         catalog: CompanyCatalog,
         *,
         workspace: str,

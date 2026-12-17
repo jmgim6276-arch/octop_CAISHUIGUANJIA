@@ -1,0 +1,12 @@
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["log:GetLogStoreLogs"],
+      "Resource": [
+        "acs:log:cn-beijing:ACCOUNT_UID:project/PROJECT_NAME/logstore/AUDIT_LOGSTORE"
+      ]
+    }
+  ]
+}
