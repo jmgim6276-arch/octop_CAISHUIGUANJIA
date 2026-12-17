@@ -112,8 +112,6 @@ def classify_stream_error_message(message: str) -> str | None:
         return f"{_PREFIX}stream_errors.company_entitlement"
     if "http 429 company model busy" in lower:
         return f"{_PREFIX}stream_errors.company_busy"
-    if "company model call failed after backoff" in lower:
-        return PROVIDER_UNAVAILABLE
 
     # Tool / backend path jail — must not look like a model-provider outage.
     if "outside root directory" in lower or "path traversal not allowed" in lower:

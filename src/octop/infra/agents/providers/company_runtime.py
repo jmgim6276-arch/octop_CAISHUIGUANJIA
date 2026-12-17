@@ -11,6 +11,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar
+from dataclasses import replace
 from typing import Any
 
 from octop_harness import HarnessAgentManager
@@ -18,6 +19,7 @@ from octop_harness.llm.factory import ChatModelFactory
 from openai import AsyncOpenAI, OpenAI
 from pydantic import SecretStr
 
+from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.middleware.token_quota import configurable_user_id
 from octop.infra.agents.providers.company_throttle import CompanyCall, ModelPressure
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, ModelCredential
@@ -226,6 +228,18 @@ class CompanyHarnessManager(HarnessAgentManager):
         scoped = CompanyChatModelFactory(parent, resolver, agent_config=config)
         token = self._company_factory_scope.set(scoped)
         try:
+            # The runtime initially builds AUTO routing before it knows this
+            # registration's owner. Backups need the same resolver as the primary.
+            if getattr(config, "middleware", None):
+                config = replace(
+                    config,
+                    middleware=[
+                        item.with_model_factory(scoped.get_chat_model)
+                        if isinstance(item, SafeModelFailoverMiddleware)
+                        else item
+                        for item in config.middleware
+                    ],
+                )
             entry = super()._register_agent(config, **kwargs)
             entry.agent._owns_model_factory = True
             return entry

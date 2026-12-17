@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Iterator, Sequence
+from copy import copy
 from typing import Any, Literal, cast
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
@@ -80,6 +81,14 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
             on_failure="error",
         )
 
+    def with_model_factory(
+        self, model_for_ref: Callable[[str], Any]
+    ) -> SafeModelFailoverMiddleware:
+        """Bind backups to the agent's scoped factory without mutating other registrations."""
+        scoped = copy(self)
+        scoped._model_for_ref = model_for_ref
+        return scoped
+
     def _failure_response(self, exc: Exception) -> ModelResponse[Any]:
         if self._on_failure == "error":
             raise exc
@@ -119,8 +128,21 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
             yield current_ref, request.model
         if automatic and current_ref:
             for candidate in self._fallbacks(request, current_ref):
+                # The catalog can change after enumeration. Resolve before reserving
+                # a half-open probe so a removed model cannot block its siblings.
+                try:
+                    model = self._model_for_ref(candidate.ref)
+                except GraphBubbleUp:
+                    raise
+                except Exception as exc:
+                    logger.warning(
+                        "Skipping unavailable AUTO candidate model=%s type=%s",
+                        candidate.ref,
+                        type(exc).__name__,
+                    )
+                    continue
                 if self._health.begin_attempt(candidate.ref):
-                    yield candidate.ref, self._model_for_ref(candidate.ref)
+                    yield candidate.ref, model
 
     def _record_failure(self, ref: str, exc: Exception) -> bool:
         if isinstance(exc, CompanyCallStopped):

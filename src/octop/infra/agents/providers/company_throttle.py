@@ -13,6 +13,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 from langchain_core.exceptions import ModelError
+from openai import APIError
 
 logger = logging.getLogger(__name__)
 
@@ -58,13 +59,17 @@ def _kind(exc: Exception) -> str:
     message = str(body.get("message", "")).lower()
     if code in _BILLING or "free allocated quota exceeded" in message:
         return "billing"
-    if getattr(exc, "status_code", None) != 429:
+    status = getattr(exc, "status_code", None)
+    # The SDK raises APIError without an HTTP status for an error frame on a
+    # successful SSE connection. Transport failures have no structured body.
+    frame = status is None and isinstance(exc, APIError) and bool(body)
+    if status != 429 and not frame:
         return ""
     if code == "commoditynotpurchased":
         return "subscription"
     if not code and "too many requests" in message:
         return "requests"
-    return _TRANSIENT.get(code, "unknown")
+    return _TRANSIENT.get(code, "stream_error" if frame else "unknown")
 
 
 def _retry_after(headers: Mapping[str, str]) -> float:
@@ -154,6 +159,6 @@ class CompanyCall:
             raise CompanyCallStopped("company model insufficient balance or budget") from None
         if kind == "subscription":
             raise CompanyCallStopped("company model access denied") from None
-        if not kind:
-            raise CompanyCallStopped("company model call failed after backoff") from None
+        if not kind or kind == "stream_error":
+            raise CompanyCallStopped("company model service unavailable") from None
         raise CompanyCallStopped(f"HTTP 429 company model busy ({kind})") from None

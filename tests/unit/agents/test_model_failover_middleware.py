@@ -12,7 +12,7 @@ from octop.infra.agents.middleware.model_failover import (
     AutoRouteCandidate,
     SafeModelFailoverMiddleware,
 )
-from octop.infra.agents.providers.health import ModelHealthRegistry
+from octop.infra.agents.providers.health import FailureScope, ModelHealthRegistry
 
 
 def _model(ref: str, cap: int) -> SimpleNamespace:
@@ -95,6 +95,44 @@ async def test_auto_route_switches_after_retry_exhaustion(monkeypatch) -> None:
     assert configurable["model"] == "p/b"
     assert "octop_reasoning_overrides" not in configurable
     assert not health.is_routable("p/a")
+
+
+def test_unavailable_fallback_cannot_strand_half_open_provider(monkeypatch):
+    clock = [100.0]
+    health = ModelHealthRegistry(clock=lambda: clock[0])
+    health.record_failure("b/removed", kind="auth", scope=FailureScope.PROVIDER)
+    clock[0] += 61
+    config = {"model": "a/main", "octop_auto_route": True}
+    monkeypatch.setattr(model_failover, "_configurable", lambda _: config)
+
+    def build(ref):
+        if ref == "b/removed":
+            raise KeyError("no longer configured")
+        return _model(ref, 100_000)
+
+    middleware = SafeModelFailoverMiddleware(
+        health=health,
+        candidates=lambda *_: [
+            AutoRouteCandidate("b/removed", 100_000),
+            AutoRouteCandidate("c/other", 100_000),
+        ],
+        model_for_ref=build,
+        max_retries=0,
+        initial_delay=0,
+        max_delay=0,
+        on_failure="error",
+    )
+
+    def handler(request):
+        if request.model.model == "a/main":
+            raise RuntimeError("HTTP 503 service unavailable")
+        return ModelResponse(result=[AIMessage(content=request.model.model)])
+
+    answer = middleware.wrap_model_call(
+        ModelRequest(model=build("a/main"), messages=[HumanMessage(content="hello")]), handler
+    )
+    assert answer.result[0].content == "c/other"
+    assert health.begin_attempt("b/other")
 
 
 @pytest.mark.parametrize("automatic", [False, True])

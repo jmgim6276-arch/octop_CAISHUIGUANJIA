@@ -120,6 +120,9 @@ async def test_one_transient_rejection_recovers(monkeypatch, streaming, sync):
         ("free", 1),
         ("partial", 1),
         ("long", 1),
+        ("sse-denied", 1),
+        ("sse-unknown", 1),
+        ("sse-rate", 3),
     ],
 )
 async def test_retry_budget_is_shared_with_outer_middleware(monkeypatch, case, expected, caplog):
@@ -128,6 +131,16 @@ async def test_retry_budget_is_shared_with_outer_middleware(monkeypatch, case, e
 
     def handler(request):
         calls.append(request)
+        if case.startswith("sse-"):
+            code = {
+                "sse-denied": "CommodityNotPurchased",
+                "sse-unknown": "UnknownError",
+                "sse-rate": "Throttling.RateQuota",
+            }[case]
+            payload = json.dumps({"error": {"code": code, "message": "private"}})
+            return httpx.Response(
+                200, text="data: " + payload + "\n\n", headers={"content-type": "text/event-stream"}
+            )
         if case == "partial":
             return httpx.Response(
                 200,
@@ -162,6 +175,7 @@ async def test_retry_budget_is_shared_with_outer_middleware(monkeypatch, case, e
             ModelRequest(model=model, messages=[HumanMessage(content="hello")]), invoke
         )
     assert len(calls) == expected
+    assert [r.headers["X-DashScope-Wait-Timeout"] for r in calls] == ["3"] + ["0"] * (expected - 1)
     assert emitted == (["first"] if case == "partial" else [])
     assert "private" not in str(caught.value) + caplog.text
     assert "test-" + case in caplog.text
@@ -169,10 +183,13 @@ async def test_retry_budget_is_shared_with_outer_middleware(monkeypatch, case, e
         "已停止"
         if case == "partial"
         else "管理员"
-        if case in {"free", "BudgetLimitExceeded"}
+        if case in {"free", "BudgetLimitExceeded", "sse-denied"}
         else "限流"
     )
-    assert label in format_stream_error(caught.value, "zh")
+    if case == "sse-unknown":
+        assert str(caught.value) == "company model service unavailable"
+    else:
+        assert label in format_stream_error(caught.value, "zh")
 
 
 def test_pressure_is_scoped_and_staggers_waiters_without_extending_on_refusal(monkeypatch):

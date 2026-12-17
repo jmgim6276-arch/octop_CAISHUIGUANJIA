@@ -16,12 +16,14 @@ from octop_harness.llm.factory import ChatModelFactory
 from openai import AsyncOpenAI, OpenAI
 
 from octop.config import OctopConfig
+from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.providers.company_runtime import (
     CompanyChatModelFactory,
     CompanyCredentialResolver,
     CompanyHarnessManager,
     credential_model,
 )
+from octop.infra.agents.providers.health import ModelHealthRegistry
 from octop.infra.company_accounts.client import CompanyClient
 from octop.infra.company_accounts.membership import CompanyMembership
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, COMPANY_PROVIDER
@@ -550,9 +552,18 @@ async def test_real_harness_registration_wires_company_factory_before_graph_comp
     manager = CompanyHarnessManager(
         services=remote.services, providers=[provider], file_logging=False
     )
+    retry = SafeModelFailoverMiddleware(
+        health=ModelHealthRegistry(),
+        candidates=lambda *_: [],
+        model_for_ref=manager.shared_factory.get_chat_model,
+        max_retries=0,
+        initial_delay=0,
+        max_delay=0,
+    )
     config = HarnessAgentConfig(
         workspace_dir=tmp_path / "company-agent",
         default_model=COMPANY_PROVIDER + "/one",
+        middleware=[retry],
         memory_enabled=False,
         team_enabled=False,
     )
@@ -569,6 +580,13 @@ async def test_real_harness_registration_wires_company_factory_before_graph_comp
             == COMPANY_CREDENTIAL_MARKER
         )
         assert manager.shared_factory is factory.parent
+        scoped_retry = next(
+            item
+            for item in entry.config.middleware
+            if isinstance(item, SafeModelFailoverMiddleware)
+        )
+        assert scoped_retry._model_for_ref.__self__ is factory
+        assert retry._model_for_ref.__self__ is manager.shared_factory
         assert not issued  # constructing the graph never spends tokens
     finally:
         await manager.aclose()
