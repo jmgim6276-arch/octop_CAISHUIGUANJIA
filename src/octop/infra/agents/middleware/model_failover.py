@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from typing import Any, Literal, cast
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
@@ -15,6 +15,8 @@ from octop_harness.middleware.runtime import runtime_config
 from octop_harness.middleware.turn_model import latest_human_needs_multimodal
 
 from octop.i18n.domains.stream import model_retry_failure_prompt
+from octop.infra.agents.middleware.reasoning import CONFIG_KEY as REASONING_OVERRIDES
+from octop.infra.agents.providers.company_throttle import CompanyCallStopped
 from octop.infra.agents.providers.health import (
     FailureScope,
     ModelHealthRegistry,
@@ -109,7 +111,21 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
             and _fits_context(candidate, estimated, route_cap)
         ]
 
+    def _attempts(
+        self, request: ModelRequest[Any], current_ref: str, automatic: bool
+    ) -> Iterator[tuple[str, Any]]:
+        # Never scan a long conversation or instantiate backups on a healthy turn.
+        if not automatic or not current_ref or self._health.begin_attempt(current_ref):
+            yield current_ref, request.model
+        if automatic and current_ref:
+            for candidate in self._fallbacks(request, current_ref):
+                if self._health.begin_attempt(candidate.ref):
+                    yield candidate.ref, self._model_for_ref(candidate.ref)
+
     def _record_failure(self, ref: str, exc: Exception) -> bool:
+        if isinstance(exc, CompanyCallStopped):
+            self._health.record_failure(ref, kind="company", scope=FailureScope.NONE)
+            return False
         decision = classify_model_failure(exc)
         if decision.scope is not FailureScope.NONE:
             self._health.record_failure(ref, kind=decision.kind, scope=decision.scope)
@@ -122,21 +138,12 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
     ) -> ModelResponse[Any]:
         current_ref, automatic = self._route(request)
         last_error: Exception | None = None
-        attempts: list[tuple[str, Any]] = []
-        if not automatic or not current_ref or self._health.begin_attempt(current_ref):
-            attempts.append((current_ref, request.model))
-        if automatic and current_ref:
-            attempts.extend(
-                (candidate.ref, self._model_for_ref(candidate.ref))
-                for candidate in self._fallbacks(request, current_ref)
-            )
-
-        for ref, model in attempts:
-            if automatic and ref != current_ref and not self._health.begin_attempt(ref):
-                continue
+        for ref, model in self._attempts(request, current_ref, automatic):
             routed = request if model is request.model else request.override(model=model)
             if automatic and ref and ref != current_ref:
-                _configurable(request)["model"] = ref
+                config = _configurable(request)
+                config["model"] = ref
+                config.pop(REASONING_OVERRIDES, None)
             try:
                 response = self._retry.wrap_model_call(routed, handler)
             except GraphBubbleUp:
@@ -162,21 +169,12 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
     ) -> ModelResponse[Any]:
         current_ref, automatic = self._route(request)
         last_error: Exception | None = None
-        attempts: list[tuple[str, Any]] = []
-        if not automatic or not current_ref or self._health.begin_attempt(current_ref):
-            attempts.append((current_ref, request.model))
-        if automatic and current_ref:
-            attempts.extend(
-                (candidate.ref, self._model_for_ref(candidate.ref))
-                for candidate in self._fallbacks(request, current_ref)
-            )
-
-        for ref, model in attempts:
-            if automatic and ref != current_ref and not self._health.begin_attempt(ref):
-                continue
+        for ref, model in self._attempts(request, current_ref, automatic):
             routed = request if model is request.model else request.override(model=model)
             if automatic and ref and ref != current_ref:
-                _configurable(request)["model"] = ref
+                config = _configurable(request)
+                config["model"] = ref
+                config.pop(REASONING_OVERRIDES, None)
             try:
                 response = await self._retry.awrap_model_call(routed, handler)
             except GraphBubbleUp:

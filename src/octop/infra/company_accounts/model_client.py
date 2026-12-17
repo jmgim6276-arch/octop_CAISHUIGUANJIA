@@ -144,6 +144,14 @@ class CompanyModelAccess:
                 {**model.model_dump(exclude={"replacement"}), **limits.get(model.id, {})}
                 for model in config.catalog.models
             ]
+            # Keep the authority catalog unchanged. Auto leaves thinking to Bailian.
+            for model_row in model_rows:
+                if model_row["id"] in {"qwen3.8-flash", "qwen3.7-plus"}:
+                    model_row["reasoning_config"] = {
+                        "adapter": "dashscope",
+                        "toggle": True,
+                        "default_mode": "auto",
+                    }
             # The first model is the fallback only when the user has not selected
             # a personal/explicit model. Never rewrite existing active-model pins.
             model_rows.sort(key=lambda model: model["id"] != config.catalog.default_model)

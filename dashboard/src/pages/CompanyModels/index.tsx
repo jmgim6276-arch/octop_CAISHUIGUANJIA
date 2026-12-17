@@ -25,6 +25,7 @@ import { formatServerDateTime } from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
 import CustomerGrant from "./CustomerGrant";
 import KeyPool from "./KeyPool";
+import ModelQuotas from "./ModelQuotas";
 
 export default function CompanyModelsPanel({
   onDirty,
@@ -452,13 +453,16 @@ export default function CompanyModelsPanel({
                               </p>
                             )}
                           </div>
-                          <Tag>
-                            {t(
-                              model.enabled
-                                ? "companyModels.enabled"
-                                : "companyModels.disabled",
-                            )}
-                          </Tag>
+                          <div className={styles.actions}>
+                            <Tag>
+                              {t(
+                                model.enabled
+                                  ? "companyModels.enabled"
+                                  : "companyModels.disabled",
+                              )}
+                            </Tag>
+                            <ModelQuotas model={model.id} />
+                          </div>
                         </li>
                       ))}
                     </ul>

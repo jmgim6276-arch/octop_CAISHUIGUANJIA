@@ -103,6 +103,18 @@ def classify_stream_error_message(message: str) -> str | None:
     lower = msg.lower()
     compact = lower.replace("_", "").replace(" ", "")
 
+    if "company model stream interrupted after output" in lower:
+        return f"{_PREFIX}stream_errors.company_partial"
+    if (
+        "company model insufficient balance or budget" in lower
+        or "company model access denied" in lower
+    ):
+        return f"{_PREFIX}stream_errors.company_entitlement"
+    if "http 429 company model busy" in lower:
+        return f"{_PREFIX}stream_errors.company_busy"
+    if "company model call failed after backoff" in lower:
+        return PROVIDER_UNAVAILABLE
+
     # Tool / backend path jail — must not look like a model-provider outage.
     if "outside root directory" in lower or "path traversal not allowed" in lower:
         return PATH_OUTSIDE_ROOT

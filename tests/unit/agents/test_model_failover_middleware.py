@@ -25,10 +25,43 @@ def _model(ref: str, cap: int) -> SimpleNamespace:
     )
 
 
+@pytest.mark.parametrize("sync", [True, False])
+async def test_healthy_auto_route_does_not_scan_context_or_initialize_backups(monkeypatch, sync):
+    primary = _model("p/a", 100_000)
+    middleware = SafeModelFailoverMiddleware(
+        health=ModelHealthRegistry(),
+        candidates=lambda *_: pytest.fail("eager fallback enumeration"),
+        model_for_ref=lambda _: pytest.fail("eager model creation"),
+        max_retries=0,
+        initial_delay=0,
+        max_delay=0,
+    )
+    monkeypatch.setattr(
+        model_failover, "_configurable", lambda _: {"model": "p/a", "octop_auto_route": True}
+    )
+    monkeypatch.setattr(
+        model_failover, "_estimated_input_tokens", lambda _: pytest.fail("eager context scan")
+    )
+    request = ModelRequest(model=primary, messages=[HumanMessage(content="hello")])
+    answer = ModelResponse(result=[AIMessage(content="ok")])
+
+    async def invoke(_):
+        return answer
+
+    if sync:
+        assert middleware.wrap_model_call(request, lambda _: answer) is answer
+    else:
+        assert await middleware.awrap_model_call(request, invoke) is answer
+
+
 @pytest.mark.asyncio
 async def test_auto_route_switches_after_retry_exhaustion(monkeypatch) -> None:
     models = {"p/a": _model("p/a", 100_000), "p/b": _model("p/b", 100_000)}
-    configurable = {"model": "p/a", "octop_auto_route": True}
+    configurable = {
+        "model": "p/a",
+        "octop_auto_route": True,
+        "octop_reasoning_overrides": {"extra_body": {"enable_thinking": True}},
+    }
     health = ModelHealthRegistry(clock=lambda: 100.0)
     middleware = SafeModelFailoverMiddleware(
         health=health,
@@ -60,6 +93,7 @@ async def test_auto_route_switches_after_retry_exhaustion(monkeypatch) -> None:
     assert response.result[0].content == "ok"
     assert attempts == [("p/a", "p/a"), ("p/a", "p/a"), ("p/b", "p/b")]
     assert configurable["model"] == "p/b"
+    assert "octop_reasoning_overrides" not in configurable
     assert not health.is_routable("p/a")
 
 

@@ -92,6 +92,32 @@ export interface ModelOverview {
   catalog: ModelCatalog | null;
   releases: { version: string; validated_at: number }[];
 }
+export interface QuotaLimits {
+  request_limit: number | null;
+  request_limit_period: number | null;
+  usage_limit: number | null;
+  usage_limit_period: number | null;
+  usage_limit_field: "total_tokens" | "input_tokens" | "output_tokens" | null;
+  async_user_queue_limit: number | null;
+  async_user_concurrency_limit: number | null;
+}
+export interface QuotaResult {
+  status:
+    | "ok"
+    | "unconfigured"
+    | "invalid_config"
+    | "denied"
+    | "throttled"
+    | "empty"
+    | "unavailable";
+  snapshot: {
+    model: string;
+    workspace_id: string;
+    model_limit: QuotaLimits | null;
+    workspace_limit: QuotaLimits | null;
+  } | null;
+  checked_at: number | null;
+}
 export interface AccountModelStatus {
   account_id: string;
   key_id: string | null;
@@ -124,6 +150,10 @@ export interface ClientModelStatus {
 export const companyModelsApi = {
   clientStatus: () => request<ClientModelStatus>("/company-models/client"),
   overview: () => request<ModelOverview>("/company-models?include_keys=false"),
+  quotas: (model: string) =>
+    request<QuotaResult>(
+      `/company-models/quotas?model=${encodeURIComponent(model)}`,
+    ),
   keys: (search: string, lifecycle: string, offset: number) => {
     if (search.trim())
       return request<KeyPage>(
