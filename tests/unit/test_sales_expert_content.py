@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from scripts.windows.build_sales_content import EXPERT_IDS, SOURCE, build_draft
+from scripts.windows.build_sales_content import EXPERT_IDS, SOURCE, build_draft, revise_growth
 
 from octop.infra.content.catalog import ContentError, canonical_json
 from octop.infra.content.release import build_release, inspect_archive
@@ -31,6 +31,8 @@ async def test_sales_expert_arrives_through_content_update(source, cache, instal
     payload, signed = build_release(dest, key)
     cached.capabilities.add("company-content-v1")
     updated = cached.stage(payload, canonical_json(signed.model_dump()))
+    with pytest.raises(ContentError, match="standard"):
+        revise_growth(updated, "2026.12.4")
     with pytest.raises(ContentError, match="already exists"):
         build_draft(updated, "2026.12.4")
     await installer.apply(updated, 1, baseline_release=previous)
@@ -44,3 +46,40 @@ async def test_sales_expert_arrives_through_content_update(source, cache, instal
         manifest = json.loads(await ws.adownload_bytes(".kxcz/manifest.json"))
         assert manifest["label"]["zh"] == label
         assert len(manifest["quick_prompts"]) == 3
+
+
+async def test_growth_revision_follows_standard_guide_and_preserves_other_assets(
+    source, cache, installer, tmp_path
+):
+    key, cached = cache
+    cached.capabilities.add("company-content-v1")
+    _, files = inspect_archive(build_draft(release(source, key, cached), "1.0.1"))
+    eid = "kxcz-growth-advisor"
+    original = f"experts/{eid}/AGENTS.md"
+    active = f"shared/standard/{eid}/AGENTS.md"
+    suffix = b"\n\n## Standard curation\n"
+    old = files[original].split("## 按事实分组".encode())[0].rstrip() + b"\n"
+    files[original], files[active] = old, old + suffix
+    catalog = json.loads(files["catalog.json"])
+    advisor = next(e for e in catalog["experts"] if e["id"] == eid)
+    next(a for a in advisor["assets"] if a["target"] == "AGENTS.md")["source"] = active
+    files["catalog.json"] = canonical_json(catalog)
+    atomic_new_tree(tmp_path / "curated", files)
+    base = release(tmp_path / "curated", key, cached, "1.0.2")
+    await installer.apply(base, 1)
+    agent_id = installer.state()["users"]["1"]["experts"][eid]["agent_id"]
+    ws = installer.manager.workspace_for_agent(agent_id)
+    assert await ws.adownload_bytes("AGENTS.md") == old + suffix
+
+    with pytest.raises(ContentError, match="exceed"):
+        revise_growth(base, "1.0.2")
+    _, updated = inspect_archive(revise_growth(base, "1.0.3"))
+    assert {p for p in updated if updated[p] != base.files[p]} == {original, active, "catalog.json"}
+    assert updated[active] == (SOURCE / eid / "AGENTS.md").read_bytes() + suffix
+    assert "不平均分配" in updated[active].decode()
+    atomic_new_tree(tmp_path / "patched", updated)
+    candidate = release(tmp_path / "patched", key, cached, "1.0.3")
+    await installer.apply(candidate, 1, baseline_release=base)
+    assert await ws.adownload_bytes("AGENTS.md") == updated[active]
+    with pytest.raises(ContentError, match="append-only"):
+        revise_growth(candidate, "1.0.4")

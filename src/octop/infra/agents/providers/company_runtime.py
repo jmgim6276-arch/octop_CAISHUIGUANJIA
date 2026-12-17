@@ -8,7 +8,6 @@ so parallel compilation workers never exchange their agents' owners.
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar
 from dataclasses import replace
@@ -103,52 +102,40 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
         def _generate(self, *args: Any, **kwargs: Any) -> Any:
             call = CompanyCall(self.model_name, resolver.pressure)
             while True:
-                if delay := call.delay():
-                    time.sleep(delay)
+                call.wait()
                 credential = resolver.resolve_sync(self.model_name)
-                try:
-                    with OpenAI(**call.options(credential)) as upstream:
-                        resolved = self._resolved(credential, upstream, asynchronous=False)
-                        return super(CredentialModel, resolved)._generate(*args, **kwargs)
-                except Exception as exc:
-                    call.failed(exc)
+                with call.attempt(), OpenAI(**call.options(credential)) as upstream:
+                    resolved = self._resolved(credential, upstream, asynchronous=False)
+                    return super(CredentialModel, resolved)._generate(*args, **kwargs)
 
         def _stream(self, *args: Any, **kwargs: Any) -> Iterator[Any]:
             call = CompanyCall(self.model_name, resolver.pressure)
             while True:
-                if delay := call.delay():
-                    time.sleep(delay)
+                call.wait()
                 credential = resolver.resolve_sync(self.model_name)
-                try:
-                    with OpenAI(**call.options(credential)) as upstream:
-                        resolved = self._resolved(credential, upstream, asynchronous=False)
-                        for chunk in super(CredentialModel, resolved)._stream(*args, **kwargs):
-                            call.emitted = True
-                            yield chunk
-                        return
-                except Exception as exc:
-                    call.failed(exc)
+                with call.attempt(), OpenAI(**call.options(credential)) as upstream:
+                    resolved = self._resolved(credential, upstream, asynchronous=False)
+                    for chunk in super(CredentialModel, resolved)._stream(*args, **kwargs):
+                        call.emitted = True
+                        yield chunk
+                    return
 
         async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
             call = CompanyCall(self.model_name, resolver.pressure)
             while True:
-                if delay := call.delay():
-                    await asyncio.sleep(delay)
+                await call.await_slot()
                 credential = await resolver.resolve(resolver.user_id(), self.model_name)
-                try:
+                with call.attempt():
                     async with AsyncOpenAI(**call.options(credential)) as upstream:
                         resolved = self._resolved(credential, upstream, asynchronous=True)
                         return await super(CredentialModel, resolved)._agenerate(*args, **kwargs)
-                except Exception as exc:
-                    call.failed(exc)
 
         async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
             call = CompanyCall(self.model_name, resolver.pressure)
             while True:
-                if delay := call.delay():
-                    await asyncio.sleep(delay)
+                await call.await_slot()
                 credential = await resolver.resolve(resolver.user_id(), self.model_name)
-                try:
+                with call.attempt():
                     async with AsyncOpenAI(**call.options(credential)) as upstream:
                         resolved = self._resolved(credential, upstream, asynchronous=True)
                         async for chunk in super(CredentialModel, resolved)._astream(
@@ -157,8 +144,6 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
                             call.emitted = True
                             yield chunk
                         return
-                except Exception as exc:
-                    call.failed(exc)
 
     # model_construct avoids rebuilding SDK clients. No credential is stored here.
     instance = CredentialModel.model_construct(

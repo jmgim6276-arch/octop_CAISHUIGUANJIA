@@ -19,6 +19,14 @@ from octop.infra.agents.providers import company_runtime, company_throttle
 from octop.infra.agents.providers.company_throttle import CompanyCallStopped, ModelPressure
 from octop.infra.agents.providers.health import ModelHealthRegistry
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER
+from octop.infra.metrics import Metrics
+
+
+@pytest.fixture
+def counters(monkeypatch):
+    metrics = Metrics()
+    monkeypatch.setattr(company_throttle, "METRICS", metrics)
+    return metrics
 
 
 def _model(monkeypatch, handler, name):
@@ -65,7 +73,7 @@ def _sse(text):
 
 @pytest.mark.parametrize("streaming", [True, False])
 @pytest.mark.parametrize("sync", [True, False])
-async def test_one_transient_rejection_recovers(monkeypatch, streaming, sync):
+async def test_one_transient_rejection_recovers(monkeypatch, streaming, sync, counters):
     calls = []
 
     def handler(request):
@@ -110,6 +118,12 @@ async def test_one_transient_rejection_recovers(monkeypatch, streaming, sync):
     assert len(calls) == 2
     assert calls[0].headers["X-DashScope-Wait-Timeout"] == "3"
     assert calls[1].headers["X-DashScope-Wait-Timeout"] == "0"
+    snapshot = counters.snapshot()
+    assert snapshot["company_model_429_total"] == 1
+    assert snapshot["company_model_queued_total"] == 1
+    assert snapshot["company_model_waiting"] == 0
+    assert snapshot["company_model_retries_total"] == 1
+    assert snapshot["company_model_recovered_total"] == 1
 
 
 @pytest.mark.parametrize(
@@ -125,7 +139,9 @@ async def test_one_transient_rejection_recovers(monkeypatch, streaming, sync):
         ("sse-rate", 3),
     ],
 )
-async def test_retry_budget_is_shared_with_outer_middleware(monkeypatch, case, expected, caplog):
+async def test_retry_budget_is_shared_with_outer_middleware(
+    monkeypatch, case, expected, caplog, counters
+):
     calls = []
     emitted = []
 
@@ -175,6 +191,13 @@ async def test_retry_budget_is_shared_with_outer_middleware(monkeypatch, case, e
             ModelRequest(model=model, messages=[HumanMessage(content="hello")]), invoke
         )
     assert len(calls) == expected
+    snapshot = counters.snapshot()
+    assert snapshot["company_model_stream_throttles_total"] == (
+        expected if case in {"partial", "sse-rate"} else 0
+    )
+    assert snapshot["company_model_retries_total"] == expected - 1
+    assert snapshot["company_model_recovered_total"] == 0
+    assert snapshot["company_model_waiting"] == 0
     assert [r.headers["X-DashScope-Wait-Timeout"] for r in calls] == ["3"] + ["0"] * (expected - 1)
     assert emitted == (["first"] if case == "partial" else [])
     assert "private" not in str(caught.value) + caplog.text
@@ -225,3 +248,100 @@ def test_short_retry_after_is_a_minimum_not_an_extra_wait(code):
     exc.response = SimpleNamespace(headers={"retry-after": "4"})
     call.failed(exc)
     assert call.delay() == pytest.approx(4, abs=0.25)
+
+
+@pytest.mark.parametrize("sync", [True, False])
+async def test_waiter_obeys_extended_cooldown_and_not_other_waiters(monkeypatch, counters, sync):
+    clock = [100.0]
+    pressure = ModelPressure()
+    waits = []
+
+    def sleep(seconds):
+        assert counters.snapshot()["company_model_waiting"] == 1
+        waits.append(seconds)
+        if len(waits) == 1:
+            # Another in-flight request reports new pressure while we sleep.
+            pressure.defer("flash", 3)
+        else:
+            # A later waiter reserves a slot behind us, not a fresh cooldown.
+            assert len(waits) == 2
+            assert pressure.delay("flash", 8) == pytest.approx(2.15)
+        clock[0] += seconds
+
+    async def asleep(seconds):
+        sleep(seconds)
+
+    monkeypatch.setattr(
+        company_throttle, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep)
+    )
+    monkeypatch.setattr(company_throttle, "asyncio", SimpleNamespace(sleep=asleep))
+    pressure.defer("flash", 1)
+    call = company_throttle.CompanyCall("flash", pressure)
+    if sync:
+        call.wait()
+    else:
+        await call.await_slot()
+    assert waits == [1, 2]
+    assert counters.snapshot()["company_model_waiting"] == 0
+    assert counters.snapshot()["company_model_queued_total"] == 1
+
+
+async def test_budget_exhausted_while_queued_stops_without_a_retry(monkeypatch, counters):
+    clock = [100.0]
+    pressure = ModelPressure()
+
+    async def sleep(seconds):
+        clock[0] += seconds
+        pressure.defer("flash", 6)
+
+    monkeypatch.setattr(company_throttle, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(company_throttle, "asyncio", SimpleNamespace(sleep=sleep))
+    pressure.defer("flash", 3)
+    with pytest.raises(CompanyCallStopped, match="HTTP 429"):
+        await company_throttle.CompanyCall("flash", pressure).await_slot()
+    snapshot = counters.snapshot()
+    assert snapshot["company_model_queue_rejected_total"] == 1
+    assert snapshot["company_model_waiting"] == 0
+    assert snapshot["company_model_retries_total"] == 0
+    # Local queue refusal is not a second upstream rejection.
+    assert snapshot["company_model_429_total"] == 0
+
+
+async def test_cancelled_wait_releases_current_gauge(counters):
+    pressure = ModelPressure()
+    pressure.defer("flash", 4)
+    waiter = asyncio.create_task(company_throttle.CompanyCall("flash", pressure).await_slot())
+    await asyncio.sleep(0)
+    assert counters.snapshot()["company_model_waiting"] == 1
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    assert counters.snapshot()["company_model_waiting"] == 0
+    assert counters.snapshot()["company_model_retries_total"] == 0
+
+
+def test_partial_stream_signal_throttles_siblings_but_never_replays(counters):
+    pressure = ModelPressure()
+    current = company_throttle.CompanyCall("flash", pressure)
+    current.emitted = True
+    err = RuntimeError()
+    err.status_code = 429
+    err.body = {"code": "limit_requests"}
+    err.response = SimpleNamespace(headers={"retry-after": "3"})
+    with pytest.raises(CompanyCallStopped, match="interrupted"):
+        current.failed(err)
+    assert current.retries == 0
+    assert company_throttle.CompanyCall("flash", pressure).delay() == pytest.approx(3, abs=0.25)
+    assert company_throttle.CompanyCall("plus", pressure).delay() == 0
+
+
+def test_queue_capacity_is_bound_by_remaining_budget(monkeypatch, counters):
+    monkeypatch.setattr(company_throttle, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    pressure = ModelPressure()
+    pressure.defer("flash", 7.8)
+    for delay in (7.8, 7.95):
+        assert company_throttle.CompanyCall("flash", pressure).delay() == pytest.approx(delay)
+    with pytest.raises(CompanyCallStopped, match="HTTP 429"):
+        company_throttle.CompanyCall("flash", pressure).delay()
+    assert counters.snapshot()["company_model_queue_rejected_total"] == 1
+    assert counters.snapshot()["company_model_429_total"] == 0

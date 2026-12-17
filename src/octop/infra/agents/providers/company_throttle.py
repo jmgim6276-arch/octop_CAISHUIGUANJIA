@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import random
 import re
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import Any
 
 from langchain_core.exceptions import ModelError
 from openai import APIError
+
+from octop.infra.metrics import METRICS
 
 logger = logging.getLogger(__name__)
 
@@ -86,27 +91,43 @@ def _retry_after(headers: Mapping[str, str]) -> float:
     return max(0, seconds) if math.isfinite(seconds) else 0
 
 
+@dataclass
+class _Window:
+    cooldown: float = 0
+    next_slot: float = 0
+
+
 class ModelPressure:
     """Share a short cooldown across concurrent calls on this desktop, never their keys."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._until: dict[str, float] = {}
+        self._windows: dict[str, _Window] = {}
 
     def defer(self, model: str, seconds: float) -> None:
         with self._lock:
-            self._until[model] = max(self._until.get(model, 0), time.monotonic() + min(seconds, 60))
+            window = self._windows.setdefault(model, _Window())
+            window.cooldown = max(window.cooldown, time.monotonic() + min(seconds, 60))
+            window.next_slot = max(window.next_slot, window.cooldown)
 
-    def delay(self, model: str, budget: float) -> float:
+    def delay(self, model: str, budget: float, *, resumed: bool = False) -> float:
         with self._lock:
-            remaining = self._until.get(model, 0) - time.monotonic()
+            if budget < 0:
+                raise CompanyCallStopped("HTTP 429 company model busy")
+            window = self._windows.get(model)
+            now = time.monotonic()
+            # A sleeping caller already reserved a slot. Respect new provider
+            # cooldowns but never make waiters chase one another's reservations.
+            if window is None or (resumed and window.cooldown <= now):
+                return 0
+            remaining = window.next_slot - now
             if remaining <= 0:
-                self._until.pop(model, None)
+                self._windows.pop(model, None)
                 return 0
             if remaining > budget:
                 raise CompanyCallStopped("HTTP 429 company model busy")
             # Only reserve a slot for a call that can actually wait for it.
-            self._until[model] += 0.15
+            window.next_slot += 0.15
             return remaining
 
 
@@ -118,8 +139,49 @@ class CompanyCall:
         self.retries = 0
         self.emitted = False
 
-    def delay(self) -> float:
-        return self.pressure.delay(self.model, _WAIT_BUDGET - (time.monotonic() - self.started))
+    def delay(self, *, resumed: bool = False) -> float:
+        try:
+            return self.pressure.delay(
+                self.model, _WAIT_BUDGET - (time.monotonic() - self.started), resumed=resumed
+            )
+        except CompanyCallStopped:
+            METRICS.inc("company_model_queue_rejected_total")
+            raise
+
+    @contextmanager
+    def _queued(self) -> Iterator[None]:
+        METRICS.inc("company_model_queued_total")
+        METRICS.inc("company_model_waiting")
+        try:
+            yield
+        finally:
+            METRICS.inc("company_model_waiting", -1)
+
+    def wait(self) -> None:
+        if delay := self.delay():
+            with self._queued():
+                while delay:
+                    time.sleep(delay)
+                    delay = self.delay(resumed=True)
+
+    async def await_slot(self) -> None:
+        if delay := self.delay():
+            with self._queued():
+                while delay:
+                    await asyncio.sleep(delay)
+                    delay = self.delay(resumed=True)
+
+    @contextmanager
+    def attempt(self) -> Iterator[None]:
+        if self.retries:
+            METRICS.inc("company_model_retries_total")
+        try:
+            yield
+        except Exception as exc:
+            self.failed(exc)
+        else:
+            if self.retries:
+                METRICS.inc("company_model_recovered_total")
 
     def options(self, credential: Any) -> dict[str, Any]:
         return {
@@ -134,12 +196,21 @@ class CompanyCall:
         if not kind and not self.emitted and not self.retries:
             raise exc
         delay = 0.0
-        if kind in _TRANSIENT.values() and not self.emitted:
+        if getattr(exc, "status_code", None) == 429:
+            METRICS.inc("company_model_429_total")
+        elif kind in _TRANSIENT.values():
+            METRICS.inc("company_model_stream_throttles_total")
+        if kind in _TRANSIENT.values():
             headers = getattr(getattr(exc, "response", None), "headers", {})
             delay = max(_retry_after(headers), random.uniform(0.6, 1.0) * 2**self.retries)
             self.pressure.defer(self.model, delay)
         elapsed = time.monotonic() - self.started
-        retry = bool(delay and self.retries < _MAX_RETRIES and elapsed + delay <= _WAIT_BUDGET)
+        retry = bool(
+            delay
+            and not self.emitted
+            and self.retries < _MAX_RETRIES
+            and elapsed + delay <= _WAIT_BUDGET
+        )
         logger.warning(
             "Company model=%s reason=%s attempt=%d elapsed_ms=%d retry=%s delay_ms=%d partial=%s",
             re.sub(r"[^a-zA-Z0-9._-]", "_", self.model)[:100],

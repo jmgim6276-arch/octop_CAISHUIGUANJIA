@@ -1,5 +1,19 @@
 {
   "companyModels": {
+    "traffic": {
+      "view": "Local throttling",
+      "title": "Company models · Local throttling and queue",
+      "scope": "Counts cover all company models on this service since startup. They reset on restart. A request can encounter multiple limits or retries.",
+      "waiting": "Requests currently waiting",
+      "http429": "HTTP 429 responses",
+      "stream": "In-stream rate limits",
+      "queued": "Queue entries",
+      "rejected": "Queue wait limit exceeded",
+      "retries": "Retries attempted",
+      "recovered": "Successful retries",
+      "checked": "Checked {{date}}",
+      "unavailable": "Local metrics are unavailable. Refresh or check the local service version."
+    },
     "quota": {
       "view": "View limits",
       "title": "Model Studio rate limits · {{model}}",
@@ -18,7 +32,7 @@
       "period": "{{value}} / {{seconds}} s",
       "queue": "Async queue limit",
       "concurrent": "Async concurrency limit",
-      "unlimited": "No limit",
+      "unlimited": "No separate limit",
       "unset": "Not set",
       "unconfigured": "Quota lookup is not configured. Ask the server operator to set KXCZ_BAILIAN_QUOTA_FILE.",
       "invalid_config": "Check the server configuration file, Beijing workspace ID and lookup credential.",
@@ -1485,6 +1499,9 @@
   },
   "chat": {
     "stagePreparing": "Preparing your reply",
+    "stageRead": "Reading a file",
+    "stageTask": "Working on a subtask",
+    "stageApproval": "Waiting for your input",
     "stageModel": "Preparing the response",
     "stageTool": "Running a tool",
     "stageFile": "Generating files",
@@ -1575,7 +1592,7 @@
     "thinking": "Thinking",
     "continuing": "Continuing",
     "generating": "Generating",
-    "generatingWithElapsed": "Generating · {{seconds}}s",
+    "generationElapsed": "{{seconds}} seconds elapsed",
     "membersResponding": "Members responding",
     "memberResponding": "{{name}} is responding",
     "membersRespondingNamed": "{{names}} are responding",

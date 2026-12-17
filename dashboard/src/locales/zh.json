@@ -1,5 +1,19 @@
 {
   "companyModels": {
+    "traffic": {
+      "view": "本机限流记录",
+      "title": "公司模型 · 本机限流与排队",
+      "scope": "仅统计本机服务本次启动以来的所有公司模型请求，服务重启后清零。一次请求可能多次触发限流或重试。",
+      "waiting": "当前排队请求数",
+      "http429": "HTTP 429 次数",
+      "stream": "流内限流次数",
+      "queued": "累计排队次数",
+      "rejected": "超出排队时限次数",
+      "retries": "发起重试次数",
+      "recovered": "重试成功次数",
+      "checked": "查询时间 {{date}}",
+      "unavailable": "暂时无法读取本机统计，请刷新或检查本机服务版本。"
+    },
     "quota": {
       "view": "查看限额",
       "title": "百炼限流配额 · {{model}}",
@@ -18,7 +32,7 @@
       "period": "{{value}} / {{seconds}} 秒",
       "queue": "异步排队上限",
       "concurrent": "异步并发上限",
-      "unlimited": "此项不限",
+      "unlimited": "未单独设限",
       "unset": "未设置",
       "unconfigured": "后台尚未配置限额查询。请联系运维人员在服务器设置 KXCZ_BAILIAN_QUOTA_FILE。",
       "invalid_config": "查询配置不可用。请核对服务器配置文件、北京业务空间 ID 和查询凭证。",
@@ -1484,7 +1498,10 @@
     "path_outside_root": "文件路径超出当前专家的存储根目录，无法读写。请改用存储根目录内的路径，或在专家设置中扩大存储根目录（Windows 上请显式指定盘符路径，例如 D:/octop-data）。"
   },
   "chat": {
-    "stagePreparing": "已收到，正在准备回答",
+    "stagePreparing": "正在准备回答",
+    "stageRead": "正在读取文件",
+    "stageTask": "正在处理子任务",
+    "stageApproval": "等待你确认",
     "stageModel": "正在整理回答",
     "stageTool": "正在执行工具",
     "stageFile": "正在生成文件",
@@ -1575,7 +1592,7 @@
     "thinking": "正在思考",
     "continuing": "继续生成中",
     "generating": "生成中",
-    "generatingWithElapsed": "生成中 · {{seconds}}s",
+    "generationElapsed": "已用时 {{seconds}} 秒",
     "membersResponding": "成员回答中",
     "memberResponding": "{{name}} 正在回答",
     "membersRespondingNamed": "{{names}} 正在回答",

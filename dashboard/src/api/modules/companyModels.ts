@@ -147,7 +147,19 @@ export interface ClientModelStatus {
     allowance_expires_at: number;
   } | null;
 }
+export interface CompanyModelTraffic {
+  company_model_waiting: number;
+  company_model_queued_total: number;
+  company_model_queue_rejected_total: number;
+  company_model_429_total: number;
+  company_model_stream_throttles_total: number;
+  company_model_retries_total: number;
+  company_model_recovered_total: number;
+}
+
 export const companyModelsApi = {
+  traffic: () =>
+    request<CompanyModelTraffic>("/admin/metrics", { cache: "no-store" }),
   clientStatus: () => request<ClientModelStatus>("/company-models/client"),
   overview: () => request<ModelOverview>("/company-models?include_keys=false"),
   quotas: (model: string) =>

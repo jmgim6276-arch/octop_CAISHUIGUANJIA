@@ -3932,20 +3932,23 @@ class AgentManager:
         if agent is None:
             return req
         from octop.infra.agents.middleware.fiscal_context import install_protection, work_budget
+        from octop.infra.agents.middleware.turn_policy import configure_turn
 
         ref = self._stream_model_label(agent_id, req, str(req.get("thread_id") or ""))
         if not ref:
             ref = self.resolve_fallback_model_ref() or ""
         model_id = ref.rsplit("/", 1)[-1]
         messages = req.get("messages") or []
-        task = ""
+        content: Any = None
         for message in reversed(messages):
             if isinstance(message, dict) and message.get("role") == "user":
-                task = str(message.get("content") or "")
+                content = message.get("content")
                 break
             if getattr(message, "type", "") == "human":
-                task = str(message.content)
+                content = message.content
                 break
+        task = str(content or "")
+        configure_turn(req, ref, content)
         from octop.infra.agents.settings.runtime_limits import agent_max_input_tokens
 
         output = agent_model_settings(agent_cfg).get("max_tokens", 0)
@@ -4420,6 +4423,20 @@ class AgentManager:
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
         applied = self._apply_team_host_config(applied, row)
+        if not team_host:
+            from octop.infra.agents.middleware.turn_policy import TurnPolicyMiddleware, reader_spec
+            from octop.infra.company_accounts.model_client import COMPANY_PROVIDER
+
+            reader_model = ""
+            if (applied.default_model or "").startswith(COMPANY_PROVIDER + "/") and "task" not in (
+                applied.tools_disabled or ()
+            ):
+                reader_model = str(applied.default_model)
+                applied = replace(applied, subagents=[*(applied.subagents or []), reader_spec()])
+            applied = replace(
+                applied,
+                middleware=[*(applied.middleware or []), TurnPolicyMiddleware(reader_model)],
+            )
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None
         )
