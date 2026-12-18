@@ -28,6 +28,26 @@ _COMPLEX = re.compile(
     r"是否适用|扣除|免税|退税|征税|纳税|代扣|代缴|偷税|漏税|避税|涉税|减免|税负|"
     r"审议|责任认定|定责|判定|是否构成|合法|处罚|违法|犯罪"
 )
+# Only short, quantified reconciliations. A short
+# output requirement by itself says nothing about the difficulty of the work.
+_BOUNDED_WORK = re.compile(r"差异|账实|账票|借贷|分录|摊销|均摊|余额|核平")
+_PROFESSIONAL = re.compile(
+    r"合同|协议|条款|比选|方案.{0,4}(?:比较|对比|取舍|差异)|(?:比较|对比).{0,8}方案|净得|税率|临界点|盈亏平衡"
+)
+_REQUIRES_FULL_REASONING = re.compile(
+    r"深入|深度|详细|完整|逐[项笔条]|全面|复杂|尽调|依据|法规|新政|最新|适用|资格|是否|"
+    r"认定|鉴定|定责|责任划分|判定|违法|犯罪|处罚|纠纷|诉讼|争议|代扣|优惠|免税|筹划|"
+    r"合规性|申报|偷税|逃税|避税|漏税|跨境|关联交易|减免|扣除|特殊|多期|审议|税务处理"
+)
+_FIGURE = re.compile(r"\d\s*(?:万|亿|元|%|％|件|笔|户|吨|台|套|箱|个)")
+_FLASH_REF = f"{COMPANY_PROVIDER}/qwen3.8-flash"
+_REASONING_KEYS = {
+    "enable_thinking",
+    "reasoning_effort",
+    "thinking_budget",
+    "reasoning",
+    "thinking",
+}
 _FILES = re.compile(
     r"附件|上传|工作区|表格|工作簿|台账|(?:创建|生成|制[作成]|保存|导出|写入|读取|打开|分析|处理|交付|做成|下载).{0,10}(?:文件|文档|报告|清单)|"
     r"\.(?:csv|txt|md|xlsx?|docx?|pdf|json)\b|Excel|Word|PPT|PDF",
@@ -55,10 +75,20 @@ _WRITE = re.compile(
 _DIRECT_HINT = (
     "本轮由主专家直接完成，不拆子任务，不列待办。仍须遵循专业核验要求。"
     "只用已知或可推算的数据。验收以核对记录、交付物等可验证事实为准，"
-    "不得新增未给出的数字门槛、达标率或期限。"
+    "除用户明确要求拟定的内容外，不得新增未给出的数字门槛、达标率或期限。"
     "若要求客户分组，只列人数确定、互斥且合计等于总数的组。"
     "对嵌套子集逐层扣除已列人数，例如只给总数N、其中A、A中B时列B、A减B、N减A三组。"
     "剩余人群不按未知属性再分组。"
+    "只答要求的项目，沿用给定口径。方案比较先分别核算，再交叉校验差额，"
+    "未被要求时不要扩展临界点或其他情景。拟稿仅补齐明确要求的要素，"
+    "不得另加违约金、解约权、费用或付款前提。"
+)
+_BRIEF_HINT = (
+    "本轮由主专家直接作答。只处理给定口径下的明确问题，保留必需的资料读取和专业核验。"
+    "沿用用户声明的单位、口径和假设，先核算数字，再简列要求的项目。"
+    "不要另设相反口径、替代税率或题外的政策情景。拟稿仅补足用户要求的条件，"
+    "不擅加费用、罚则或付款前提。区分事实、待核项与建议，未知事实留空。"
+    "遵守篇幅，不另做长篇方案、待办或跨专家分工。"
 )
 _PARALLEL_HINT = (
     "本轮仅对明确相互独立的资料做只读核查。先用已授权工具读取各份原文，再在同一轮"
@@ -89,7 +119,17 @@ def turn_policy(ref: str, text: Any) -> str:
     short = _QUICK.search(text)
     if "其中" in text and re.search(r"分[组层]|各组|户数|计数", text):
         return "direct"
+    if _PROFESSIONAL.search(text):
+        return "direct" if short else ""
     if _COMPLEX.search(text):
+        if (
+            short
+            and ref == _FLASH_REF
+            and _BOUNDED_WORK.search(text)
+            and _FIGURE.search(text)
+            and not _REQUIRES_FULL_REASONING.search(text)
+        ):
+            return "brief"
         return "direct" if short else ""
     if short or re.search(r"求和|加总|算式|翻译|汇总为|提炼", text) or text in {"你好", "您好"}:
         return "quick"
@@ -152,6 +192,58 @@ def reader_spec() -> SubAgent:
     )
 
 
+def automatic_model(request: ModelRequest[Any], config: dict[str, Any], *, budget: int) -> Any:
+    """Override just this call. Zero is quick mode, positive budgets keep thinking on."""
+    model = request.model
+    name = getattr(model, "model_name", "")
+    if (
+        config.get(CONFIG_KEY)
+        or name not in {"qwen3.8-flash", "qwen3.7-plus"}
+        or config.get("model") != f"{COMPANY_PROVIDER}/{name}"
+        or (budget and config.get("model") != _FLASH_REF)
+        or not hasattr(model, "extra_body")
+        or getattr(model, "reasoning_effort", None)
+        or getattr(model, "reasoning", None)
+    ):
+        return model
+    body = dict(getattr(model, "extra_body", None) or {})
+    for settings in (
+        body,
+        getattr(model, "model_kwargs", None),
+        request.model_settings,
+        request.model_settings.get("extra_body"),
+    ):
+        if _REASONING_KEYS.intersection(settings or {}):
+            return model
+    body["enable_thinking"] = bool(budget)
+    if budget:
+        body["thinking_budget"] = budget
+    return model.model_copy(update={"extra_body": body})
+
+
+def short_report_model(request: ModelRequest[Any], config: dict[str, Any], text: str) -> Any:
+    """Only for a single self-contained offline report with an explicit short length."""
+    if (
+        len(text) <= 600
+        and re.search(r"(?<!\d)(?:[1-7]\d\d|800)\s*字", text)
+        and (
+            _FIGURE.search(text)
+            or (
+                re.search(r"单位[：:为是\s]*(?:人民币)?[万亿]?元", text)
+                and len(re.findall(r"\d+(?:\.\d+)?(?![\d字])", text)) >= 2
+            )
+        )
+        and not _REQUIRES_FULL_REASONING.search(text.replace("仅依据给定数据", ""))
+        and not _PROFESSIONAL.search(text)
+        and not re.search(
+            r"审计|合同|政策|税法|审查|预测|估值|公式|至少|不少于|字以上|字起|尽职调查", text
+        )
+        and not _DELEGATE.search(text)
+    ):
+        return automatic_model(request, config, budget=768)
+    return request.model
+
+
 class TurnPolicyMiddleware(AgentMiddleware[Any, Any]):
     def __init__(self, reader_model: str = "") -> None:
         self.reader_model = reader_model
@@ -177,22 +269,14 @@ class TurnPolicyMiddleware(AgentMiddleware[Any, Any]):
         blocks: list[Any] = (
             list(request.system_message.content_blocks) if request.system_message else []
         )
-        blocks.append({"type": "text", "text": _PARALLEL_HINT if mode == "read" else _DIRECT_HINT})
+        hint = {"read": _PARALLEL_HINT, "brief": _BRIEF_HINT}.get(mode, _DIRECT_HINT)
+        blocks.append({"type": "text", "text": hint})
         tools = request.tools
         if mode != "read":
             tools = [t for t in tools if _tool_name(t) not in {"task", "write_todos"}]
         model = request.model
-        name = getattr(model, "model_name", "")
-        if (
-            mode == "quick"
-            and not config.get(CONFIG_KEY)
-            and name in {"qwen3.8-flash", "qwen3.7-plus"}
-            and config.get("model") == f"{COMPANY_PROVIDER}/{name}"
-            and hasattr(model, "extra_body")
-        ):
-            body = dict(getattr(model, "extra_body", None) or {})
-            if "enable_thinking" not in body:
-                model = model.model_copy(update={"extra_body": {**body, "enable_thinking": False}})
+        if mode in {"quick", "brief"}:
+            model = automatic_model(request, config, budget=256 if mode == "brief" else 0)
         system = request.system_message
         updated = (
             system.model_copy(update={"content": blocks})

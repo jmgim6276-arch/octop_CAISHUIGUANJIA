@@ -11,6 +11,7 @@ from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI
 
 from octop.infra.agents.middleware.reasoning import CONFIG_KEY, ReasoningRequestMiddleware
+from octop.infra.agents.middleware.turn_policy import TurnPolicyMiddleware, configure_turn
 from octop.infra.agents.providers.company_runtime import CompanyCredentialResolver, credential_model
 from octop.infra.agents.providers.resolved import list_resolved_models
 from octop.infra.agents.providers.store import ProviderStore
@@ -51,7 +52,13 @@ async def test_company_qwen_thinking_toggle_reaches_request_without_changing_aut
 
     def handle(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        captured.append({k: body[k] for k in ("enable_thinking", "reasoning_effort") if k in body})
+        captured.append(
+            {
+                k: body[k]
+                for k in ("enable_thinking", "reasoning_effort", "thinking_budget")
+                if k in body
+            }
+        )
         return httpx.Response(
             200,
             json={
@@ -81,7 +88,9 @@ async def test_company_qwen_thinking_toggle_reaches_request_without_changing_aut
         model = credential_model(
             ChatOpenAI(model=alias, api_key=COMPANY_CREDENTIAL_MARKER), resolver
         )
-        graph = create_agent(model=model, middleware=[ReasoningRequestMiddleware()])
+        graph = create_agent(
+            model=model, middleware=[ReasoningRequestMiddleware(), TurnPolicyMiddleware()]
+        )
         captured.clear()
         for mode in (None, "disabled", "enabled", "auto"):
             overrides = GlobalProcessor._resolve_reasoning_overrides(
@@ -96,3 +105,14 @@ async def test_company_qwen_thinking_toggle_reaches_request_without_changing_aut
                 config={"configurable": {CONFIG_KEY: overrides}},
             )
         assert captured == [{}, {"enable_thinking": False}, {"enable_thinking": True}, {}]
+        captured.clear()
+        ref = f"{COMPANY_PROVIDER}/{alias}"
+        text = "简要列明每月租金3000元的借贷分录。"
+        for manual in (None, True, False):
+            req = {"configurable": {"model": ref}}
+            if manual is not None:
+                req["configurable"][CONFIG_KEY] = {"extra_body": {"enable_thinking": manual}}
+            configure_turn(req, ref, text)
+            await graph.ainvoke({"messages": [{"role": "user", "content": text}]}, config=req)
+        auto = {"enable_thinking": True, "thinking_budget": 256} if alias == "qwen3.8-flash" else {}
+        assert captured == [auto, {"enable_thinking": True}, {"enable_thinking": False}]

@@ -26,6 +26,16 @@ REF = "kxcz-company/qwen3.8-flash"
         ("简述增值税申报风险", "direct"),
         ("简要判断研发费用加计扣除是否适用", "direct"),
         ("简述个人所得税是否应代扣代缴", "direct"),
+        ("简述账票差异，销售80万元，账面60万元，列出待核项目，避免直接定性。", "brief"),
+        ("办公费4000元请简要列出借贷分录，核平即可。", "brief"),
+        ("盘点120件，账面123件，一句话说明审计差异。", "brief"),
+        ("采购合同总价20万元，简要拟一条替换条款。", "direct"),
+        ("按20%和15%税率比选两方案，简要列出净得差异。", "direct"),
+        ("请用一句话拟定5万元协议的付款条款。", "direct"),
+        ("简单列出余额和借贷分录，金额300元。请深入分析，答复200字内。", "direct"),
+        ("审议金额12万元，简述差异与责任认定。", "direct"),
+        ("简述借贷分录，需适用最新法规。", "direct"),
+        ("简述账票差异，是否应纳税200元？", "direct"),
         ("一句话判断付款是否构成偷税漏税", "direct"),
         ("分别核查两份附件，并制作 Excel 清单", ""),
         ("分别核查两份文件后创建 Word 报告", ""),
@@ -90,6 +100,47 @@ def test_automatic_reasoning_keeps_explicit_model_and_turn_preferences():
         {CONFIG_KEY: {"extra_body": {"enable_thinking": True}}},
     ):
         assert mw.prepare(req, {**read, **conf}).tools == [{"name": "read_file"}]
+
+
+def test_short_evidence_budget_respects_provider_and_explicit_settings():
+    text = "请简述租金12000元均摊的借贷分录。"
+    chat = ChatOpenAI(model="qwen3.8-flash", api_key="dummy", extra_body={"preserved": True})
+    mw = policy.TurnPolicyMiddleware(REF)
+    req = ModelRequest(model=chat, messages=[HumanMessage(text)])
+    turn = {"configurable": {"model": REF}}
+    policy.configure_turn(turn, REF, text)
+    cfg = turn["configurable"]
+    after = mw.prepare(req, cfg)
+    assert "口径和假设" in after.system_message.text
+    assert "不擅加费用" in after.system_message.text
+    assert after.model.extra_body == {
+        "enable_thinking": True,
+        "thinking_budget": 256,
+        "preserved": True,
+    }
+    assert chat.extra_body == {"preserved": True}
+    for alias in (
+        "kxcz-company/qwen3.7-plus",
+        "personal/qwen3.8-flash",
+        "kxcz-company/qwen3.8-flash-custom",
+    ):
+        assert policy.turn_policy(alias, text) != "brief"
+        assert mw.prepare(req, {**cfg, "model": alias}).model is chat
+    for setting in (
+        {"enable_thinking": False},
+        {"enable_thinking": True},
+        {"thinking_budget": 2048},
+        {"reasoning_effort": "high"},
+    ):
+        assert mw.prepare(req, {**cfg, CONFIG_KEY: {"extra_body": setting}}).model is chat
+        preset = chat.model_copy(update={"extra_body": setting})
+        assert mw.prepare(req.override(model=preset), cfg).model is preset
+    for preset in ({"model_kwargs": {"thinking_budget": 1024}}, {"reasoning_effort": "high"}):
+        current = chat.model_copy(update=preset)
+        assert mw.prepare(req.override(model=current), cfg).model is current
+    assert mw.prepare(req.override(model_settings={"reasoning_effort": "high"}), cfg).model is chat
+    policy.configure_turn(turn, REF, "详细复核合同合规性")
+    assert mw.prepare(req, turn["configurable"]) is req
 
 
 async def test_short_turn_blocks_unadvertised_task_and_reader_rejects_tools(monkeypatch):

@@ -41,6 +41,7 @@ async def test_missing_business_context_is_returned_together_without_writing(tmp
     ws = _workspace(tmp_path)
     result = await TaxCalculationWorkflow(ws).run(TaxCalculationInput(amount="113000"))
     assert result["status"] == "needs_input"
+    assert "delivery_receipt" not in result
     assert {
         "taxpayer_type",
         "calculation_method",
@@ -85,6 +86,8 @@ async def test_fixed_workflow_calculates_saves_and_rereads_with_one_call(tmp_pat
     await ws.aupload_bytes("tools/wuwen/税费计算-wuwen/scripts/rates.json", rates)
     result = await TaxCalculationWorkflow(ws).run(_input())
     assert result["status"] == "completed"
+    assert result["delivery_receipt"]["verified_files"] == 3
+    assert result["legal_basis_verification"] == "local_resource_only"
     assert result["calculation"]["result"]["output_tax"] == 13000
     assert len(result["artifacts"]) == 3
     for path in result["artifacts"]:
@@ -94,6 +97,18 @@ async def test_fixed_workflow_calculates_saves_and_rereads_with_one_call(tmp_pat
     assert saved["input"]["taxpayer_type"] == "general"
     assert saved["verified"] is True
     assert set(result["timing_ms"]) >= {"validate", "resources", "calculate", "save", "verify"}
+
+    # A successful calculation alone cannot authorize a delivery shortcut.
+    original = ws.aread_text
+
+    async def damaged_receipt(path):
+        return "wrong" if path.endswith("verification.json") else await original(path)
+
+    monkeypatch.setattr(ws, "aread_text", damaged_receipt)
+    incomplete = await TaxCalculationWorkflow(ws).run(_input())
+    assert incomplete["status"] == "workflow_error"
+    assert incomplete["artifacts"] == []
+    assert "delivery_receipt" not in incomplete
 
 
 @pytest.mark.asyncio

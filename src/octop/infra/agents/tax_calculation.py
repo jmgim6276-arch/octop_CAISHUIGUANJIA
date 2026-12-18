@@ -214,6 +214,14 @@ class TaxCalculationWorkflow:
                 "status": "completed",
                 "calculation": calculation,
                 "artifacts": paths,
+                "delivery_receipt": {
+                    "verified_files": len(paths),
+                    "summary": (
+                        "All files were reread and matched. Use the requested figures, "
+                        "applicable assumptions, warnings and local-only reference caveat. "
+                        "Do not repeat the files or long paths unless requested."
+                    ),
+                },
                 "timing_ms": timing,
                 "legal_basis_verification": "local_resource_only",
             }
@@ -249,7 +257,7 @@ def build_tax_calculation_tool(
             "Set standard_domestic_scope=true only when ordinary domestic scope and absence of special schemes are established by the user. "
             "Leave unknown values empty; missing facts are returned together. "
             "One call validates approved resources, calculates with the existing engine, saves three files, verifies them and delivers download attachments. "
-            "Use the returned figures, legal basis and artifact paths directly; no shell/help/extra file reads needed. "
+            "Use the verified delivery receipt and returned figures, warnings and legal basis; no shell/help/extra file reads needed. "
             "No separate send_file_to_user calls are needed after completion. "
             "Legal references are from local resources; current-policy applicability is not verified by this tool. "
             "For exemptions, special rates or other taxes use the existing full skill instead."
