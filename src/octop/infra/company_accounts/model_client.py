@@ -54,6 +54,7 @@ class ModelConfiguration(BaseModel):
 
 
 class ModelCredential(ModelConfiguration):
+    usage_ticket: SecretStr | None = Field(default=None, repr=False, exclude=True)
     api_key: SecretStr = Field(repr=False)
     expires_at: int
 
@@ -198,6 +199,7 @@ class CompanyModelAccess:
                 value = ModelCredential.model_validate(
                     await self.client.request(
                         "model-credentials",
+                        body={"report_usage": True},
                         token=binding["remote_token"],
                         timeout=30,
                     )
@@ -220,6 +222,10 @@ class CompanyModelAccess:
             current_ref, _ = self._binding(user_id)
             if current_ref != ref:
                 raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company login changed")
+            if value.usage_ticket:
+                self.client.usage_queue.register(
+                    value.usage_ticket.get_secret_value(), value.expires_at
+                )
             self.credentials[user_id] = (ref, value)
             return value
 
