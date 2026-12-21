@@ -4210,6 +4210,11 @@ class AgentManager:
             if "tax_calculation_workflow" in cfg
             else manifest_id == "kxcz-tax-calculation"
         )
+        from octop.infra.taxdesk.annual import EXPERTS, annual_tool
+
+        if manifest_id in EXPERTS and not row.is_shared and not team_host:
+            merged_tools.append(annual_tool())
+
         if financial_expert:
             from octop.infra.agents.invoice_reconciliation import build_invoice_tool
             from octop.infra.agents.middleware.financial_report import FinancialReportMiddleware

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  Calculator,
   Monitor,
   MessageSquareText,
   Timer,
@@ -68,6 +69,7 @@ export const SIDEBAR_NAV_KEYS = [
   "chat",
   "experts",
   "customers",
+  "tax-desk",
   "tasks",
   "token-usage",
   "personalization",
@@ -189,6 +191,12 @@ export function buildNavSections(
     path: "/customers",
     icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
     labelKey: "nav.customers",
+  });
+  topItems.splice(3, 0, {
+    key: "tax-desk",
+    path: "/tax-desk",
+    icon: <Calculator size={iconSize} strokeWidth={iconStroke} />,
+    labelKey: "nav.taxDesk",
   });
   const sections: NavSection[] = [{ items: topItems }];
 

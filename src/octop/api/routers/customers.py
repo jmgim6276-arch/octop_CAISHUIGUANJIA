@@ -253,8 +253,10 @@ async def trash(
 async def original_item(
     item_id: str, user: Any = Depends(current_user), svc: CustomerArchive = Depends(archive)
 ) -> dict[str, Any]:
-    svc.require("items", user.id, item_id)
-    return next(r for r in svc.items(user.id) if r["id"] == item_id)
+    item = next((r for r in svc.items(user.id) if r["id"] == item_id), None)
+    if item is None:
+        raise OctopError(ErrorCode.NOT_FOUND, "resource not found", status=404)
+    return item
 
 
 @router.delete(

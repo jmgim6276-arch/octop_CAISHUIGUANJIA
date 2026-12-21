@@ -477,6 +477,20 @@ export default function CustomersPage() {
         >
           {t("customers.back")}
         </Button>
+        <Button
+          onClick={() =>
+            navigate(`/tax-desk?tab=reports&customer=${selected.id}`)
+          }
+        >
+          {t("taxDesk.reports")}
+        </Button>
+        <Button
+          onClick={() =>
+            navigate(`/tax-desk?tab=opportunities&customer=${selected.id}`)
+          }
+        >
+          {t("taxDesk.opportunities")}
+        </Button>
         <Button onClick={() => setEditor(selected)}>
           {t("customers.edit")}
         </Button>

@@ -12,6 +12,7 @@ from typing import Any
 
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.opportunities import OpportunityService
 
 META = {
     "id",
@@ -309,6 +310,13 @@ class CustomerArchive:
         self, user_id: int, item_id: str, associations: list[dict[str, Any]], *, manual: bool = True
     ) -> None:
         item = self.require("items", user_id, item_id)
+        if item.get("local_only"):
+            if not manual or len(associations) != 1:
+                raise ValueError("private_report_requires_one_customer")
+            self.require("customers", user_id, associations[0]["customer_id"])
+            # A customer merge transfers the report without triggering AI processing.
+            self.repo.transfer_private_report(user_id, item_id, associations[0]["customer_id"])
+            return
         if not manual and item.get("manual_assignment"):
             return
         associations = list({str(e["customer_id"]): e for e in associations}.values())
@@ -393,6 +401,8 @@ class CustomerArchive:
         ]
         out = []
         for item in self.repo.list_records("items", user_id):
+            if item.get("local_only"):
+                continue
             own = [r for r in links if r["archive_item_id"] == item["id"]]
             selected = next((r for r in own if r["customer_id"] == cid), None)
             if (cid and not selected) or (inbox and (own or item.get("excluded"))):
@@ -549,6 +559,9 @@ class CustomerArchive:
                 ),
             },
         )
+        OpportunityService(self.services.paths.customers_dir.parent, user_id).merge(
+            source, target, new["name"]
+        )
         self.change_trash(user_id, "customers", source, False)
         return self.require("customers", user_id, target)
 
@@ -639,6 +652,9 @@ class CustomerArchive:
                         expired_blobs.add(str(row["blob"]))
                     tombstone: dict[str, Any] = {"purged": True}
                     if kind == "customers":
+                        OpportunityService(self.services.paths.customers_dir.parent, uid).purge(
+                            row["id"]
+                        )
                         tombstone["retired_names"] = row.get("retired_names") or [
                             hashlib.sha256(n.casefold().encode()).hexdigest()
                             for n in [row.get("name", ""), *row.get("aliases", [])]

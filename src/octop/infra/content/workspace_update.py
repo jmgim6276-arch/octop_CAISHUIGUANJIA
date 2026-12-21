@@ -321,9 +321,24 @@ class WorkspaceContent:
                 before_files = await _read_files(workspace, paths)
                 if any(before_files[path] != before for path, before, _ in batch):
                     raise ContentError("workspace changed while updating")
+                # Large upgrades can retire thousands of shared skill resources.
+                # Journal each path as before, but mask public files once per batch.
+                hidden: set[str] = set()
+                if isinstance(workspace, SharedWorkspace):
+                    retiring = {
+                        path: workspace.system_rel(path)
+                        for path, _, after in batch
+                        if after is None
+                    }
+                    if len(retiring) > 1:
+                        hidden = await asyncio.to_thread(
+                            workspace.resources.hide_shared_files, retiring
+                        )
                 # Backend directory creation need not be concurrency-safe. Serialize
                 # writes while parallelizing the much more expensive read checks.
                 for path, _, after in batch:
+                    if path in hidden:
+                        continue
                     if after is None:
                         await workspace.adelete(path)
                     else:
