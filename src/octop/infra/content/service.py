@@ -15,6 +15,7 @@ from octop.infra.users.identity import User
 
 from .bundle import read_bounded
 from .catalog import ContentError, parse_json
+from .changes import ContentChanges
 from .client import ReleaseCache
 from .download import ContentDownload
 from .install import ContentInstaller
@@ -143,6 +144,40 @@ class ContentUpdates:
                 "latest": latest,
                 "receipt_pending": not acknowledged,
             }
+
+    async def with_skill_sources(
+        self, agent_id: str, rows: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Use recorded source IDs for badges, without scanning customer files."""
+
+        def read_sources() -> dict[str, dict[str, str]]:
+            return self.installer.workspace_content(agent_id).skill_sources()
+
+        try:
+            sources = await asyncio.to_thread(read_sources)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # A damaged local baseline must not make installed skills inaccessible.
+            logger.warning("Company skill bindings unavailable for this workspace")
+            return rows
+        return [
+            {**row, "company_source": sources[row["slug"]]}
+            if row.get("kind") == "workspace" and row.get("slug") in sources
+            else row
+            for row in rows
+        ]
+
+    async def changes(self, user_id: int, session: str, version: str) -> ContentChanges:
+        # A read-only preview must not keep installation waiting on a network request.
+        async with self.lock:
+            state = await asyncio.to_thread(self.installer.state)
+            installed = state["users"].get(str(user_id), {}).get("version")
+        download = await self.download_service()
+        result = await download.changes(user_id, session, installed, version)
+        async with self.lock:
+            state = await asyncio.to_thread(self.installer.state)
+            if state["users"].get(str(user_id), {}).get("version") != installed:
+                raise ContentError("installed version changed; check again")
+        return result
 
     async def history(
         self, user_id: int, session: str, before: str | None = None

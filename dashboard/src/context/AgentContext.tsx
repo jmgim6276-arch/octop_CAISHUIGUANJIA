@@ -480,8 +480,18 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   // stopping an expert on another page).
   useEffect(() => {
     const onFocus = () => void refresh({ silent: true });
+    // Both install and restore can change the expert list from another page.
+    const onContentInstalled = () =>
+      void refresh({ silent: true, force: true });
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("company-content:installed", onContentInstalled);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(
+        "company-content:installed",
+        onContentInstalled,
+      );
+    };
   }, [refresh]);
 
   const activeAgent = useMemo(
