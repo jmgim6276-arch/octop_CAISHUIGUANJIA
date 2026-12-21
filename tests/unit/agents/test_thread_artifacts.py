@@ -348,10 +348,9 @@ def test_script_manifest_binds_only_new_and_changed_outputs(tmp_path: Path) -> N
     ):
         saved = mw.wrap_tool_call(req, run)
     assert isinstance(saved, ToolMessage)
-    assert {item["name"] for item in saved.artifact["kxcz_deliverables"]} == {
-        "report.csv",
-        "result.json",
-    }
+    assert [item["name"] for item in saved.artifact["kxcz_deliverables"]] == ["报告.csv"]
+    assert saved.artifact["kxcz_deliverables"][0]["path"] == "outputs/本轮/report.csv"
+    assert (folder / "result.json").is_file()
     from octop.api.routers.chat.serialize import _serialize_history_message
 
     projected = _serialize_history_message(saved)

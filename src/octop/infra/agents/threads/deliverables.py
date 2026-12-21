@@ -21,6 +21,38 @@ def _key(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()[:32]
 
 
+_REPORT_NAMES = {
+    "analysis": "分析报告",
+    "report": "报告",
+    "summary": "汇总",
+    "result": "处理结果",
+    "audit-draft": "审计报告草稿",
+    "audit-report": "审计报告",
+    "workpapers": "工作底稿",
+    "audit-workpapers": "审计工作底稿",
+    "vat-implementation": "增值税执行方案",
+    "income-statement": "利润表",
+    "balance-sheet": "资产负债表",
+    "sample": "示例",
+}
+
+
+def delivery_name(path: Path) -> str:
+    """Name the downloadable copy, keeping the workspace and every reference intact."""
+    stem = path.stem
+    if not re.search("[a-zA-Z]", stem):
+        return path.name
+    key = re.sub(r"[ _-]+", "-", stem.lower())
+    if key in _REPORT_NAMES:
+        return _REPORT_NAMES[key] + path.suffix
+    # A numeric discriminator keeps otherwise indistinguishable template exports apart.
+    label = re.sub(r"[^一-鿿0-9]+", " ", stem).strip()[:72]
+    if not re.search("[一-鿿]", label):
+        label = ("生成文件 " + label).strip()
+    number = int(_key(path.name)[:12], 16) % 1_000_000
+    return f"{label}-{number:06d}{path.suffix}"
+
+
 def output_path(workspace: Path, raw: str) -> Path | None:
     """Accept only document outputs beneath the local workspace, without links."""
     value = raw.replace("\\", "/")
@@ -121,10 +153,9 @@ def declared_manifest(
     fields = result.get("artifacts", result.get("evidence_files"))
     if not isinstance(fields, list):
         return None
-    return {
-        name,
-        folder + "/analysis.md",
-        *(v for v in fields if isinstance(v, str) and v in files),
+    # The script's control receipt is not itself a business document.
+    return {folder + "/analysis.md", *(v for v in fields if isinstance(v, str) and v in files)} - {
+        name
     }
 
 
@@ -142,6 +173,10 @@ def _atomic(path: Path, data: bytes) -> None:
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+class DocumentLanguageError(ValueError):
+    """A generated business document needs revision before it can be attached."""
 
 
 class TurnDeliverables:
@@ -176,6 +211,12 @@ class TurnDeliverables:
                         return None
                     digest = checksum.hexdigest()
                     out.close()
+                    # Inspect the exact captured bytes, never a user-supplied path or
+                    # a second read from an editable workspace.
+                    from octop.infra.agents.threads.document_language import document_issue
+
+                    if issue := document_issue(temporary, path.suffix):
+                        raise DocumentLanguageError(issue)
                     blob = objects / digest
                     if not blob.exists():
                         temporary.replace(blob)
@@ -187,7 +228,7 @@ class TurnDeliverables:
             "id": _key(call_id) + _key(relative),
             "call_id": call_id,
             "path": relative,
-            "name": path.name,
+            "name": delivery_name(path),
             "kind": "created" if created else "updated",
             "digest": digest,
         }

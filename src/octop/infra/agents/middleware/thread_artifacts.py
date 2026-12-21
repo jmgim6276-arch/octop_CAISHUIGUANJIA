@@ -24,11 +24,13 @@ from octop.infra.agents.threads.artifact import (
     is_artifact_tool_name,
 )
 from octop.infra.agents.threads.deliverables import (
+    DocumentLanguageError,
     TurnDeliverables,
     declared_manifest,
     declared_script_outputs,
     output_stamps,
 )
+from octop.infra.agents.threads.document_language import text_issue
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,33 @@ def current_thread_id() -> str:
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
     return ""
+
+
+def _check_new_text(request: ToolCallRequest) -> ToolMessage | None:
+    """Catch English drafts before writing, even for remote or shared experts."""
+    call = request.tool_call
+    if call.get("name") != "write_file":
+        return None
+    args = call.get("args") or {}
+    raw = args.get("file_path") or args.get("path")
+    content = args.get("content")
+    if not isinstance(raw, str) or not isinstance(content, str):
+        return None
+    path = raw.replace("\\", "/").lstrip("/")
+    if not path.startswith(("outputs/", "outbound/", "generated/")):
+        return None
+    issue = text_issue(content, Path(path).suffix)
+    if not issue:
+        return None
+    return ToolMessage(
+        name="write_file",
+        tool_call_id=call["id"],
+        status="error",
+        content=(
+            f"尚未写入文件。{issue}含英文。请用简体中文改写面向用户的内容后再保存。"
+            "保留原始凭据、数据及公式，不得更改客户原件。"
+        ),
+    )
 
 
 class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
@@ -96,6 +125,8 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
+        if blocked := _check_new_text(request):
+            return blocked
         scope = self._write_scope(request)
         with self._output_lock if scope else nullcontext():
             before = self._before_write(scope)
@@ -110,6 +141,8 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
+        if blocked := _check_new_text(request):
+            return blocked
         scope = self._write_scope(request)
         if scope:
             # Poll only on contention. Cancellation while waiting cannot orphan the lock.
@@ -182,6 +215,15 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         # Some providers reuse tool_call_id across turns. Stamp this particular result.
         receipt = uuid4().hex
         entries: list[dict[str, str]] = []
+        issues: list[str] = []
+
+        def capture(relative: str, *, created: bool) -> dict[str, str] | None:
+            try:
+                return store.capture(self._workspace_dir, relative, receipt, created=created)
+            except DocumentLanguageError as exc:
+                issues.append(f"{Path(relative).name}的{exc}")
+                return None
+
         try:
             tool = request.tool_call["name"]
             if tool == "reconcile_invoice_ledger":
@@ -206,9 +248,7 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     if stamp != previous.get(relative) and (
                         manifest is None or relative in manifest
                     ):
-                        saved = store.capture(
-                            self._workspace_dir, relative, receipt, created=relative not in previous
-                        )
+                        saved = capture(relative, created=relative not in previous)
                         if saved:
                             entries.append(saved)
                         if saved and tool in {"write_file", "edit_file"}:
@@ -222,9 +262,17 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                             and raw.startswith("outputs/tax-calculation/")
                             and self._can_read(raw)
                         ):
-                            saved = store.capture(self._workspace_dir, raw, receipt, created=True)
+                            saved = capture(raw, created=True)
                             if saved:
                                 entries.append(saved)
+            if issues:
+                result.status = "error"
+                result.content = (
+                    "文件已写入工作区，但下列位置仍含英文，相关附件暂未交付。"
+                    + "、".join(issues[:5])
+                    + "。请只更正生成文件中的可见文字并核验后交付，保留原始凭据、公式、数值及引用。"
+                    "不要重复执行原业务操作或修改客户原件。无法修正时用中文说明，不能声称已交付。"
+                )
             if entries and (result.artifact is None or isinstance(result.artifact, dict)):
                 result.artifact = {
                     **(result.artifact or {}),

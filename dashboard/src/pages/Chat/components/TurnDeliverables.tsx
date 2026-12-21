@@ -97,7 +97,7 @@ export default function TurnDeliverables({
             <li key={entry.id}>
               <span className={styles.name}>
                 {fileTreeIcon(entry.name, 16)}
-                <span title={entry.path}>{entry.name}</span>
+                <span title={entry.name}>{entry.name}</span>
               </span>
               <small>
                 {entry.kind === "created"

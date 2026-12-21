@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -145,3 +146,76 @@ def test_chinese_taxpayer_and_method_preserve_supported_scope() -> None:
     special = TaxCalculationInput(taxpayer_type="小规模纳税人", calculation_method="简易计税")
     assert special.taxpayer_type == "小规模纳税人"
     assert special.calculation_method == "简易计税"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("category", "rate", "included", "amount", "label", "tax"),
+    [
+        ("goods", "0.13", True, "11300", "货物", "1,300.00"),
+        ("services", "0.06", False, "10000", "服务", "600.00"),
+    ],
+)
+async def test_tax_tool_delivers_one_chinese_report_and_keeps_audit_records(
+    tmp_path, monkeypatch, category, rate, included, amount, label, tax
+):
+    import octop.infra.agents.tax_calculation as module
+    from octop.infra.agents.threads.artifact import extract_artifact_paths
+    from octop.infra.gateway.media.tool_media import iter_media_blocks
+
+    ws = _workspace(tmp_path)
+    rates = {"vat": {"general_rates": {category: {"value": rate}}}}
+    resources = {"tax_calc.py": b"fixture", "rates.json": json.dumps(rates).encode()}
+    monkeypatch.setattr(module, "get_config", lambda: {"configurable": {"locale": "en"}})
+    monkeypatch.setattr(
+        module,
+        "APPROVED_RESOURCES",
+        {k: hashlib.sha256(v).hexdigest() for k, v in resources.items()},
+    )
+    for name, content in resources.items():
+        await ws.aupload_bytes(f"{module.RESOURCE_DIR}/{name}", content)
+    engine = {
+        "ok": True,
+        "result": {"net_sales": 10000, "output_tax": 1300 if included else 600, "rate": rate},
+        "basis": [{"doc_no": "本地测算示例", "article": "第二条"}],
+        "warnings": ["请复核所属期间。", "internal warning"],
+    }
+    monkeypatch.setattr(module, "_calculate", lambda *_: engine)
+    data = _input(category=category, rate=rate, tax_included=included, amount=amount)
+    tool = module.build_tax_calculation_tool(ws)
+    response = json.loads(await tool.ainvoke(data.model_dump(mode="json")))
+    assert response["status"] == "completed"
+    assert response["calculation"] == engine
+    assert response["delivery_receipt"]["verified_files"] == 3
+    assert not re.search("[A-Za-z]", response["delivery_receipt"]["summary"])
+    (path,) = response["artifacts"]
+    assert Path(path).name == "增值税销项税额测算报告.md"
+    assert [block["path"] for block in iter_media_blocks(response)] == [path]
+    assert extract_artifact_paths(tool_name=module.TOOL_NAME, result=response) == [path]
+    report = await ws.aread_text(path)
+    assert not re.search("[A-Za-z]", report)
+    for expected in (
+        label,
+        "10,000.00",
+        tax,
+        "本地测算示例",
+        "第二条",
+        "请复核所属期间",
+        "校验",
+        "未在线核验",
+    ):
+        assert expected in report
+    folder = (tmp_path / path).parent
+    assert json.loads((folder / "calculation.json").read_bytes())["input"]["category"] == category
+    receipt = json.loads((folder / "verification.json").read_bytes())
+    assert receipt["verified"] and path in receipt["files"]
+
+    original = ws.aread_text
+
+    async def damaged(path):
+        return "wrong" if path.endswith("verification.json") else await original(path)
+
+    monkeypatch.setattr(ws, "aread_text", damaged)
+    failed = json.loads(await tool.ainvoke(data.model_dump(mode="json")))
+    assert failed["status"] == "workflow_error" and failed["artifacts"] == []
+    assert "delivery_receipt" not in failed

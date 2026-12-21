@@ -4122,6 +4122,7 @@ class AgentManager:
         document_policy = WorkspaceFilePolicy(ws, policy.resolve_permissions())
         from octop.infra.agents.middleware.binary_read_guard import BinaryReadGuardMiddleware
         from octop.infra.agents.middleware.browser_profile import BrowserProfileMiddleware
+        from octop.infra.agents.middleware.chinese_output import ChineseOutputMiddleware
         from octop.infra.agents.middleware.octop_ui_offload import OctopUiOffloadMiddleware
         from octop.infra.agents.middleware.reasoning import ReasoningRequestMiddleware
         from octop.infra.agents.middleware.thread_artifacts import ThreadArtifactsMiddleware
@@ -4155,6 +4156,9 @@ class AgentManager:
             BrowserProfileMiddleware(),
             BinaryReadGuardMiddleware(),
             WorkspaceImageMaterializeMiddleware(workspace=ws),
+            # The team and bootstrap paths can replace system_prompt. Keep the
+            # delivery rule on every call, independent of expert and model IDs.
+            ChineseOutputMiddleware(),
             ThreadArtifactsMiddleware(
                 thread_repo=self._repos.thread_repo,
                 workspace_dir=harness_workspace,
