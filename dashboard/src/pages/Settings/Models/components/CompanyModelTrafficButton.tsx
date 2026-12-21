@@ -16,6 +16,7 @@ const labels = {
   company_model_queue_rejected_total: "rejected",
   company_model_retries_total: "retries",
   company_model_recovered_total: "recovered",
+  company_model_switches_total: "switches",
 } satisfies Record<keyof CompanyModelTraffic, string>;
 const fields = Object.keys(labels) as (keyof CompanyModelTraffic)[];
 

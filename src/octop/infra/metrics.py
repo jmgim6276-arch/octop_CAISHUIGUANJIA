@@ -22,6 +22,7 @@ class Metrics:
     company_model_queue_rejected_total: int = 0
     company_model_retries_total: int = 0
     company_model_recovered_total: int = 0
+    company_model_switches_total: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def inc(self, name: str, n: int = 1) -> None:
@@ -47,6 +48,7 @@ class Metrics:
                 "company_model_queue_rejected_total": self.company_model_queue_rejected_total,
                 "company_model_retries_total": self.company_model_retries_total,
                 "company_model_recovered_total": self.company_model_recovered_total,
+                "company_model_switches_total": self.company_model_switches_total,
             }
 
 

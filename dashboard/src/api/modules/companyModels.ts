@@ -155,6 +155,7 @@ export interface CompanyModelTraffic {
   company_model_stream_throttles_total: number;
   company_model_retries_total: number;
   company_model_recovered_total: number;
+  company_model_switches_total: number;
 }
 
 export const companyModelsApi = {

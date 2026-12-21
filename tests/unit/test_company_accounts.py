@@ -849,6 +849,7 @@ async def test_model_catalog_publication_checks_each_key_and_keeps_previous_on_f
             await models.publish_catalog(admin, candidate, client=client)
     assert checked == ["Bearer st-first"] * 3 + ["Bearer st-second"]
     assert "sk-private" not in str(captured.value)
+    assert captured.value.details == {"validation_model": "new"}
     assert models.catalog().version == "v1"
 
 

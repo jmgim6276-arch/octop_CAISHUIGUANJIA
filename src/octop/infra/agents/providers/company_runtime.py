@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar
 from dataclasses import replace
-from typing import Any
+from typing import Any, ClassVar
 
 from octop_harness import HarnessAgentManager
 from octop_harness.llm.factory import ChatModelFactory
@@ -20,6 +20,7 @@ from pydantic import SecretStr
 
 from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.middleware.token_quota import configurable_user_id
+from octop.infra.agents.providers.bailian_limits import COMPANY_BACKUPS
 from octop.infra.agents.providers.company_throttle import CompanyCall, ModelPressure
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, ModelCredential
 from octop.infra.db.services import SharedServices
@@ -86,12 +87,48 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
     base = type(original)
 
     class CredentialModel(base):  # type: ignore[misc, valid-type]
+        # The SDK boundary owns a single retry budget and keeps the approved provider.
+        _company_managed_call: ClassVar[bool] = True
+
+        def _new_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
+            limit = (
+                kwargs.get("max_completion_tokens")
+                or kwargs.get("max_tokens")
+                or getattr(self, "max_tokens", None)
+            )
+            messages = args[0] if args else kwargs.get("messages", ())
+            needs_image = any(
+                isinstance(getattr(message, "content", None), list)
+                and any(
+                    isinstance(block, dict)
+                    and block.get("type") in {"image_url", "image", "input_image"}
+                    for block in message.content
+                )
+                for message in messages
+            )
+            return CompanyCall(
+                self.model_name, resolver.pressure, max_output=limit or 0, needs_image=needs_image
+            )
+
+        def _sync_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
+            call = self._new_call(args, kwargs)
+            if call.model in COMPANY_BACKUPS and call.pressure.cooling(call.model):
+                call.prefer_ready(resolver.resolve_sync(call.model))
+            return call
+
+        async def _async_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
+            call = self._new_call(args, kwargs)
+            if call.model in COMPANY_BACKUPS and call.pressure.cooling(call.model):
+                call.prefer_ready(await resolver.resolve(resolver.user_id(), call.model))
+            return call
+
         def _resolved(
-            self, credential: ModelCredential, upstream: Any, *, asynchronous: bool
+            self, credential: ModelCredential, upstream: Any, *, model: str, asynchronous: bool
         ) -> Any:
             prefix = "async_" if asynchronous else ""
             return self.model_copy(
                 update={
+                    "model_name": model,
                     "openai_api_key": credential.api_key,
                     "openai_api_base": credential.base_url,
                     f"root_{prefix}client": upstream,
@@ -100,44 +137,52 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
             )
 
         def _generate(self, *args: Any, **kwargs: Any) -> Any:
-            call = CompanyCall(self.model_name, resolver.pressure)
+            call = self._sync_call(args, kwargs)
             while True:
                 call.wait()
-                credential = resolver.resolve_sync(self.model_name)
+                credential = resolver.resolve_sync(call.model)
                 with call.attempt(), OpenAI(**call.options(credential)) as upstream:
-                    resolved = self._resolved(credential, upstream, asynchronous=False)
+                    resolved = self._resolved(
+                        credential, upstream, model=call.model, asynchronous=False
+                    )
                     return super(CredentialModel, resolved)._generate(*args, **kwargs)
 
         def _stream(self, *args: Any, **kwargs: Any) -> Iterator[Any]:
-            call = CompanyCall(self.model_name, resolver.pressure)
+            call = self._sync_call(args, kwargs)
             while True:
                 call.wait()
-                credential = resolver.resolve_sync(self.model_name)
+                credential = resolver.resolve_sync(call.model)
                 with call.attempt(), OpenAI(**call.options(credential)) as upstream:
-                    resolved = self._resolved(credential, upstream, asynchronous=False)
+                    resolved = self._resolved(
+                        credential, upstream, model=call.model, asynchronous=False
+                    )
                     for chunk in super(CredentialModel, resolved)._stream(*args, **kwargs):
                         call.emitted = True
                         yield chunk
                     return
 
         async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
-            call = CompanyCall(self.model_name, resolver.pressure)
+            call = await self._async_call(args, kwargs)
             while True:
                 await call.await_slot()
-                credential = await resolver.resolve(resolver.user_id(), self.model_name)
+                credential = await resolver.resolve(resolver.user_id(), call.model)
                 with call.attempt():
                     async with AsyncOpenAI(**call.options(credential)) as upstream:
-                        resolved = self._resolved(credential, upstream, asynchronous=True)
+                        resolved = self._resolved(
+                            credential, upstream, model=call.model, asynchronous=True
+                        )
                         return await super(CredentialModel, resolved)._agenerate(*args, **kwargs)
 
         async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-            call = CompanyCall(self.model_name, resolver.pressure)
+            call = await self._async_call(args, kwargs)
             while True:
                 await call.await_slot()
-                credential = await resolver.resolve(resolver.user_id(), self.model_name)
+                credential = await resolver.resolve(resolver.user_id(), call.model)
                 with call.attempt():
                     async with AsyncOpenAI(**call.options(credential)) as upstream:
-                        resolved = self._resolved(credential, upstream, asynchronous=True)
+                        resolved = self._resolved(
+                            credential, upstream, model=call.model, asynchronous=True
+                        )
                         async for chunk in super(CredentialModel, resolved)._astream(
                             *args, **kwargs
                         ):

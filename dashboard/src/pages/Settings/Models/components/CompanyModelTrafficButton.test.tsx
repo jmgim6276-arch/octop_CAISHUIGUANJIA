@@ -26,6 +26,7 @@ it("loads local counters only on request and hides stale or missing counts", asy
       company_model_stream_throttles_total: 5,
       company_model_retries_total: 10,
       company_model_recovered_total: 9,
+      company_model_switches_total: 4,
     })
     .mockResolvedValueOnce({ messages_total: 1 })
     .mockRejectedValueOnce(new Error("sensitive error details"));
@@ -37,6 +38,8 @@ it("loads local counters only on request and hides stale or missing counts", asy
   const dialog = within(await screen.findByRole("dialog"));
   await waitFor(() => expect(dialog.getByText("17")).toBeVisible());
   expect(dialog.getByText("0")).toBeVisible();
+  expect(dialog.getByText("4")).toBeVisible();
+  expect(dialog.getByText("companyModels.traffic.switches")).toBeVisible();
   expect(dialog.getByText("companyModels.traffic.scope")).toBeVisible();
   const refresh = () =>
     fireEvent.click(dialog.getByRole("button", { name: "common.refresh" }));

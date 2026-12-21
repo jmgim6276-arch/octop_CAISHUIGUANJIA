@@ -124,6 +124,9 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
         self, request: ModelRequest[Any], current_ref: str, automatic: bool
     ) -> Iterator[tuple[str, Any]]:
         # Never scan a long conversation or instantiate backups on a healthy turn.
+        if getattr(type(request.model), "_company_managed_call", False) is True:
+            yield current_ref, request.model
+            return
         if not automatic or not current_ref or self._health.begin_attempt(current_ref):
             yield current_ref, request.model
         if automatic and current_ref:
@@ -166,6 +169,9 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
                 config = _configurable(request)
                 config["model"] = ref
                 config.pop(REASONING_OVERRIDES, None)
+            # A managed model may also have been picked as an AUTO backup.
+            if getattr(type(model), "_company_managed_call", False) is True:
+                return handler(routed)
             try:
                 response = self._retry.wrap_model_call(routed, handler)
             except GraphBubbleUp:
@@ -197,6 +203,8 @@ class SafeModelFailoverMiddleware(AgentMiddleware[Any, Any]):
                 config = _configurable(request)
                 config["model"] = ref
                 config.pop(REASONING_OVERRIDES, None)
+            if getattr(type(model), "_company_managed_call", False) is True:
+                return await handler(routed)
             try:
                 response = await self._retry.awrap_model_call(routed, handler)
             except GraphBubbleUp:

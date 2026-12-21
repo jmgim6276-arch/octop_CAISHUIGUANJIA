@@ -430,10 +430,12 @@ class CompanyModels:
         api_key: str,
         client: httpx.AsyncClient,
     ) -> None:
+        checking = ""
         try:
             for model in catalog.models:
                 if not model.enabled:
                     continue
+                checking = model.id
                 token = await issue_temporary_credential(
                     client,
                     workspace=workspace,
@@ -477,7 +479,9 @@ class CompanyModels:
             AttributeError,
         ):
             raise OctopError(
-                ErrorCode.COMPANY_MODEL_UNAVAILABLE, "company model validation failed"
+                ErrorCode.COMPANY_MODEL_UNAVAILABLE,
+                "company model validation failed",
+                details={"validation_model": checking},
             ) from None
 
     async def add_validated_key(

@@ -18,6 +18,7 @@ from typing import Any
 from langchain_core.exceptions import ModelError
 from openai import APIError
 
+from octop.infra.agents.providers.bailian_limits import COMPANY_BACKUPS, SPECIFICATIONS
 from octop.infra.metrics import METRICS
 
 logger = logging.getLogger(__name__)
@@ -110,6 +111,11 @@ class ModelPressure:
             window.cooldown = max(window.cooldown, time.monotonic() + min(seconds, 60))
             window.next_slot = max(window.next_slot, window.cooldown)
 
+    def cooling(self, model: str) -> bool:
+        with self._lock:
+            window = self._windows.get(model)
+            return bool(window and window.next_slot > time.monotonic())
+
     def delay(self, model: str, budget: float, *, resumed: bool = False) -> float:
         with self._lock:
             if budget < 0:
@@ -132,12 +138,53 @@ class ModelPressure:
 
 
 class CompanyCall:
-    def __init__(self, model: str, pressure: ModelPressure) -> None:
+    """One SDK inference step, including retries across compatible account models."""
+
+    def __init__(
+        self, model: str, pressure: ModelPressure, *, max_output: int = 0, needs_image: bool = False
+    ) -> None:
         self.model = model
+        self.primary = model
+        self.max_output = max_output
+        self.needs_image = needs_image
+        self._tried: set[str] = set()
+        self._catalog: Any = None
         self.pressure = pressure
         self.started = time.monotonic()
         self.retries = 0
         self.emitted = False
+
+    def _switch(self) -> bool:
+        if self.primary not in COMPANY_BACKUPS or self.emitted or not self._catalog:
+            return False
+        available = {m.id: m for m in self._catalog.models if m.enabled}
+        if self.primary not in available:
+            return False
+        required = {"text"}
+        if self.needs_image:
+            required.add("image")
+        tier = self.primary.rsplit("-", 1)[1]
+        for other in sorted(COMPANY_BACKUPS, key=lambda name: not name.endswith("-" + tier)):
+            if (
+                other == self.model
+                or other in self._tried
+                or other not in available
+                or not required.issubset(available[other].input)
+                or self.max_output > SPECIFICATIONS[other].max_output_tokens
+                or self.pressure.cooling(other)
+            ):
+                continue
+            logger.info("Company model switch from=%s to=%s", self.model, other)
+            METRICS.inc("company_model_switches_total")
+            self.model = other
+            return True
+        return False
+
+    def prefer_ready(self, credential: Any) -> None:
+        """Route a new step around a known cooldown, using this member's live catalog."""
+        self._catalog = getattr(credential, "catalog", None)
+        if self.pressure.cooling(self.model):
+            self._switch()
 
     def delay(self, *, resumed: bool = False) -> float:
         try:
@@ -184,6 +231,8 @@ class CompanyCall:
                 METRICS.inc("company_model_recovered_total")
 
     def options(self, credential: Any) -> dict[str, Any]:
+        self._catalog = getattr(credential, "catalog", None)
+        self._tried.add(self.model)
         return {
             "api_key": credential.api_key.get_secret_value(),
             "base_url": credential.base_url,
@@ -205,20 +254,20 @@ class CompanyCall:
             delay = max(_retry_after(headers), random.uniform(0.6, 1.0) * 2**self.retries)
             self.pressure.defer(self.model, delay)
         elapsed = time.monotonic() - self.started
-        retry = bool(
-            delay
-            and not self.emitted
-            and self.retries < _MAX_RETRIES
-            and elapsed + delay <= _WAIT_BUDGET
+        can_retry = bool(
+            delay and not self.emitted and self.retries < _MAX_RETRIES and elapsed < _WAIT_BUDGET
         )
+        rejected = self.model
+        switched = can_retry and self._switch()
+        retry = switched or (can_retry and elapsed + delay <= _WAIT_BUDGET)
         logger.warning(
             "Company model=%s reason=%s attempt=%d elapsed_ms=%d retry=%s delay_ms=%d partial=%s",
-            re.sub(r"[^a-zA-Z0-9._-]", "_", self.model)[:100],
+            re.sub(r"[^a-zA-Z0-9._-]", "_", rejected)[:100],
             kind or "interrupted",
             self.retries + 1,
             elapsed * 1000,
             retry,
-            min(delay, 60) * 1000 if retry else 0,
+            min(delay, 60) * 1000 if retry and not switched else 0,
             self.emitted,
         )
         if retry:

@@ -156,6 +156,7 @@ async def test_admin_metrics_returns_dict(env: Any) -> None:
         "company_model_queue_rejected_total",
         "company_model_retries_total",
         "company_model_recovered_total",
+        "company_model_switches_total",
     ):
         assert type(body[counter]) is int and body[counter] >= 0
 

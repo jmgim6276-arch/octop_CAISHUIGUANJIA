@@ -54,6 +54,47 @@ async def test_healthy_auto_route_does_not_scan_context_or_initialize_backups(mo
         assert await middleware.awrap_model_call(request, invoke) is answer
 
 
+@pytest.mark.parametrize("sync", [True, False])
+@pytest.mark.parametrize("managed_first", [True, False])
+async def test_managed_model_owns_retries_even_as_auto_backup(monkeypatch, sync, managed_first):
+    class Managed(SimpleNamespace):
+        _company_managed_call = True
+
+    primary = _model("p/a", 100_000)
+    managed = Managed(model="company/b")
+    selected = managed if managed_first else primary
+    cfg = {"model": selected.model, "octop_auto_route": True}
+    monkeypatch.setattr(model_failover, "_configurable", lambda _: cfg)
+    monkeypatch.setattr(model_failover, "_estimated_input_tokens", lambda _: 100)
+    middleware = SafeModelFailoverMiddleware(
+        health=ModelHealthRegistry(),
+        candidates=lambda *_: [
+            AutoRouteCandidate("company/b", 100_000),
+            AutoRouteCandidate("p/c", 100_000),
+        ],
+        model_for_ref=lambda ref: (
+            managed if ref == "company/b" else pytest.fail("crossed provider")
+        ),
+        max_retries=1,
+        initial_delay=0,
+        max_delay=0,
+        on_failure="error",
+    )
+    seen = []
+    request = ModelRequest(model=selected, messages=[HumanMessage(content="检查")])
+
+    def invoke(req):
+        seen.append(req.model.model)
+        raise RuntimeError("HTTP 503 service unavailable")
+
+    with pytest.raises(RuntimeError, match="503"):
+        if sync:
+            middleware.wrap_model_call(request, invoke)
+        else:
+            await middleware.awrap_model_call(request, AsyncMock(side_effect=invoke))
+    assert seen == (["company/b"] if managed_first else ["p/a", "p/a", "company/b"])
+
+
 @pytest.mark.asyncio
 async def test_auto_route_switches_after_retry_exhaustion(monkeypatch) -> None:
     models = {"p/a": _model("p/a", 100_000), "p/b": _model("p/b", 100_000)}
