@@ -1,0 +1,126 @@
+.tasks {
+  color: var(--fn-text-primary);
+  padding: 10px 12px 16px 0;
+  overflow: auto;
+  min-width: 0;
+  p {
+    margin: 10px 0;
+    font-size: 13px;
+    color: var(--fn-text-secondary);
+    line-height: 1.65;
+  }
+  @media (max-width: 767px) {
+    padding-right: 0;
+  }
+}
+.header,
+.actions,
+.note {
+  display: flex;
+  gap: 10px;
+}
+.header,
+.actions {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.header {
+  justify-content: space-between;
+  h3 {
+    font-size: 16px;
+    line-height: 1.4;
+    margin: 0;
+  }
+}
+.back {
+  align-self: flex-start;
+  margin: 2px 0 8px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+.task {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 12px;
+  border: 1px solid var(--fn-card-border-normal);
+  background: var(--fn-bg-elevated);
+  padding: 18px 14px;
+  border-radius: 12px;
+  font: inherit;
+  color: var(--fn-text-secondary);
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: var(--fn-accent);
+    box-shadow: var(--fn-shadow-sm);
+    > svg:last-child {
+      color: var(--fn-accent);
+    }
+  }
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  > svg {
+    flex: none;
+  }
+  @media (max-width: 480px) {
+    gap: 8px;
+    padding: 13px 10px;
+  }
+}
+.icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--fn-bg-elevated));
+  color: var(--accent);
+  flex: none;
+}
+.copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+  strong {
+    color: var(--fn-text-primary);
+    display: block;
+    font-size: 14px;
+    margin-bottom: 4px;
+  }
+}
+.note {
+  align-items: flex-start;
+  svg {
+    flex: none;
+    margin-top: 3px;
+  }
+}
+.bases {
+  max-height: 45vh;
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  .task {
+    padding: 10px 12px;
+  }
+}

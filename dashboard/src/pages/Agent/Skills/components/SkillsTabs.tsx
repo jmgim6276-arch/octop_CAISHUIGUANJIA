@@ -9,7 +9,7 @@
  * an explicit `agentId` so callers decide which agent's skills to show.
  */
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Empty } from "antd";
 import { Blocks, Package, Sparkles, Store } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -36,9 +36,10 @@ const SKILL_TABS: TabBarItem<SkillsTab>[] = [
 interface SkillsTabsProps {
   /** Agent whose skills are shown. */
   agentId: string | null;
+  showBuiltins?: boolean;
 }
 
-export default function SkillsTabs({ agentId }: SkillsTabsProps) {
+export default function SkillsTabs({ agentId, showBuiltins }: SkillsTabsProps) {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
   // Hide the skill-packages tab for users without the `skill_packages` permission.
@@ -52,6 +53,10 @@ export default function SkillsTabs({ agentId }: SkillsTabsProps) {
       ),
     [canSkillPackages, remoteAgent],
   );
+  // Personalization keeps inactive tabs mounted. Honor a link from Tools even on a return visit.
+  useLayoutEffect(() => {
+    if (showBuiltins) setActiveTab("builtin");
+  }, [showBuiltins]);
   const resolvedTab =
     activeTab === "packages" && (!canSkillPackages || remoteAgent)
       ? "custom"

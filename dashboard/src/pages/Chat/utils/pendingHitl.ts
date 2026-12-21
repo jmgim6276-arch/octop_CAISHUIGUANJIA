@@ -75,7 +75,11 @@ export function findAutoResumableApproval(
   messages: ChatMessage[],
 ): PendingApproval | null {
   const pending = findPendingApproval(messages);
-  if (!pending) return null;
+  if (
+    !pending ||
+    pending.actions.some((action) => action.requires_confirmation)
+  )
+    return null;
   if (policy.mode === "allow_all") return pending;
   if (policy.mode === "allow_tools") {
     const allowed = new Set(policy.tools ?? []);

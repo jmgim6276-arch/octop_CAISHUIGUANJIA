@@ -26,6 +26,13 @@ import type { SkillSpec } from "../../Agent/Skills/useSkills";
 import type { ChatAgentOption } from "./ExpertAgentAvatar";
 import type { AgentSubagentSummary } from "../../../api/modules/subagents";
 import MentionPickerMenu from "./MentionPickerMenu";
+import ConnectorRequest from "./ConnectorRequest";
+import {
+  requestedConnectorKinds,
+  clearConnectionPause,
+  restoreConnectionPause,
+  saveConnectionPause,
+} from "../utils/connectorIntent";
 import ChatInputPreviewBar from "./ChatInputPreviewBar";
 import ChatInputActionsRow from "./ChatInputActionsRow";
 import ChatQueuedMessages from "./ChatQueuedMessages";
@@ -70,7 +77,13 @@ export interface ChatInputHandle {
 }
 
 interface ChatInputProps {
-  onSend: (text: string, attachments?: ChatAttachment[]) => void;
+  onSend: (
+    text: string,
+    attachments?: ChatAttachment[],
+    overrides?: { selectedConnectors: string[] },
+  ) => void | boolean;
+  draftOwnerId?: number;
+  canRequestConnector?: boolean;
   /** Queue a message while the current turn is still streaming. */
   onQueue?: (item: EnqueueChatItemInput) => "ok" | "empty" | "full";
   queuedItems?: QueuedChatItem[];
@@ -146,6 +159,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   function ChatInput(
     {
       onSend,
+      draftOwnerId,
+      canRequestConnector,
       onQueue,
       queuedItems = [],
       onRemoveQueued,
@@ -225,8 +240,24 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       !isPwaDisplay() &&
       (isMobile || needsComposerVisualViewportFix());
     useKeepInVisualViewport(shellRef, keepComposerInView);
+    const draftAgentId =
+      draftOwnerId != null && agentId
+        ? JSON.stringify([draftOwnerId, agentId])
+        : agentId;
+    const scope =
+      agentId && draftOwnerId != null
+        ? "kxcz:connector-request:" +
+          JSON.stringify([draftOwnerId, agentId, threadId ?? null])
+        : "";
+    const [pause, setPause] = useState<{
+      scope: string;
+      text: string;
+      kinds: string[];
+    }>();
+    const canConnect =
+      !!scope && canRequestConnector && !isTeam && conversationMode === "craft";
     const [text, setText] = useState(
-      () => initialText || readInputDraft(agentId, threadId),
+      () => initialText || readInputDraft(draftAgentId, threadId),
     );
     const [polishing, setPolishing] = useState(false);
     // Track whether the user has manually edited the text after a prefill.
@@ -350,7 +381,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // Only fires when initialText actually changes AND the user hasn't started
     // editing yet (prevents overwriting mid-edit content).
     const prevInitialTextRef = useRef(initialText);
-    const prevComposerKeyRef = useRef(`${agentId ?? ""}:${threadId ?? ""}`);
+    const prevComposerKeyRef = useRef(
+      `${draftAgentId ?? ""}:${threadId ?? ""}`,
+    );
     useEffect(() => {
       if (
         ignoreInitialTextRef.current !== null &&
@@ -385,20 +418,53 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     // Restore per-thread draft when switching conversations or remounting.
     useEffect(() => {
-      const composerKey = `${agentId ?? ""}:${threadId ?? ""}`;
+      const composerKey = `${draftAgentId ?? ""}:${threadId ?? ""}`;
       if (composerKey === prevComposerKeyRef.current) return;
       prevComposerKeyRef.current = composerKey;
       userHasEditedRef.current = false;
       ignoreInitialTextRef.current = null;
       prevInitialTextRef.current = "";
-      setText(readInputDraft(agentId, threadId));
+      setPause(undefined);
+      setText(readInputDraft(draftAgentId, threadId));
       const pendingAttachments = consumePendingPrefillAttachments();
       if (pendingAttachments.length > 0) {
         restoreAttachments(pendingAttachments);
       } else {
         clearAttachments();
       }
-    }, [agentId, threadId, initialText, clearAttachments, restoreAttachments]);
+    }, [
+      draftAgentId,
+      threadId,
+      initialText,
+      clearAttachments,
+      restoreAttachments,
+    ]);
+
+    // Resume a paused draft only. Never restore consent or auto-dispatch after
+    // navigation, an OAuth redirect, or a reload. Recheck the live account list.
+    useEffect(() => {
+      if (!canConnect || !agentId || !text || pause?.scope === scope) return;
+      const restored = restoreConnectionPause(scope, text, agentId);
+      if (restored) {
+        const kinds = requestedConnectorKinds(text);
+        if (!kinds.length) return;
+        setPause({ scope, text, kinds });
+        if (restored.length) restoreAttachments(restored);
+      }
+    }, [agentId, scope, text, canConnect, pause, restoreAttachments]);
+
+    const paused =
+      canConnect && pause?.scope === scope && pause.text === text
+        ? pause
+        : undefined;
+    useEffect(() => {
+      if (paused) saveConnectionPause(scope, text, attachments);
+    }, [paused, scope, text, attachments]);
+
+    const dismissPause = useCallback(() => {
+      clearConnectionPause(scope);
+      setPause(undefined);
+    }, [scope]);
 
     useEffect(() => {
       return onSteerRestore((event) => {
@@ -459,10 +525,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     useEffect(() => {
       if (!agentId) return;
       const timer = window.setTimeout(() => {
-        writeInputDraft(agentId, threadId, text);
+        writeInputDraft(draftAgentId, threadId, text);
       }, 250);
       return () => window.clearTimeout(timer);
-    }, [text, agentId, threadId]);
+    }, [text, draftAgentId, agentId, threadId]);
     const submitRef = useRef<() => void>(() => {});
 
     const MIN_TEXTAREA_HEIGHT = isMobile ? 42 : 78;
@@ -578,7 +644,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const resetComposerAfterSubmit = useCallback(
       (prevHeight: number, submittedText: string) => {
         setText("");
-        writeInputDraft(agentId, threadId, "");
+        writeInputDraft(draftAgentId, threadId, "");
+        dismissPause();
         clearAttachments();
         userHasEditedRef.current = false;
         // Parent may re-pass the same prefill as initialText on the next render
@@ -599,8 +666,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         });
       },
       [
-        agentId,
+        draftAgentId,
         threadId,
+        dismissPause,
         clearAttachments,
         MIN_TEXTAREA_HEIGHT,
         initialText,
@@ -608,69 +676,115 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       ],
     );
 
-    const submitMessage = useCallback(() => {
-      const trimmed = text.trim();
-      if ((!trimmed && attachments.length === 0) || disabled) return;
-      const wireText = materializeSkillSlashes(trimmed, skillTokenRefs).trim();
-      const slashItem = matchSlashCommand(wireText);
-      if (slashItem && slashItem.spec.client_action !== "none") {
-        // Slash actions are never queued — run immediately or leave input alone.
-        if (isStreaming || holdSend) return;
-        runSlashCommand(slashItem);
-        return;
-      }
-      const ta = textareaRef.current;
-      const prevHeight = ta ? ta.getBoundingClientRect().height : 0;
-
-      if ((isStreaming && !isTeam) || holdSend) {
-        if (!onQueue) return;
-        const result = onQueue({
-          text: wireText,
-          attachments: attachments.length > 0 ? attachments : undefined,
-          composerContext: buildComposerContext({
-            skills: selectedSkillSlugs,
-            connectors: selectedConnectors,
-            knowledgeBaseIds: selectedKnowledgeBaseIds,
-            selectedModel,
-            reasoningMode,
-            reasoningEffort,
-          }),
-          modelRef: resolveTurnModelRef(selectedModel, defaultModel),
-        });
-        if (result === "full") {
-          antMessage.warning(t("chat.queue.full"));
+    const submitTurn = useCallback(
+      (authorized?: string[]) => {
+        const trimmed = text.trim();
+        if ((!trimmed && attachments.length === 0) || disabled) return;
+        let wireText = materializeSkillSlashes(trimmed, skillTokenRefs).trim();
+        const slashItem = matchSlashCommand(wireText);
+        if (slashItem && slashItem.spec.client_action !== "none") {
+          // Slash actions are never queued — run immediately or leave input alone.
+          if (isStreaming || holdSend) return;
+          runSlashCommand(slashItem);
           return;
         }
-        if (result === "empty") return;
+        if (authorized === undefined && canConnect) {
+          const kinds = requestedConnectorKinds(trimmed).filter(
+            (kind) =>
+              !availableConnectors?.some(
+                (c) =>
+                  c.kind === kind &&
+                  selectedConnectors.includes(c.mcp_server_name),
+              ),
+          );
+          if (kinds.length) {
+            writeInputDraft(draftAgentId, threadId, text);
+            saveConnectionPause(scope, text, attachments);
+            setPause({ scope, text, kinds });
+            return;
+          }
+        }
+        if (authorized && (!paused || uploading)) return;
+        const filesOnly = authorized?.length === 0;
+        if (filesOnly) {
+          if (!attachments.length) return;
+          wireText = t("chat.connectTask.filesInstruction") + "\n" + wireText;
+        }
+        const connectors = filesOnly
+          ? []
+          : authorized
+          ? [...new Set([...selectedConnectors, ...authorized])]
+          : selectedConnectors;
+        const ta = textareaRef.current;
+        const prevHeight = ta ? ta.getBoundingClientRect().height : 0;
+
+        if ((isStreaming && !isTeam) || holdSend) {
+          if (!onQueue) return;
+          const result = onQueue({
+            text: wireText,
+            attachments: attachments.length > 0 ? attachments : undefined,
+            composerContext: {
+              ...buildComposerContext({
+                skills: selectedSkillSlugs,
+                connectors,
+                knowledgeBaseIds: selectedKnowledgeBaseIds,
+                selectedModel,
+                reasoningMode,
+                reasoningEffort,
+              }),
+              ...(authorized ? { connectors } : {}),
+            },
+            modelRef: resolveTurnModelRef(selectedModel, defaultModel),
+          });
+          if (result === "full") {
+            antMessage.warning(t("chat.queue.full"));
+            return;
+          }
+          if (result === "empty") return;
+          resetComposerAfterSubmit(prevHeight, trimmed);
+          return;
+        }
+
+        const files = attachments.length > 0 ? attachments : undefined;
+        const sent = authorized
+          ? onSend(wireText, files, { selectedConnectors: connectors })
+          : onSend(wireText, files);
+        if (sent === false) return;
         resetComposerAfterSubmit(prevHeight, trimmed);
-        return;
-      }
+      },
+      [
+        text,
+        attachments,
+        onSend,
+        onQueue,
+        disabled,
+        isStreaming,
+        holdSend,
+        isTeam,
+        matchSlashCommand,
+        runSlashCommand,
+        resetComposerAfterSubmit,
+        antMessage,
+        draftAgentId,
+        threadId,
+        scope,
+        paused,
+        canConnect,
+        uploading,
+        availableConnectors,
+        selectedConnectors,
+        selectedKnowledgeBaseIds,
+        selectedSkillSlugs,
+        skillTokenRefs,
+        selectedModel,
+        reasoningMode,
+        reasoningEffort,
+        defaultModel,
+        t,
+      ],
+    );
 
-      onSend(wireText, attachments.length > 0 ? attachments : undefined);
-      resetComposerAfterSubmit(prevHeight, trimmed);
-    }, [
-      text,
-      attachments,
-      onSend,
-      onQueue,
-      disabled,
-      isStreaming,
-      holdSend,
-      isTeam,
-      matchSlashCommand,
-      runSlashCommand,
-      resetComposerAfterSubmit,
-      selectedConnectors,
-      selectedKnowledgeBaseIds,
-      selectedSkillSlugs,
-      skillTokenRefs,
-      selectedModel,
-      reasoningMode,
-      reasoningEffort,
-      defaultModel,
-      t,
-    ]);
-
+    const submitMessage = useCallback(() => submitTurn(), [submitTurn]);
     submitRef.current = submitMessage;
 
     const handleReclaimQueued = useCallback(
@@ -857,6 +971,23 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
+        {paused && draftOwnerId != null && !disabled && (
+          <ConnectorRequest
+            key={scope}
+            kinds={paused.kinds}
+            ownerId={draftOwnerId}
+            attachments={attachments.map(
+              (file) =>
+                file.filename ||
+                file.workspacePath ||
+                t("chat.connectTask.attachment"),
+            )}
+            uploading={uploading}
+            onUpload={handleFileSelect}
+            onCancel={dismissPause}
+            onContinue={submitTurn}
+          />
+        )}
         <div className={styles.inputWrapper}>
           {showDrop && (
             <div className={styles.dropOverlay} data-testid="chat-drop-overlay">

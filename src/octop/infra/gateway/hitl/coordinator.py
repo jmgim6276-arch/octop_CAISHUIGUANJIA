@@ -16,6 +16,7 @@ from octop.infra.gateway.hitl.format import (
     extract_questions,
     format_ask_card,
     is_ask_action_requests,
+    normalize_hitl_request,
     parse_action_requests,
     parse_ask_reply,
     parse_review_configs,
@@ -91,12 +92,13 @@ def approve_decisions_if_allowed(
     request = chunk.get("request")
     if not isinstance(request, dict):
         return None
+    request = normalize_hitl_request(request)
     actions = request.get("action_requests")
     if not isinstance(actions, list) or not actions:
         return None
     decisions: list[dict[str, str]] = []
     for action in actions:
-        if not isinstance(action, dict):
+        if not isinstance(action, dict) or action.get("requires_confirmation") is True:
             return None
         name = action.get("name")
         if not isinstance(name, str) or not allows(thread_id, name):
