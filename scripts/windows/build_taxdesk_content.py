@@ -78,7 +78,7 @@ def build(version: str) -> tuple[bytes, dict]:
     opportunity = {"id": OPPORTUNITY, "name": "财税商机", "skills": []}
     for record in parse_json((DESK / "opportunity-skills.json").read_bytes()):
         sid, name, guide = record["id"], record["name"], record["guide"]
-        description = f"需要{name}时，仅根据用户在本机确认的单项摘要提供建议。"
+        description = f"在商机管理专家中，根据本机筛选的摘要或用户确认的业务主题提供{name}建议。"
         opportunity["skills"].append(sid)
         spec["skills"].append(
             {"id": sid, "name": name, "description": description, "runtime_slug": sid}
@@ -108,6 +108,9 @@ def build(version: str) -> tuple[bytes, dict]:
             guide.append(text(directory / "AGENTS.md"))
         if eid in SALARY:
             guide.append(text(DESK / "salary.md"))
+        if eid == OPPORTUNITY:
+            capabilities.append("opportunity-expert-v1")
+            guide.append(text(DESK / "opportunity-tool.md"))
 
         def mount(name: str, target: str, data: bytes) -> None:
             add(name, data)

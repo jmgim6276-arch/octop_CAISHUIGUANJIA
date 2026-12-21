@@ -52,15 +52,18 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     folder = qa / "authority/releases" / release["version"]
     payload = (folder / "content.zip").read_bytes()
     descriptor = (folder / "release.json").read_bytes()
-    try:
-        verify_release(payload, descriptor, keys, app_version=__version__, capabilities=runtime)
-    except ContentError as exc:
-        assert "missing runtime capabilities: taxdesk-v1" in str(exc)
-    else:
-        raise AssertionError("Old runtime accepted a tax desk release")
-    cache = ReleaseCache(
-        qa / "cache", keys, app_version=__version__, capabilities=runtime | {"taxdesk-v1"}
-    )
+    required = runtime | {"taxdesk-v1", "opportunity-expert-v1"}
+    for unsupported in (runtime, runtime | {"taxdesk-v1"}):
+        try:
+            verify_release(
+                payload, descriptor, keys, app_version=__version__, capabilities=unsupported
+            )
+        except ContentError as exc:
+            missing = ", ".join(sorted(required - unsupported))
+            assert str(exc) == f"missing runtime capabilities: {missing}"
+        else:
+            raise AssertionError("Old runtime accepted a tax desk release")
+    cache = ReleaseCache(qa / "cache", keys, app_version=__version__, capabilities=required)
     verified = cache.stage(payload, descriptor)
     catalog = verified.catalog
     contract = "kxcz-contract-tax-review"
@@ -76,6 +79,8 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     for eid, groups in attached.items():
         instructions = groups["expert"]["AGENTS.md"].decode()
         assert ("plan_annual_salary" in instructions) == (eid in salary)
+        assert ("manage_opportunities" in instructions) == (eid == opportunity)
+        assert "财税工作台 → 商机管理" not in instructions
         assert "单项业务主题和跟进状态" in instructions
         if eid == opportunity:
             assert not any(path.startswith("tools/") for group in groups.values() for path in group)
@@ -158,8 +163,12 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
                     }
                     tools = manager._build_harness_config(installed).tools
                     assert any(t.name == "plan_annual_salary" for t in tools) == (eid in salary)
+                    assert any(t.name == "manage_opportunities" for t in tools) == (
+                        eid == opportunity
+                    )
                 if eid == opportunity:
                     assert await workspace.adownload_bytes("tools/radar.py") is None
+                    assert await workspace.adownload_bytes("tools/watch.py") is None
                 for skill in catalog.skills:
                     key = "skill:" + skill.id
                     if key not in attached[eid] and eid not in {contract, opportunity}:

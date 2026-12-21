@@ -86,33 +86,43 @@
       "en": "Opportunity Management"
     },
     "description": {
-      "zh": "依据本机确认的单项摘要，准备一条跟进建议和一句核实问题。",
-      "en": "Prepare a follow-up from one approved topic and status."
+      "zh": "从授权的尽调和代账资料中筛选商机，查看清单并跟进。台账请放在工作区的「商机台账」文件夹，勿发到聊天里。",
+      "en": "Screen authorized due diligence and bookkeeping records and track follow-ups. Save the workbook in the workspace’s 商机台账 folder. Keep it out of chat."
     },
     "packages": [
       "kxcz-opportunity"
     ],
     "skills": [],
-    "guide": "使用 kxcz-lead-follow 准备一条建议。先看主题与跟进状态，区分待核实、已在跟进和已结束。暂停、成交、排除和失单不再推销。已购事项转履约，专业事项留给专业顾问。没有单项摘要时只给通用示例，引导用户在「财税工作台 → 商机管理」页面完成企业尽调、代账数据筛选或跟进，再选择一项获准的销售摘要。不能臆测成交额、紧迫性、异常、联系人、责任人和到期日。",
+    "guide": "单户尽调用 kxcz-lead-scan，存量客户批量筛选用 kxcz-lead-batch，代账差异用 kxcz-lead-finance。根据主题选用政策日历、跨境、资质或关联企业技能。使用 kxcz-lead-follow 区分待核实、正在跟进和已结束的事项。暂停、成交、排除和失单不再推销。不得臆测责任人、到期日或成交额。",
     "prompts": [
       {
         "title": {
-          "zh": "梳理下一步",
-          "en": "Plan a follow-up"
+          "zh": "领取台账模板",
+          "en": "Get a workbook"
         },
         "prompt": {
-          "zh": "请根据我在商机管理页确认的单项业务主题和跟进状态，给出下一步和一句不带敏感明细的核实问法。",
-          "en": "Suggest one next step and one neutral question using only an approved topic and status."
+          "zh": "请为我生成一份空白商机台账，说明客户、尽职调查和授权账表怎么填，以及填好后放在哪里。",
+          "en": "Create a blank workbook. Explain the client, due diligence and authorized accounts sheets and where to save the completed file."
         }
       },
       {
         "title": {
-          "zh": "区分服务范围",
-          "en": "Check scope"
+          "zh": "筛选尽调与代账商机",
+          "en": "Screen the workbook"
         },
         "prompt": {
-          "zh": "我需要核实这项需求是否已包含在原服务中，请给我一份不涉及客户明细的核对清单。",
-          "en": "Give me a generic checklist for distinguishing existing service duties from additional work."
+          "zh": "我想从本机台账筛选商机。请先和我核对客户范围、台账位置和本次授权，再把新增服务、已购履约与专业复核分开列出。",
+          "en": "Confirm the client scope, local workbook path and authorization with me before screening. Separate new services, existing obligations and professional reviews."
+        }
+      },
+      {
+        "title": {
+          "zh": "查看跟进清单",
+          "en": "Review follow-ups"
+        },
+        "prompt": {
+          "zh": "请查看当前范围的商机清单，列出优先核实的事项、下一步和一句核实问法。先不要修改记录。",
+          "en": "Show the current opportunities, priorities, next steps and one neutral question. Leave the records unchanged."
         }
       }
     ]

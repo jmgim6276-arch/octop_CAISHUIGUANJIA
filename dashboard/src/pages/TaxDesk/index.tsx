@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Input, Modal, Select, Tabs } from "antd";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import PageShell from "../../layouts/PageShell";
 import { customersApi, type Customer } from "../../api/modules/customers";
 import { Annual, Reports } from "./Annual";
-import { Opportunities } from "./Opportunity";
 import styles from "./index.module.less";
 
-const tabs = ["annual", "reports", "opportunities"];
+const tabs = ["annual", "reports"];
 
 export default function TaxDesk() {
+  const [params] = useSearchParams();
+  if (params.get("tab") === "opportunities") {
+    return <Navigate to="/experts" replace />;
+  }
+  return <AnnualDesk />;
+}
+
+function AnnualDesk() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const cid = params.get("customer") || "";
@@ -68,12 +75,7 @@ export default function TaxDesk() {
             disabled={!customers || saving}
             aria-label={t("taxDesk.customer")}
             placeholder={t(
-              "taxDesk." +
-                (tab === "annual"
-                  ? "anonymous"
-                  : tab === "reports"
-                  ? "all"
-                  : "batch"),
+              tab === "annual" ? "taxDesk.anonymous" : "taxDesk.all",
             )}
             value={selected?.id}
             onChange={(id) => change(tab, id || "")}
@@ -117,11 +119,7 @@ export default function TaxDesk() {
             openReports={() => change("reports")}
           />
         ) : !cid || selected ? (
-          tab === "reports" ? (
-            <Reports key={cid} cid={cid} />
-          ) : (
-            <Opportunities key={cid} cid={cid} />
-          )
+          <Reports key={cid} cid={cid} />
         ) : null}
       </div>
       <Modal

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from scripts.windows.build_taxdesk_content import SALARY, build
+from scripts.windows.build_taxdesk_content import OPPORTUNITY, SALARY, build
 
 from octop.config import OctopConfig
 from octop.infra.agents.manager import AgentManager
@@ -18,11 +18,12 @@ from octop.infra.utils.paths import PathLayout
 
 @pytest.fixture(scope="module")
 def taxdesk_content():
-    payload, inventory = build("2026.12.21")
+    payload, inventory = build("2026.12.22")
     catalog, files = inspect_archive(payload)
     assert inventory["unsigned"]
     assert inventory["version"] == catalog.version
     assert inventory["skills"] == 67 and inventory["packages"] == 20
+    assert "opportunity-expert-v1" in inventory["required_capabilities"]
     return catalog, files
 
 
@@ -42,23 +43,60 @@ def test_roster_excludes_old_scripts_and_restricts_contract_review(taxdesk_conte
         "kxcz-planning-consultant",
         "kxcz-tax-calculator",
     }
-    owner = roles["kxcz-opportunity"]
-    assert owner.packages == ["kxcz-opportunity"] and not owner.skills
-    assert all(not asset.target.startswith("tools/") for asset in owner.assets)
-    assert len(packages["kxcz-opportunity"]) == 8
-    for sid in packages["kxcz-opportunity"]:
-        assert [key for key in files if key.startswith(f"skills/{sid}/")] == [
-            f"skills/{sid}/SKILL.md"
-        ]
-        assert "单项业务主题和跟进状态" in files[f"skills/{sid}/SKILL.md"].decode()
-        assert "财税工作台 → 商机管理" in files[f"skills/{sid}/SKILL.md"].decode()
     for key, data in files.items():
         if key.endswith(("manifest.json", "SKILL.md", "AGENTS.md")):
             visible = data.decode().lower()
             assert not any(name in visible for name in ("wuwen", "吴问", "财豆霞")), key
+            assert "财税工作台 → 商机管理" not in visible and "商机管理页" not in visible, key
 
 
-def test_harness_registers_salary_only_for_three_local_personal_experts(
+def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
+    catalog, files = taxdesk_content
+    leads = next(p.skills for p in catalog.packages if p.id == OPPORTUNITY)
+    assert len(leads) == 8
+    assert set(leads) == {
+        f"kxcz-lead-{topic}"
+        for topic in (
+            "batch",
+            "calendar",
+            "finance",
+            "follow",
+            "global",
+            "license",
+            "related",
+            "scan",
+        )
+    }
+    for sid in leads:
+        path = f"skills/{sid}/SKILL.md"
+        assert [key for key in files if key.startswith(f"skills/{sid}/")] == [path]
+        body = files[path].decode()
+        assert "单项业务主题和跟进状态" in body and "商机管理专家" in body
+    owner = next(expert for expert in catalog.experts if expert.id == OPPORTUNITY)
+    assert owner.id == "kxcz-opportunity" and owner.name == "商机管理专家"
+    assert owner.packages == [OPPORTUNITY] and not owner.skills
+    assert all(not asset.target.startswith("tools/") for asset in owner.assets)
+    for expert in catalog.experts:
+        assert ("opportunity-expert-v1" in expert.required_capabilities) == (expert == owner)
+        assert (OPPORTUNITY in expert.packages) == (expert == owner)
+        assert not set(leads).intersection(expert.skills)
+    assets = {a.target: files[a.source] for a in owner.assets}
+    prompts = json.loads(assets[".kxcz/manifest.json"])["quick_prompts"]
+    assert [item["title"]["zh"] for item in prompts] == [
+        "领取台账模板",
+        "筛选尽调与代账商机",
+        "查看跟进清单",
+    ]
+    guide = assets["AGENTS.md"].decode()
+    for action in ("template", "scan", "list", "follow"):
+        assert f'action="{action}"' in guide
+    assert "商机台账/台账.xlsx" in guide and "inbound/" not in guide
+    assert "不要在对话中上传或粘贴" in guide
+    assert "复扫会替换" in guide and "审批卡" in guide
+    assert "confirmed=true" in guide and "authorized=true" in guide
+
+
+def test_harness_registers_private_tools_only_for_their_designated_experts(
     taxdesk_content, tmp_path: Path, monkeypatch
 ):
     catalog, files = taxdesk_content
@@ -82,7 +120,7 @@ def test_harness_registers_salary_only_for_three_local_personal_experts(
             aid = f"TAX{index:03}"
             assets = {a.target: files[a.source] for a in expert.assets}
             guidance = assets["AGENTS.md"].decode()
-            assert "财税工作台 → 商机管理" in guidance
+            assert "商机管理专家" in guidance
             assert "税参谋 →" not in guidance
             manifest = assets[".kxcz/manifest.json"]
             assert json.loads(manifest)["id"] == expert.id
@@ -108,6 +146,13 @@ def test_harness_registers_salary_only_for_three_local_personal_experts(
             row = manager.get_row(aid)
             assert row.kind == "expert" and not row.is_shared
             config = manager._build_harness_config(row)
+            leads = [tool for tool in config.tools if tool.name == "manage_opportunities"]
+            assert len(leads) == int(expert.id == OPPORTUNITY)
+            assert bool(leads) == ("manage_opportunities" in guidance)
+            if leads:
+                approval = config.interrupt_on["manage_opportunities"]
+                assert set(approval["allowed_decisions"]) == {"approve", "reject"}
+                assert "error" in leads[0].invoke({"action": "template"})
             tools = [tool for tool in config.tools if tool.name == "plan_annual_salary"]
             assert bool(tools) == (expert.id in SALARY)
             assert bool(tools) == (b"plan_annual_salary" in assets["AGENTS.md"])

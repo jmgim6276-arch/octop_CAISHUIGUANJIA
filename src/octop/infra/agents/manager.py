@@ -4215,6 +4215,20 @@ class AgentManager:
         if manifest_id in EXPERTS and not row.is_shared and not team_host:
             merged_tools.append(annual_tool())
 
+        opportunity_expert = (
+            manifest_id == "kxcz-opportunity"
+            and row.kind == "expert"
+            and not row.is_shared
+            and row.user_id is not None
+            and harness_workspace == workspace_dir
+        )
+        if opportunity_expert:
+            from octop.infra.opportunities.tool import needs_approval, opportunity_tool
+
+            merged_tools.append(
+                opportunity_tool(customer_services, row.agent_id, ws, document_policy)
+            )
+
         if financial_expert:
             from octop.infra.agents.invoice_reconciliation import build_invoice_tool
             from octop.infra.agents.middleware.financial_report import FinancialReportMiddleware
@@ -4433,6 +4447,7 @@ class AgentManager:
             for name, enabled in (
                 (TAX_CALCULATION_TOOL, fixed_vat),
                 ("reconcile_invoice_ledger", financial_expert),
+                ("manage_opportunities", opportunity_expert),
             )
             if enabled
         ]
@@ -4453,6 +4468,11 @@ class AgentManager:
                 applied, tools_disabled=frozenset((*applied.tools_disabled, *composite))
             )
         interrupt_on = apply_session_bypass(applied.interrupt_on, self._hitl_session_store)
+        if opportunity_expert:
+            approval: dict[str, Any] = {"allowed_decisions": ["approve", "reject"]}
+            if not (applied.interrupt_on or {}).get("manage_opportunities"):
+                approval["when"] = needs_approval
+            interrupt_on = {**(interrupt_on or {}), "manage_opportunities": approval}
         if interrupt_on is not applied.interrupt_on:
             applied = replace(applied, interrupt_on=interrupt_on)
         if applied.model_retry_enabled:

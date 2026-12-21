@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { request } from "../../api/request";
 import { Annual } from "./Annual";
-import { Opportunities } from "./Opportunity";
+import TaxDesk from "./index";
 
 vi.mock("../../api/request", () => ({
   request: vi.fn(),
@@ -76,43 +76,31 @@ describe("tax desk", () => {
     await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
     expect(screen.queryByText("395,850.00")).toBeNull();
   }, 20000);
-  it("keeps free-text fields and private client information out of the draft", async () => {
-    const item = {
-      company: "虚构甲公司",
-      kind: "sales",
-      title: "非标准产品名",
-      reason: "内部依据",
-      action: "限内部办理",
-      status: "待核实",
-      owner: "负责人甲",
-      note: "客户备注",
-      period: "2026-11",
-      score: 65,
-    };
-    vi.mocked(request)
-      .mockResolvedValueOnce({
-        items: [
-          { ...item, id: "a" },
-          { ...item, id: "b", kind: "review", status: "待复核" },
-        ],
-        issues: [],
-        checklist: [],
-        scanned: 1,
-      })
-      .mockResolvedValueOnce([]);
+  it("only offers annual planning and reports", async () => {
+    vi.mocked(request).mockResolvedValue([]);
     render(
-      <MemoryRouter>
-        <Opportunities cid="customer-1" />
+      <MemoryRouter initialEntries={["/tax-desk"]}>
+        <TaxDesk />
       </MemoryRouter>,
     );
-    await screen.findByText("客户备注");
-    click("ask");
     expect(
-      await screen.findByRole("textbox", { name: "taxDesk.summary" }),
-    ).toHaveValue("taxDesk.salesPrompt\n待核实");
-    expect(vi.mocked(request).mock.calls.map((c) => c[0])).toEqual([
-      "/tax-desk/opportunities?customer_id=customer-1",
-      "/agents",
-    ]);
+      (await screen.findAllByRole("tab")).map((el) => el.textContent),
+    ).toEqual(["taxDesk.annual", "taxDesk.reports"]);
+    fireEvent.click(screen.getByRole("tab", { name: "taxDesk.reports" }));
+    expect(await screen.findByText("taxDesk.noReports")).toBeVisible();
   }, 20000);
+  it("redirects former opportunity links without loading private customer data", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/tax-desk?tab=opportunities&customer=private"]}
+      >
+        <Routes>
+          <Route path="/tax-desk" element={<TaxDesk />} />
+          <Route path="/experts" element={<div>Experts</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Experts")).toBeVisible();
+    expect(request).not.toHaveBeenCalled();
+  });
 });

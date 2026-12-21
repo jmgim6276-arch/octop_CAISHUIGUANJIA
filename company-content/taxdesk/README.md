@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | CRS 合规专家 | 账户分类、自我声明与证据缺口 | 涉及信托时再核实信托关系 |
 | 一人公司经营专家 | 超级个体的产品、获客、产能和现金流计划 | 个人工资与营业额分开 |
-| 商机管理专家 | 单项业务的跟进建议、核实问法 | 尽调和代账数据筛选在本机商机管理页执行 |
+| 商机管理专家 | 领取台账模板、尽调与代账筛选、查看清单和更新跟进 | 通过专家对话调用本机工具，区分新增服务、已购履约和专业复核 |
 | 会计准则专家 | 确认、计量、分录、披露 | 税会差异交由税务咨询与税审专家复核 |
 | 财务总监 | 管理决策、预算、现金流与行动指标 | 区分个人薪酬和企业成本 |
 | 税务咨询与税审专家 | 有依据的专业判断、待复核税审底稿 | 服务范围和客户提案交由财税咨询方案专家 |
@@ -21,22 +21,26 @@
 
 构建脚本以商业仓 `company-content/catalog` 为底稿，校验文件摘要。去掉工程造价包的 7 个技能，保留审计包内的竣工决算审计。会计准则保留准则资料和脚本。加入 8 个商机技能，合计 20 包、67 项技能。旧 ID 仅用于既有工作区的身份识别。
 
-`opportunity-skills.json` 定义商机包，`opportunities.md` 提供共用指引。商机页先在本机筛选。用户选中一项并确认后，专家只接收业务主题和跟进状态。工作区不带历史商机分析脚本。客户端负责限制实际可传字段。
+`opportunity-skills.json` 定义 8 项商机技能，`opportunities.md` 提供共用的资料保护指引。仅商机管理专家附加 `opportunity-tool.md` 和 `manage_opportunities` 工具。沿用原财税商机官的 `kxcz-opportunity` 标识，工作区不带旧版商机分析脚本。
 
-`salary.md` 仅提供给一人公司经营专家、财务总监和税务咨询与税审专家。工具权限及输入确认由客户端独立校验。内容更新要求版本至少 1.0.5，并同时支持 `taxdesk-v1` 和已有 Python、Node 技能运行环境。
+在商机管理专家对话中使用 Craft 模式领取空白模板，按「填写说明」在本机填好。打开当前专家的「工作区」，选中「商机台账」文件夹，点击「上传」。文件为不超过 5 MB 的 `.xlsx`，文件名不带客户信息。只在对话里告知相对路径，如 `商机台账/台账.xlsx`。不要将台账作为聊天附件发送或把明细粘贴进对话。
+
+绑定客户时只筛选该客户，未绑定时按当前账号批量筛选。确认范围和复扫影响后再扫描，尽调、授权账表及专业预警需要本次授权。工具只返回脱敏清单与汇总。跟进变更需确认，专业复核由专业人员填写台账后经授权复扫。
+
+`salary.md` 仅提供给一人公司经营专家、财务总监和税务咨询与税审专家。工具权限及输入确认由客户端独立校验。内容更新要求版本至少 1.0.5，并同时支持 `taxdesk-v1`、`opportunity-expert-v1` 和已有 Python、Node 技能运行环境。
 
 ## 构建与验收
 
-在商业工作树根目录使用项目 Python 环境。下例适用于旁边已有 `octop-dev` 环境的 Windows 开发机。每次构建使用新目录，发布前核对当前线上版本并选用更高版本号。
+在商业工作树根目录使用本工作树的 Python 环境。每次构建使用新目录，发布前核对当前线上版本并选用更高版本号。
 
 ```powershell
 $env:PYTHONPATH = 'src'
 $env:PYTHONUTF8 = '1'
-$python = '../octop-dev/.venv/Scripts/python.exe'
-& $python scripts/windows/build_taxdesk_content.py 2026.12.21 .dev-state/taxdesk-v1
+$python = '.venv/Scripts/python.exe'
+& $python scripts/windows/build_taxdesk_content.py 2026.12.22 .dev-state/taxdesk-20261222
 $client = "$env:USERPROFILE/.kxcz/customer-client"
 $baseline = "$client/company-content-client/cache/releases/2026.12.5"
-& $python scripts/windows/verify_taxdesk_content.py .dev-state/taxdesk-v1/content.zip $baseline "$client/company-content-trust.json"
+& $python scripts/windows/verify_taxdesk_content.py .dev-state/taxdesk-20261222/content.zip $baseline "$client/company-content-trust.json"
 ```
 
 验收命令仅读取签名基线和公钥，在 `.dev-state/qa-*` 下创建隔离发布端、缓存和两名虚拟用户，使用一次性内存密钥。检查旧版拒绝、模板挂载、文件与会话保留及账户隔离。模型进程启动和重载以模拟对象代替。验收通过后生成 `acceptance.json`，该过程不验证真实模型输出。
