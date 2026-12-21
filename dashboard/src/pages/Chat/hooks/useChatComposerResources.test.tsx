@@ -349,3 +349,81 @@ describe("conversation model settings survive navigation", () => {
     },
   );
 });
+
+describe("new task draft knowledge scope", () => {
+  it("keeps an upload-only task free of other defaults after first send", async () => {
+    const { result, rerender } = renderHook(
+      ({ threadId }: { threadId: string | null }) =>
+        useChatComposerResources(
+          "expertA",
+          threadId,
+          null,
+          null,
+          null,
+          null,
+          null,
+          { agentId: "expertA", userId: 7, id: null },
+        ),
+      { initialProps: { threadId: null as string | null } },
+    );
+    await waitFor(() =>
+      expect(result.current.chatKnowledgeBases).toHaveLength(4),
+    );
+    rerender({ threadId: "real-thread" });
+    await waitFor(() =>
+      expect(result.current.chatKnowledgeBases).toHaveLength(4),
+    );
+    expect(result.current.selectedKnowledgeBaseIds).toEqual([]);
+  });
+  it.each([
+    ["k2", "expertA", 7, ["k2"]],
+    ["unknown", "expertA", 7, []],
+    [null, "expertA", 7, []],
+    ["k2", "expertB", 7, ["k1"]],
+    ["k2", "expertA", 88, ["k1"]],
+  ] as const)(
+    "restricts the task reference %s to expert %s, user %s",
+    async (id, agentId, userId, expected) => {
+      const { result } = renderHook(() =>
+        useChatComposerResources(
+          "expertA",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          { id, agentId, userId },
+        ),
+      );
+      await waitFor(() =>
+        expect(result.current.chatKnowledgeBases).toHaveLength(4),
+      );
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(expected);
+    },
+  );
+  it("lets the user remove a task reference and clears it on expert switch", async () => {
+    const { result, rerender } = renderHook(
+      ({ agentId }) =>
+        useChatComposerResources(agentId, null, null, null, null, null, null, {
+          agentId: "expertA",
+          userId: 7,
+          id: "k2",
+        }),
+      { initialProps: { agentId: "expertA" } },
+    );
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k2"]),
+    );
+    act(() => result.current.handleKnowledgeBaseIdsChange([]));
+    expect(result.current.selectedKnowledgeBaseIds).toEqual([]);
+    rerender({ agentId: "expertB" });
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k3"]),
+    );
+    rerender({ agentId: "expertA" });
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k1"]),
+    );
+  });
+});

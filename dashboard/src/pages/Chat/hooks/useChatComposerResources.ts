@@ -53,6 +53,7 @@ export function useChatComposerResources(
   stickyReasoningEffort?: string | null,
   stickyConversationMode?: ConversationMode | null,
   stickyHitlPolicy?: HitlSessionPolicy | null,
+  initialTaskKnowledge?: { agentId: string; userId: number; id: string | null },
 ) {
   const user = useCurrentUser();
   const currentUserId = user?.id ?? null;
@@ -75,6 +76,10 @@ export function useChatComposerResources(
   const expertMcpKey = (expertMcpServers ?? []).join("\0");
   const expertKbKey = (expertKnowledgeBaseIds ?? []).join("\0");
   const isNewSession = !activeThreadId || isPendingThread(activeThreadId);
+  // Router prefill is consumed on mount. Keep its explicit scope only for this new composer.
+  const taskKnowledgeRef = useRef(
+    isNewSession ? initialTaskKnowledge : undefined,
+  );
   const composerTouchedRef = useRef(false);
   const [selectedConnectors, setSelectedConnectors] = useState<string[]>([]);
   const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<
@@ -287,8 +292,19 @@ export function useChatComposerResources(
       return;
     }
     let cancelled = false;
-    const pendingId = peekPendingAttachKnowledgeBaseId();
-    if (isNewSession && !composerTouchedRef.current) {
+    const scope = taskKnowledgeRef.current;
+    const sameTask =
+      !!scope &&
+      scope.agentId === resolvedAgentId &&
+      scope.userId === currentUserId;
+    if (!isNewSession || !sameTask) {
+      taskKnowledgeRef.current = undefined;
+    }
+    const taskScope = taskKnowledgeRef.current;
+    const pendingId = taskScope ? "" : peekPendingAttachKnowledgeBaseId();
+    if (taskScope) {
+      setSelectedKnowledgeBaseIds([]);
+    } else if (isNewSession && !composerTouchedRef.current) {
       setSelectedKnowledgeBaseIds(pendingId ? [pendingId] : []);
     }
     setChatKnowledgeBases(undefined);
@@ -308,6 +324,17 @@ export function useChatComposerResources(
         return loadBases().then((bases) => {
           if (cancelled) return;
           setChatKnowledgeBases(bases);
+          if (taskScope) {
+            // Never merge a task reference with a different default or saved selection.
+            if (taskKnowledgeRef.current === taskScope) {
+              setSelectedKnowledgeBaseIds(
+                bases
+                  .filter((base) => base.id === taskScope.id)
+                  .map((base) => base.id),
+              );
+            }
+            return;
+          }
           const ownedDefaults = bases
             .filter(
               (base) =>
@@ -340,7 +367,8 @@ export function useChatComposerResources(
               allowed,
               ignorePrev: isNewSession && !composerTouchedRef.current,
               ignoreSaved: isNewSession,
-              preferPrev: composerTouchedRef.current,
+              // On first send, an explicit upload-only task must not acquire default libraries.
+              preferPrev: composerTouchedRef.current || sameTask,
             });
             return pendingId &&
               allowed.has(pendingId) &&
@@ -450,6 +478,7 @@ export function useChatComposerResources(
         return;
       }
       composerTouchedRef.current = true;
+      taskKnowledgeRef.current = undefined;
       setSelectedKnowledgeBaseIds(ids);
       if (resolvedAgentId) saveKnowledgeBaseIds(resolvedAgentId, ids);
     },

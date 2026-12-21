@@ -593,6 +593,7 @@ function ChatPageInner() {
     composerSession?.reasoningEffort,
     composerSession?.conversationMode,
     composerSession?.hitlPolicy,
+    location.state?.taskKnowledge,
   );
 
   useEffect(() => {
@@ -774,7 +775,7 @@ function ChatPageInner() {
         const trimmed = text.trim();
         if (attachments && attachments.length > 0) {
           antMessage.warning(t("chat.ask.useCardForAttachments"));
-          return;
+          return false;
         }
         if (!trimmed) return;
         resumeHitl(
@@ -791,9 +792,9 @@ function ChatPageInner() {
           : hasPendingHitlPause;
       if (blocked) {
         antMessage.warning(t("chat.hitl.finishPendingFirst"));
-        return;
+        return false;
       }
-      handleSend(text, attachments, overrides);
+      return handleSend(text, attachments, overrides);
     },
     [
       interceptUserMessage,
@@ -1856,6 +1857,31 @@ function ChatPageInner() {
                   onSelect={setSelectedModel}
                 />
               )}
+            {activeThreadId &&
+              !isStreaming &&
+              !membersStillTalking &&
+              !hasPendingHitlPause &&
+              !historyLoading &&
+              !historyRefreshing &&
+              !isBridgeAgentId(resolvedAgentId || "") &&
+              messages.at(-1)?.taskInterrupted && (
+                <Alert
+                  type="info"
+                  showIcon
+                  message={t("chat.hitl.resumeHint")}
+                  action={
+                    <Button
+                      type="primary"
+                      size="small"
+                      onClick={() =>
+                        wrappedHandleSend(t("chat.hitl.resumeText"))
+                      }
+                    >
+                      {t("chat.hitl.resumeTask")}
+                    </Button>
+                  }
+                />
+              )}
             <ChatInput
               ref={chatInputRef}
               onSend={wrappedHandleSend}
@@ -1886,6 +1912,16 @@ function ChatPageInner() {
               onHitlPolicyChange={
                 hitlEnabled ? handleComposerHitlPolicyChange : undefined
               }
+              draftOwnerId={user?.id}
+              canRequestConnector={Boolean(
+                activeAgent &&
+                  !sharedExpertViewer &&
+                  !isTeamChat &&
+                  !bridgeConnectionId &&
+                  !isBridgeAgentId(activeAgent.agent_id) &&
+                  !hasPendingHitlPause &&
+                  userCan(user, "connectors"),
+              )}
               availableConnectors={isTeamChat ? undefined : chatConnectors}
               selectedConnectors={isTeamChat ? [] : selectedConnectors}
               onConnectorsChange={

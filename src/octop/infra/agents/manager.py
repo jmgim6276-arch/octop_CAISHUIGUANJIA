@@ -2610,11 +2610,18 @@ class AgentManager:
             agent.config.mcp_server_configs.setdefault(name, {})
         extra = self._agently_write_interrupts(user_id)
         if extra:
-            current = {**(getattr(agent.config, "interrupt_on", None) or {}), **extra}
+            from octop.infra.agents.security.action_confirmation import ActionPlanMiddleware
+
             store = getattr(self, "_hitl_session_store", None)
-            if store is not None:
-                current = apply_session_bypass(current, store) or current
-            agent.config.interrupt_on = current
+            current = apply_session_bypass(extra, store) or extra
+            for mw in getattr(agent.config, "middleware", None) or []:
+                if isinstance(mw, ActionPlanMiddleware):
+                    current = mw.policy.merge_interrupts(current, names=set(extra))
+                    break
+            agent.config.interrupt_on = {
+                **(getattr(agent.config, "interrupt_on", None) or {}),
+                **current,
+            }
         inject_missing_gateway_tools(
             agent,
             svc=self._connector_svc,
@@ -4124,10 +4131,16 @@ class AgentManager:
         from octop.infra.agents.middleware.browser_profile import BrowserProfileMiddleware
         from octop.infra.agents.middleware.octop_ui_offload import OctopUiOffloadMiddleware
         from octop.infra.agents.middleware.reasoning import ReasoningRequestMiddleware
+        from octop.infra.agents.middleware.task_tool_selection import TaskToolSelectionMiddleware
         from octop.infra.agents.middleware.thread_artifacts import ThreadArtifactsMiddleware
         from octop.infra.agents.middleware.token_quota import TokenQuotaMiddleware
         from octop.infra.agents.middleware.workspace_image import (
             WorkspaceImageMaterializeMiddleware,
+        )
+        from octop.infra.agents.security.action_confirmation import (
+            ActionConfirmationMiddleware,
+            ActionPlanMiddleware,
+            ActionPolicy,
         )
         from octop.infra.customers.middleware import CustomerArchiveMiddleware, customer_search_tool
         from octop.infra.db.services import SharedServices
@@ -4143,6 +4156,9 @@ class AgentManager:
         customer_services = SharedServices(
             paths=self._paths, config=self._config, repos=self._repos
         )
+        actions = ActionPolicy(
+            ws, plugin_tools, can_create=partial(document_policy.allowed, "write_file")
+        )
         agent_middleware: list[Any] = [
             *plugin_middleware,
             TokenQuotaMiddleware(
@@ -4151,6 +4167,11 @@ class AgentManager:
             ),
             ReasoningRequestMiddleware(),
             KnowledgeSearchHintMiddleware(),
+            TaskToolSelectionMiddleware(),
+            # LangChain runs after_model hooks in reverse order. Checkpoint the
+            # concrete plan before pausing, then review exactly that plan on resume.
+            ActionConfirmationMiddleware(actions),
+            ActionPlanMiddleware(actions),
             CustomerArchiveMiddleware(customer_services, ws, row.agent_id),
             BrowserProfileMiddleware(),
             BinaryReadGuardMiddleware(),
@@ -4448,8 +4469,7 @@ class AgentManager:
                 applied, tools_disabled=frozenset((*applied.tools_disabled, *composite))
             )
         interrupt_on = apply_session_bypass(applied.interrupt_on, self._hitl_session_store)
-        if interrupt_on is not applied.interrupt_on:
-            applied = replace(applied, interrupt_on=interrupt_on)
+        applied = replace(applied, interrupt_on=actions.merge_interrupts(interrupt_on))
         if applied.model_retry_enabled:
             factory = (
                 self._harness_manager.shared_factory if self._harness_manager is not None else None

@@ -1457,6 +1457,27 @@
     "path_outside_root": "The file path is outside this expert's storage root, so it cannot be read or written. Use a path under the storage root, or widen the storage root in expert settings (on Windows, set an explicit drive path such as D:/octop-data)."
   },
   "chat": {
+    "connectTask": {
+      "returnToChat": "Return to the original chat to finish connecting.",
+      "title": "Connect a service for this task",
+      "hint": "Choose the account for this task. After connecting, return here to send your draft and attachments.",
+      "loadFailed": "Could not load connections. Retry or upload a file.",
+      "changed": "The account or its permissions changed. Choose the connection again.",
+      "notReady": "Could not connect to {{name}}. Check authorization or retry.",
+      "checkFailed": "The connection check failed. Your task has not been sent. Retry or upload a file.",
+      "disabled": "Disabled. You can enable it in Connectors.",
+      "unavailable": "This service is unavailable for your account.",
+      "choose": "Choose an account",
+      "shared": "{{name}} (shared by {{owner}})",
+      "required": "Connect an account to select it for this task only.",
+      "reconnect": "Reconnect",
+      "connect": "Connect",
+      "filesOnly": "Send with files only",
+      "upload": "Upload instead",
+      "continue": "Continue and send",
+      "filesInstruction": "Use only the attached files for the following task. Do not access external services, sign in, or send anything externally.",
+      "attachment": "Attachment"
+    },
     "stagePreparing": "Preparing your reply",
     "stageModel": "Preparing the response",
     "stageTool": "Running a tool",
@@ -1784,6 +1805,15 @@
       "emptyResult": "Model returned an empty result"
     },
     "hitl": {
+      "partial": "Only selected actions were approved",
+      "important": "Review before continuing",
+      "selectOnce": "Allow this action once",
+      "selectedOnly": "Only run selected actions",
+      "confirmOnce": "Confirm once and continue",
+      "rejectAll": "Reject all",
+      "resumeTask": "Continue task",
+      "resumeHint": "Task interrupted. Your conversation and results are still here.",
+      "resumeText": "Continue from the last interruption. Check the existing results and only finish the remaining steps. Do not repeat submissions, payments, external sends or overwrites. Ask first if a previous outcome is uncertain.",
       "title": "Confirm this action",
       "memberRequest": "{{name}} is asking to run this",
       "approve": "Approve",
@@ -1803,7 +1833,7 @@
         "ask": "Ask every time",
         "askHint": "Listed tools pause for confirmation before they run.",
         "allowAll": "Allow all",
-        "allowAllHint": "Skip tool approval for the rest of this chat (questions still appear).",
+        "allowAllHint": "Regular actions are approved automatically. Important actions still require confirmation.",
         "allowTools": "Allow selected tools",
         "allowToolsHint": "Allowed: {{tools}}",
         "allowToolsCount": "Allow {{count}} tools",
@@ -1839,7 +1869,20 @@
         "wait": "Wait",
         "element_ref": "Element",
         "full_page": "Full page",
-        "tab_id": "Tab"
+        "tab_id": "Tab",
+        "to": "To",
+        "recipient": "Recipient",
+        "cc": "CC",
+        "bcc": "BCC",
+        "currency": "Currency",
+        "subject": "Subject",
+        "id": "ID",
+        "filename": "File name",
+        "order_id": "Order ID",
+        "job_id": "Task ID",
+        "period": "Period",
+        "tax_period": "Tax period",
+        "transactionAmount": "Amount"
       },
       "bool": {
         "true": "Yes",
@@ -2063,6 +2106,54 @@
     "run_tax_calculation": "Calculate tax workflow"
   },
   "toolSettings": {
+    "search": "Search by tool name or purpose",
+    "category": "All categories",
+    "disabledOnly": "Disabled only",
+    "noMatch": "No matching tools",
+    "tasks": {
+      "title": "Choose tools automatically for each task",
+      "back": "Common tasks",
+      "intro": "Describe what you need in chat. Pick an example to start an editable draft.",
+      "inactive": "This expert is unavailable. Check its status in My experts.",
+      "hint": "Connect your account when a task needs an external app. Tool settings apply only to this expert.",
+      "off": "You have disabled {{count}} built-in tools.",
+      "blocked": "Disabled · {{name}}",
+      "unavailable": "Unavailable to this expert · {{name}}",
+      "blockedHint": "Your settings are unchanged. A user with permission can enable this in settings.",
+      "viewSettings": "View tool settings",
+      "viewSkills": "View built-in skills",
+      "appendTitle": "You have an unsent draft",
+      "appendHint": "Add this task to the existing draft? Check that both relate to the same customer. You can edit it before sending.",
+      "append": "Add to draft",
+      "selectBase": "Choose a knowledge base for this task",
+      "selectHint": "Only the materials you select will be used. You can remove them before sending.",
+      "upload": "Upload a policy document in chat",
+      "empty": "No knowledge bases available. You can upload a policy document instead.",
+      "failed": "Could not load knowledge bases. Try again or upload a policy document.",
+      "reload": "Retry",
+      "documents": "{{count}} documents",
+      "invoice": {
+        "title": "Create an invoice ledger",
+        "description": "Extract dates, amounts and tax, then flag duplicate invoices.",
+        "prompt": "Create a ledger from the invoices I provide. Include each invoice date, number, net amount, tax and total. Flag possible duplicates and items that need review."
+      },
+      "contract": {
+        "title": "Check contracts against invoices",
+        "description": "Compare amounts, billing names and payment terms.",
+        "prompt": "Compare my contract and invoices. Check billing names, amounts, tax rates and payment terms. Cite the source for each difference and ask for missing details."
+      },
+      "policy": {
+        "title": "Look up company policies",
+        "description": "Find the relevant rules and cite the sources.",
+        "prompt": "Check the company policies I can access. Explain which documents are needed for reimbursement and cite your sources. Ask me for any missing information.",
+        "uploadPrompt": "Use only the policy documents I upload. Explain which documents are needed for reimbursement and cite your sources. Ask me for any missing information."
+      },
+      "report": {
+        "title": "Prepare a monthly report",
+        "description": "Compare this month with last month and flag issues to investigate.",
+        "prompt": "Prepare a monthly operating report using the two periods I provide. Summarize key changes, then list the reasons for anomalies, supporting data and follow-up actions."
+      }
+    },
     "title": "Tool settings",
     "hint": "Turn off built-in tools you do not want the model to call. Required system tools cannot be disabled.",
     "hintPlugin": "Turn off plugin tools you do not want the model to call. Unloaded plugins must be enabled under Plugins first.",
