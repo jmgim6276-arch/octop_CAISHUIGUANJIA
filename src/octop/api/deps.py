@@ -68,6 +68,7 @@ _JWT_EXEMPT_EXACT = (
     "/api/company-auth/members/password",
     # Content distribution uses revocable company device sessions, not local JWTs.
     "/api/company-content/latest",
+    "/api/company-content/changes",
     "/api/company-content/releases",
     "/api/company-content/release",
     "/api/company-content/download",

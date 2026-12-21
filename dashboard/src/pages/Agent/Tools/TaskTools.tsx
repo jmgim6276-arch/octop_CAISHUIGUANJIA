@@ -11,7 +11,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   agentToolsApi,
   type ToolSettingsItem,
@@ -27,6 +27,8 @@ import { isAgentChatReady } from "../../../utils/agentError";
 import { isOwnedExpert } from "../../../utils/sharedExpert";
 import { userCan } from "../../../utils/permissions";
 import { readInputDraft } from "../../Chat/hooks/chatStore";
+import { composerDraftScope } from "../../Chat/hooks/composerDraftScope";
+import { selectedCustomer } from "../../Customers/selection";
 import { useSkills } from "../Skills/useSkills";
 import ToolsTabs from "./ToolsTabs";
 import styles from "./TaskTools.module.less";
@@ -76,7 +78,10 @@ type Dialog =
 
 export default function TaskTools({ agentId }: { agentId: string | null }) {
   const { t } = useTranslation();
-  const [settings, setSettings] = useState<string | null>(null);
+  const { state } = useLocation();
+  const [settings, setSettings] = useState<string | null>(
+    typeof state?.taskToolSearch === "string" ? state.taskToolSearch : null,
+  );
   if (!agentId) return <Empty description={t("skills.noAgentSelected")} />;
   if (settings !== null)
     return (
@@ -92,15 +97,31 @@ export default function TaskTools({ agentId }: { agentId: string | null }) {
         <ToolsTabs agentId={agentId} initialSearch={settings} />
       </>
     );
-  return <CommonTasks agentId={agentId} settings={setSettings} />;
+  return <ConfiguredTasks agentId={agentId} settings={setSettings} />;
 }
 
-function CommonTasks({
+type TaskProps = { agentId: string; settings: (query: string) => void };
+
+function ConfiguredTasks(props: TaskProps) {
+  const { skills, loading } = useSkills(props.agentId);
+  return <CommonTasks {...props} skills={skills} loadingSkills={loading} />;
+}
+
+// Workbench and settings use the same checks and prompts, but only the
+// workbench can safely read an in-progress, customer-specific editor draft.
+export function CommonTasks({
   agentId,
   settings,
-}: {
-  agentId: string;
-  settings: (query: string) => void;
+  skills,
+  loadingSkills,
+  composer,
+}: TaskProps & {
+  skills: ReturnType<typeof useSkills>["skills"];
+  loadingSkills: boolean;
+  composer?: {
+    draft: () => string;
+    apply: (text: string, knowledgeBaseId: string | null) => void;
+  };
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -112,7 +133,7 @@ function CommonTasks({
     !!expert &&
     isOwnedExpert(expert) &&
     isAgentChatReady(expert.state, expert);
-  const { skills, loading: loadingSkills } = useSkills(agentId);
+
   const {
     data: tools,
     loading,
@@ -131,17 +152,32 @@ function CommonTasks({
 
   function openDraft(draft: Draft, confirmed?: string) {
     if (!ready || !user) return;
-    const original = readInputDraft(agentId, null);
+    const original = composer
+      ? composer.draft()
+      : readInputDraft(
+          composerDraftScope(
+            user.id,
+            agentId,
+            selectedCustomer(agentId, "__empty__"),
+          ),
+          null,
+        );
     if (original && original !== draft.text && original !== confirmed) {
       setDialog({ kind: "append", draft, original });
       return;
     }
+    const prefillInput =
+      original && original !== draft.text
+        ? original + "\n\n" + draft.text
+        : draft.text;
+    setDialog(null);
+    if (composer) {
+      composer.apply(prefillInput, draft.id);
+      return;
+    }
     navigate("/chat/" + encodeURIComponent(agentId), {
       state: {
-        prefillInput:
-          original && original !== draft.text
-            ? original + "\n\n" + draft.text
-            : draft.text,
+        prefillInput,
         taskKnowledge: { agentId, userId: user.id, id: draft.id },
       },
     });
@@ -213,18 +249,29 @@ function CommonTasks({
   }
 
   return (
-    <div className={styles.tasks}>
-      <div className={styles.header}>
-        <h3>{t("toolSettings.tasks.title")}</h3>
-        {expert && isOwnedExpert(expert) && (
-          <Button icon={<Settings2 size={16} />} onClick={() => settings("")}>
-            {t("toolSettings.title")}
-          </Button>
-        )}
-      </div>
-      <p>
-        {t(ready ? "toolSettings.tasks.intro" : "toolSettings.tasks.inactive")}
-      </p>
+    <div className={composer ? styles.workbench : styles.tasks}>
+      {!composer && (
+        <>
+          <div className={styles.header}>
+            <h3>{t("toolSettings.tasks.title")}</h3>
+            {expert && isOwnedExpert(expert) && (
+              <Button
+                icon={<Settings2 size={16} />}
+                onClick={() => settings("")}
+              >
+                {t("toolSettings.title")}
+              </Button>
+            )}
+          </div>
+          <p>
+            {t(
+              ready
+                ? "toolSettings.tasks.intro"
+                : "toolSettings.tasks.inactive",
+            )}
+          </p>
+        </>
+      )}{" "}
       {loading || loadingSkills ? (
         <Spin />
       ) : !tools ? (
@@ -240,7 +287,11 @@ function CommonTasks({
         />
       ) : (
         <>
-          <div className={styles.grid}>
+          <div
+            className={styles.grid}
+            role="group"
+            aria-label={t("toolSettings.tasks.title")}
+          >
             {tasks.map((task) => {
               const blocked = blocker(task);
               const Icon = task.icon;
@@ -250,6 +301,12 @@ function CommonTasks({
                   key={task.key}
                   disabled={!ready || checking}
                   className={styles.task}
+                  title={
+                    composer
+                      ? blocked?.reason ??
+                        t("toolSettings.tasks." + task.key + ".description")
+                      : undefined
+                  }
                   onClick={() => {
                     if (blocked) setDialog(blocked);
                     else if (task.key === "policy") void chooseLibrary();
@@ -264,33 +321,39 @@ function CommonTasks({
                     className={styles.icon}
                     style={{ "--accent": task.accent } as CSSProperties}
                   >
-                    <Icon size={21} />
+                    <Icon size={composer ? 17 : 21} />
                   </span>
                   <span className={styles.copy}>
                     <strong>
                       {t("toolSettings.tasks." + task.key + ".title")}
                     </strong>
-                    <span>
-                      {blocked?.reason ??
-                        t("toolSettings.tasks." + task.key + ".description")}
-                    </span>
+                    {!composer && (
+                      <span>
+                        {blocked?.reason ??
+                          t("toolSettings.tasks." + task.key + ".description")}
+                      </span>
+                    )}
                   </span>
                   {checking && task.key === "policy" ? (
                     <Spin size="small" />
                   ) : (
-                    <ChevronRight aria-hidden size={16} />
+                    !composer && <ChevronRight aria-hidden size={16} />
                   )}
                 </button>
               );
             })}
           </div>
-          {off > 0 && <p>{t("toolSettings.tasks.off", { count: off })}</p>}
+          {!composer && off > 0 && (
+            <p>{t("toolSettings.tasks.off", { count: off })}</p>
+          )}
         </>
       )}
-      <p className={styles.note}>
-        <Info size={15} />
-        {t("toolSettings.tasks.hint")}
-      </p>
+      {!composer && (
+        <p className={styles.note}>
+          <Info size={15} />
+          {t("toolSettings.tasks.hint")}
+        </p>
+      )}
       <Modal
         open={!!dialog}
         onCancel={() => setDialog(null)}

@@ -22,6 +22,7 @@ import { useCollapseThinking } from "../hooks/useCollapseThinking";
 
 interface ChatTitleBarProps {
   session: Session;
+  taskDetails?: React.ReactNode;
   title: string;
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
@@ -39,6 +40,7 @@ interface ChatTitleBarProps {
 
 export default function ChatTitleBar({
   session,
+  taskDetails,
   title,
   onRename,
   onPin,
@@ -203,6 +205,7 @@ export default function ChatTitleBar({
             </Dropdown>
           </div>
         )}
+        {taskDetails}
       </div>
     </div>
   );

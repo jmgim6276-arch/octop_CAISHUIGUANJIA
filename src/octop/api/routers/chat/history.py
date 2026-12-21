@@ -28,6 +28,7 @@ from octop.infra.agents.security.hitl_session import parse_hitl_session_policy
 from octop.infra.agents.threads.artifact import thread_artifacts_payload
 from octop.infra.agents.threads.context_breakdown import SEGMENT_KEYS, compute_context_breakdown
 from octop.infra.agents.threads.deliverables import DOCUMENT_TYPES, TurnDeliverables
+from octop.infra.agents.threads.delivery_page import delivery_page
 from octop.infra.agents.threads.fork import fork_dashboard_thread
 from octop.infra.agents.workspace.dir import agent_facing_workspace_dir_from_config
 from octop.infra.errors import ErrorCode, OctopError
@@ -111,6 +112,25 @@ def _thread_document(
     if document is None:
         raise HTTPException(404, "File unavailable")
     return document
+
+
+@router.get("/deliverables", summary="My generated files and previous versions")
+def list_deliverables(
+    q: str = Query("", max_length=256),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    return delivery_page(
+        server.services.db,
+        server.services.paths.root,
+        user_id=user.id,
+        is_admin=user.is_admin,
+        q=q,
+        offset=offset,
+        limit=limit,
+    )
 
 
 @router.get("/agents/{agent_id}/threads/{thread_id}/deliverables/{item}")

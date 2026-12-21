@@ -98,6 +98,41 @@ beforeEach(() => {
 });
 
 describe("useChatComposerResources — per-expert KB selection", () => {
+  it("isolates selected connections and knowledge bases for customers in the same conversation", async () => {
+    const { result, rerender } = renderHook(
+      (customer: string) =>
+        useChatComposerResources(
+          "expertA",
+          "existing",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          customer,
+        ),
+      { initialProps: "first" },
+    );
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k1"]),
+    );
+    act(() => {
+      result.current.handleKnowledgeBaseIdsChange(["k2"]);
+      result.current.handleConnectorsChange(["c1"]);
+    });
+    rerender("second");
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k1"]),
+    );
+    expect(result.current.selectedConnectors).toEqual([]);
+    rerender("first");
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k2"]),
+    );
+    expect(result.current.selectedConnectors).toEqual(["c1"]);
+  });
+
   it("restores expert A's manual selection after switching A -> B -> A", async () => {
     const threadId = "thread-existing"; // existing session → saved prefs apply
     const { result, rerender } = renderHook(

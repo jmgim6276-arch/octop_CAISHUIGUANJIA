@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getWsUrl } from "../api/config";
 import { voiceApi, type ActiveVoice } from "../api/modules/voice";
@@ -141,7 +141,10 @@ function pickRecorderMimeType(): string {
  * Important: settle only on `onend` / error / timeout. Resolving in `onresult`
  * races Chrome's `onend` and often yields empty text for Chinese utterances.
  */
-async function transcribeWithBrowser(language: string): Promise<string> {
+async function transcribeWithBrowser(
+  language: string,
+  onReady: (rec: BrowserSpeechRecognition) => void,
+): Promise<string> {
   const Ctor = getSpeechRecognition();
   if (!Ctor) {
     throw new Error("SpeechRecognition not supported");
@@ -226,6 +229,7 @@ async function transcribeWithBrowser(language: string): Promise<string> {
 
     try {
       rec.start();
+      onReady(rec);
     } catch (err) {
       settle(() =>
         reject(err instanceof Error ? err : new Error("browser STT failed")),
@@ -246,6 +250,8 @@ export function isSttAvailable(): boolean {
 }
 
 export interface VoiceInputOptions {
+  /** Release audio and discard late transcripts when this draft changes. */
+  scope?: string;
   /** Called when a capture session starts, before any transcript arrives. */
   onStart?: () => void;
   /** Cumulative transcript while the session is still being refined. */
@@ -289,9 +295,10 @@ export function useVoiceInput(options: VoiceInputOptions) {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const captureRef = useRef<RealtimeCapture | null>(null);
-  // A press-and-hold release can land while `startRealtime` is still awaiting
-  // getUserMedia; remember it so the capture is not left running.
-  const pendingStopRef = useRef(false);
+  // getUserMedia may resolve after a short press was released, or after a
+  // different customer took over the composer.
+  const session = useRef(0);
+  const browserRef = useRef<BrowserSpeechRecognition | null>(null);
   // Keep the latest callbacks without rebuilding every capture closure.
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -313,58 +320,89 @@ export function useVoiceInput(options: VoiceInputOptions) {
     void capture.ctx.close();
   }, []);
 
+  const cancelCapture = useCallback(() => {
+    session.current++;
+    browserRef.current?.abort?.();
+    browserRef.current = null;
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    recorder?.stream.getTracks().forEach((track) => track.stop());
+    captureRef.current?.client.close();
+    teardownRealtime();
+  }, [teardownRealtime]);
+
+  useLayoutEffect(() => {
+    setRecording(false);
+    setTranscribing(false);
+    return cancelCapture;
+  }, [options.scope, cancelCapture]);
+
   const finishRealtime = useCallback(() => {
     teardownRealtime();
     setRecording(false);
     setTranscribing(false);
   }, [teardownRealtime]);
 
-  const startRealtime = useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-      },
-    });
-    const Ctor = audioContextCtor();
-    if (!Ctor) throw new Error("AudioContext unavailable");
-    const ctx = new Ctor();
-    const source = ctx.createMediaStreamSource(stream);
-    const processor = ctx.createScriptProcessor(1024, 1, 1);
-    const sink = ctx.createGain();
-    sink.gain.value = 0; // keep the graph running without echoing the mic
+  const startRealtime = useCallback(
+    async (current: number) => {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
+      const Ctor = audioContextCtor();
+      if (session.current !== current || !Ctor) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (!Ctor) throw new Error("AudioContext unavailable");
+        return;
+      }
+      const ctx = new Ctor();
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(1024, 1, 1);
+      const sink = ctx.createGain();
+      sink.gain.value = 0; // keep the graph running without echoing the mic
 
-    const client = new RealtimeSttClient(realtimeSttUrl(language), {
-      onInterim: (text) => optionsRef.current.onInterim?.(text),
-      onFinal: (text) => {
-        if (text) optionsRef.current.onText(text);
-      },
-      onDone: finishRealtime,
-      onError: (message) => {
-        finishRealtime();
-        antMessage.error(message || t("voice.realtimeFailed"));
-      },
-    });
+      const client = new RealtimeSttClient(realtimeSttUrl(language), {
+        onInterim: (text) => {
+          if (session.current === current) optionsRef.current.onInterim?.(text);
+        },
+        onFinal: (text) => {
+          if (session.current === current && text)
+            optionsRef.current.onText(text);
+        },
+        onDone: () => {
+          if (session.current === current) finishRealtime();
+        },
+        onError: (message) => {
+          if (session.current !== current) return;
+          finishRealtime();
+          antMessage.error(message || t("voice.realtimeFailed"));
+        },
+      });
 
-    captureRef.current = { client, stream, ctx, source, processor, sink };
-    const frames = new PcmFrameBuffer();
-    processor.onaudioprocess = (event) => {
-      const pcm = downsampleToPcm16(
-        event.inputBuffer.getChannelData(0),
-        ctx.sampleRate,
-      );
-      for (const frame of frames.push(pcm)) client.send(frame);
-    };
-    source.connect(processor);
-    processor.connect(sink);
-    sink.connect(ctx.destination);
+      captureRef.current = { client, stream, ctx, source, processor, sink };
+      const frames = new PcmFrameBuffer();
+      processor.onaudioprocess = (event) => {
+        const pcm = downsampleToPcm16(
+          event.inputBuffer.getChannelData(0),
+          ctx.sampleRate,
+        );
+        for (const frame of frames.push(pcm)) client.send(frame);
+      };
+      source.connect(processor);
+      processor.connect(sink);
+      sink.connect(ctx.destination);
 
-    // Frames are buffered until the server reports ready; failures surface
-    // through `onError`, so the connect rejection needs no extra handling.
-    void client.connect().catch(() => undefined);
-    setRecording(true);
-  }, [finishRealtime, language, t]);
+      // Frames are buffered until the server reports ready; failures surface
+      // through `onError`, so the connect rejection needs no extra handling.
+      void client.connect().catch(() => undefined);
+      setRecording(true);
+    },
+    [finishRealtime, language, t],
+  );
 
   const stopRealtime = useCallback(() => {
     const capture = captureRef.current;
@@ -381,20 +419,31 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }, []);
 
   const stopRecording = useCallback(async () => {
-    pendingStopRef.current = true;
+    const current = session.current;
+    if (browserRef.current) {
+      setRecording(false);
+      setTranscribing(true);
+      browserRef.current.stop?.();
+      return;
+    }
     if (captureRef.current) {
       stopRealtime();
       return;
     }
     const recorder = mediaRecorderRef.current;
     if (!recorder || recorder.state === "inactive") {
+      session.current++;
       setRecording(false);
       return;
     }
     await new Promise<void>((resolve) => {
-      recorder.onstop = () => resolve();
+      recorder.onstop = () => {
+        recorder.stream.getTracks().forEach((track) => track.stop());
+        resolve();
+      };
       recorder.stop();
     });
+    if (session.current !== current) return;
     mediaRecorderRef.current = null;
     setRecording(false);
 
@@ -407,6 +456,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
     setTranscribing(true);
     try {
       const active = await fetchActiveVoice();
+      if (session.current !== current) return;
       // SpeechRecognition cannot consume a recorded blob. If STT is still
       // "browser", ask the user to configure a server provider (or use the
       // click-to-talk browser path from a cold start).
@@ -415,11 +465,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
         return;
       }
       const upload = await recordedBlobToWav(blob);
+      if (session.current !== current) return;
       const result = await voiceApi.transcribe(upload, language);
+      if (session.current !== current) return;
       const text = result.text?.trim() ?? "";
       if (text) optionsRef.current.onText(text);
       else antMessage.info(t("voice.sttEmpty"));
     } catch (err) {
+      if (session.current !== current) return;
       const msg = err instanceof Error ? err.message : "";
       if (msg.includes("VOICE_BROWSER_ONLY") || msg.includes("422")) {
         antMessage.error(t("voice.sttProviderRequired"));
@@ -427,36 +480,41 @@ export function useVoiceInput(options: VoiceInputOptions) {
         antMessage.error(t("voice.sttFailed"));
       }
     } finally {
-      setTranscribing(false);
+      if (session.current === current) setTranscribing(false);
     }
   }, [t, language, stopRealtime]);
 
   const startRecording = useCallback(async () => {
     // Read cached config synchronously to stay in the user-gesture stack.
     const active: ActiveVoice | null = cachedActiveVoice();
-    pendingStopRef.current = false;
+    const current = ++session.current;
+    setRecording(true);
     optionsRef.current.onStart?.();
 
     if (active?.stt_realtime && canRecordAudio() && audioContextCtor()) {
       // Realtime STT: stream PCM and let results arrive while speaking.
       try {
-        await startRealtime();
+        await startRealtime(current);
       } catch {
+        if (session.current !== current) return;
+        setRecording(false);
         antMessage.error(t("voice.micDenied"));
         return;
       }
-      if (pendingStopRef.current) stopRealtime();
       return;
     }
 
     if ((active?.stt ?? "browser") === "browser" && browserSttAvailable()) {
       // Browser STT: use the native SpeechRecognition API directly.
-      setTranscribing(true);
       try {
-        const text = await transcribeWithBrowser(language);
+        const text = await transcribeWithBrowser(language, (rec) => {
+          browserRef.current = rec;
+        });
+        if (session.current !== current) return;
         if (text) optionsRef.current.onText(text);
         else antMessage.info(t("voice.sttEmpty"));
       } catch (err) {
+        if (session.current !== current) return;
         const msg = err instanceof Error ? err.message : "";
         if (msg.includes("network")) {
           antMessage.error(t("voice.sttNetworkFailed"));
@@ -464,37 +522,47 @@ export function useVoiceInput(options: VoiceInputOptions) {
           antMessage.error(t("voice.sttFailed"));
         }
       } finally {
-        setTranscribing(false);
+        if (session.current === current) {
+          browserRef.current = null;
+          setRecording(false);
+          setTranscribing(false);
+        }
       }
       return;
     }
 
     // Server STT: record audio via MediaRecorder, then transcribe.
     if (!canRecordAudio()) {
+      setRecording(false);
       antMessage.error(t("voice.micNotAvailable"));
       return;
     }
 
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (session.current !== current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const mimeType = pickRecorderMimeType();
       const recorder = mimeType
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
       chunksRef.current = [];
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
-      };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
+        if (session.current === current && e.data.size > 0)
+          chunksRef.current.push(e.data);
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
-      setRecording(true);
     } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (session.current !== current) return;
+      setRecording(false);
       antMessage.error(t("voice.micDenied"));
     }
-  }, [t, language, startRealtime, stopRealtime]);
+  }, [t, language, startRealtime]);
 
   const toggle = useCallback(() => {
     if (transcribing) return;
@@ -505,7 +573,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
   return {
     recording,
     transcribing,
-    /** True when the mic streams results live (press and hold, not click). */
+    /** Realtime speech defaults to press-and-hold. */
     realtime: active.stt_realtime === true,
     start: startRecording,
     stop: stopRecording,

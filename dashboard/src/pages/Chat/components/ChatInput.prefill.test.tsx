@@ -72,12 +72,15 @@ vi.mock("../hooks/useChatAttachments", () => ({
   }),
 }));
 
+const drafts = vi.hoisted(() => new Map<string, string>());
 vi.mock("../hooks/chatStore", () => ({
   consumePendingPrefillAttachments: () => [],
   onSteerRestore: () => () => {},
   readInputDraft: (agentId: string) =>
-    agentId === "agent-2" ? "target expert draft" : "",
-  writeInputDraft: vi.fn(),
+    agentId === "agent-2" ? "target expert draft" : drafts.get(agentId) ?? "",
+  writeInputDraft: vi.fn((agent: string, _thread: string, text: string) =>
+    drafts.set(agent, text),
+  ),
 }));
 
 vi.mock("./ChatInputPreviewBar", () => ({
@@ -153,6 +156,7 @@ import ChatInput, { type ChatInputHandle } from "./ChatInput";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  drafts.clear();
 });
 
 describe("ChatInput prefill clear-on-send", () => {
@@ -266,6 +270,34 @@ describe("ChatInput prefill clear-on-send", () => {
     );
 
     expect(textarea.value).toBe("");
+  });
+
+  it("separates drafts on fast customer changes and does not restore a sent draft", () => {
+    const input = createRef<ChatInputHandle>();
+    const props = {
+      agentId: "agent-1",
+      draftOwnerId: 7,
+      threadId: "existing",
+      onSend: vi.fn(),
+      onNewChat: vi.fn(),
+      onCancel: vi.fn(),
+      isStreaming: false,
+    };
+    const view = (customerId: string) => (
+      <ChatInput {...props} ref={input} customerId={customerId} />
+    );
+    const { rerender } = render(view("first"));
+    act(() => input.current!.setPrefillText("First draft"));
+    rerender(view("second"));
+    expect(input.current?.getDraft()).toBe("");
+    act(() => input.current!.setPrefillText("Second draft"));
+    rerender(view("first"));
+    expect(input.current?.getDraft()).toBe("First draft");
+    fireEvent.click(screen.getByText("send"));
+    rerender(view("second"));
+    expect(input.current?.getDraft()).toBe("Second draft");
+    rerender(view("first"));
+    expect(input.current?.getDraft()).toBe("");
   });
 
   it("restores the target agent draft instead of carrying stale prefill", () => {

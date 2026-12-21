@@ -45,6 +45,8 @@ import {
 } from "../../api/modules/publishedExperts";
 import { useAgent } from "../../context/AgentContext";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { PERM, userCanAny } from "../../utils/permissions";
+import ContentUpdateDrawer from "../SkillPackages/ContentUpdateDrawer";
 import { useCardTableView } from "../../hooks/useCardTableView";
 import type { OctopAgent } from "../../context/AgentContext";
 import { AgentCard } from "./components/AgentCard";
@@ -776,17 +778,6 @@ export default function ExpertsPage() {
             {refreshButton}
           </div>
         </div>
-        {publishedExperts.length === 0 && (
-          <p
-            style={{
-              color: "var(--fn-text-tertiary)",
-              fontSize: 13,
-              margin: "0 0 12px",
-            }}
-          >
-            {t("experts.published.emptyHint")}
-          </p>
-        )}
         {visibleLibraryExperts.length === 0 ? (
           <div className={styles.searchEmpty}>{t("experts.searchEmpty")}</div>
         ) : (
@@ -839,8 +830,17 @@ export default function ExpertsPage() {
     <PageShell.FillTabs
       title={t("pageShell.experts.title")}
       subtitle={t("pageShell.experts.subtitle")}
+      actions={
+        currentUser?.company_auth_mode === "client" &&
+        userCanAny(currentUser, PERM.skillPackages) &&
+        (activeTab === "my" || activeTab === "library") ? (
+          <ContentUpdateDrawer />
+        ) : null
+      }
     >
       <Tabs
+        className={styles.catalogTabs}
+        tabBarGutter={isMobile ? 0 : undefined}
         activeKey={activeTab}
         onChange={(k) => setActiveTab(k as TabKey)}
         items={[
@@ -855,7 +855,9 @@ export default function ExpertsPage() {
             key: "teams",
             label: (
               <TabLabel icon={Users}>
-                {t("experts.myTeams")}
+                <span className={styles.teamsLabel}>
+                  {t("experts.myTeams")}
+                </span>
                 <span className={styles.tabBetaBadge}>
                   {t("experts.teams.betaBadge")}
                 </span>

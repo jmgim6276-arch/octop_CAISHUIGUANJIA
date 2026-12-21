@@ -98,7 +98,7 @@ function BrandingPreview() {
           <section className="preview-example" aria-label="聊天欢迎页预览">
             <h2>聊天欢迎页</h2>
             <div className="preview-example-content">
-              <WelcomeScreen onPromptClick={() => {}} quickCards={[]} />
+              <WelcomeScreen agent={null} />
             </div>
           </section>
           <section className="preview-example" aria-label="空列表预览">

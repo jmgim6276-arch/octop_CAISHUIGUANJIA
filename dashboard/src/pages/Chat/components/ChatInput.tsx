@@ -1,4 +1,6 @@
 import {
+  type ReactNode,
+  useLayoutEffect,
   useState,
   useRef,
   useCallback,
@@ -37,6 +39,7 @@ import ChatInputPreviewBar from "./ChatInputPreviewBar";
 import ChatInputActionsRow from "./ChatInputActionsRow";
 import ChatQueuedMessages from "./ChatQueuedMessages";
 import { useVoiceInput } from "../../../hooks/useVoiceInput";
+import { composerDraftScope } from "../hooks/composerDraftScope";
 import { useChatAttachments } from "../hooks/useChatAttachments";
 import { onSteerRestore } from "../hooks/chatStore";
 import { useSlashMentionInput } from "../hooks/useSlashMentionInput";
@@ -71,6 +74,7 @@ import styles from "../index.module.less";
 
 /** Imperative handle exposed via ref for programmatic text injection. */
 export interface ChatInputHandle {
+  getDraft: () => string;
   setPrefillText: (text: string) => void;
   setPrefillComposer: (text: string, attachments?: ChatAttachment[]) => void;
   focusComposer: () => void;
@@ -83,6 +87,10 @@ interface ChatInputProps {
     overrides?: { selectedConnectors: string[] },
   ) => void | boolean;
   draftOwnerId?: number;
+  customerId?: string | null;
+  customerControl?: ReactNode;
+  onSwitchAgent?: (agentId: string) => void;
+  switchableAgents?: ChatAgentOption[];
   canRequestConnector?: boolean;
   /** Queue a message while the current turn is still streaming. */
   onQueue?: (item: EnqueueChatItemInput) => "ok" | "empty" | "full";
@@ -160,6 +168,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     {
       onSend,
       draftOwnerId,
+      customerId,
+      customerControl,
+      switchableAgents,
+      onSwitchAgent,
       canRequestConnector,
       onQueue,
       queuedItems = [],
@@ -240,15 +252,22 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       !isPwaDisplay() &&
       (isMobile || needsComposerVisualViewportFix());
     useKeepInVisualViewport(shellRef, keepComposerInView);
-    const draftAgentId =
-      draftOwnerId != null && agentId
-        ? JSON.stringify([draftOwnerId, agentId])
-        : agentId;
+    // Keep legacy unassigned drafts readable. A customer has a separate draft
+    // and a separate paused authorization request, even within one thread.
+    const draftAgentId = composerDraftScope(draftOwnerId, agentId, customerId);
     const scope =
       agentId && draftOwnerId != null
         ? "kxcz:connector-request:" +
-          JSON.stringify([draftOwnerId, agentId, threadId ?? null])
+          JSON.stringify([
+            draftOwnerId,
+            agentId,
+            threadId ?? null,
+            ...(customerId ? [customerId] : []),
+          ])
         : "";
+    const composerKey = JSON.stringify([draftAgentId, threadId]);
+    const draftScope = useMemo(() => ({ key: composerKey }), [composerKey]);
+    const activeScope = useRef(draftScope);
     const [pause, setPause] = useState<{
       scope: string;
       text: string;
@@ -274,7 +293,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     }, []);
 
     const textRef = useRef(text);
-    useEffect(() => {
+    useLayoutEffect(() => {
       textRef.current = text;
     }, [text]);
     // Text that existed before the current voice session started; the session's
@@ -299,6 +318,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       stop: stopVoice,
       toggle: toggleVoice,
     } = useVoiceInput({
+      scope: composerKey,
       onStart: () => {
         voiceBaselineRef.current = textRef.current;
       },
@@ -323,13 +343,14 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       handleDragLeave,
       handleDragOver,
       handleDrop,
-    } = useChatAttachments(agentId);
+    } = useChatAttachments(agentId, composerKey);
 
     // Expose an imperative handle so the parent can push a new prefill without
     // triggering a prop change that would cause a re-render cascade.
     useImperativeHandle(
       ref,
       () => ({
+        getDraft: () => textRef.current,
         setPrefillText: (newText: string) => {
           userHasEditedRef.current = false;
           ignoreInitialTextRef.current = null;
@@ -381,9 +402,27 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // Only fires when initialText actually changes AND the user hasn't started
     // editing yet (prevents overwriting mid-edit content).
     const prevInitialTextRef = useRef(initialText);
-    const prevComposerKeyRef = useRef(
-      `${draftAgentId ?? ""}:${threadId ?? ""}`,
+    const draftFiles = useRef(new Map<string, ChatAttachment[]>());
+    const filesRef = useRef(attachments);
+    useLayoutEffect(() => {
+      filesRef.current = attachments;
+    }, [attachments]);
+
+    // Flush before the next scope renders, including switches inside the 250 ms
+    // typing debounce. Signed file URLs stay in memory for this mount only.
+    useLayoutEffect(
+      () => () => {
+        if (draftAgentId)
+          writeInputDraft(draftAgentId, threadId, textRef.current);
+        if (filesRef.current.length && draftAgentId) {
+          draftFiles.current.set(composerKey, filesRef.current);
+        } else {
+          draftFiles.current.delete(composerKey);
+        }
+      },
+      [composerKey, draftAgentId, threadId],
     );
+
     useEffect(() => {
       if (
         ignoreInitialTextRef.current !== null &&
@@ -416,23 +455,24 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       }
     }, [initialText]);
 
-    // Restore per-thread draft when switching conversations or remounting.
-    useEffect(() => {
-      const composerKey = `${draftAgentId ?? ""}:${threadId ?? ""}`;
-      if (composerKey === prevComposerKeyRef.current) return;
-      prevComposerKeyRef.current = composerKey;
+    useLayoutEffect(() => {
+      if (draftScope === activeScope.current) return;
+      activeScope.current = draftScope;
       userHasEditedRef.current = false;
       ignoreInitialTextRef.current = null;
-      prevInitialTextRef.current = "";
+      prevInitialTextRef.current = initialText;
       setPause(undefined);
-      setText(readInputDraft(draftAgentId, threadId));
-      const pendingAttachments = consumePendingPrefillAttachments();
-      if (pendingAttachments.length > 0) {
-        restoreAttachments(pendingAttachments);
-      } else {
-        clearAttachments();
-      }
+      setPolishing(false);
+      textRef.current = readInputDraft(draftAgentId, threadId);
+      setText(textRef.current);
+      const pending = consumePendingPrefillAttachments();
+      const next = pending.length
+        ? pending
+        : draftFiles.current.get(draftScope.key);
+      if (next?.length) restoreAttachments(next);
+      else clearAttachments();
     }, [
+      draftScope,
       draftAgentId,
       threadId,
       initialText,
@@ -443,7 +483,14 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // Resume a paused draft only. Never restore consent or auto-dispatch after
     // navigation, an OAuth redirect, or a reload. Recheck the live account list.
     useEffect(() => {
-      if (!canConnect || !agentId || !text || pause?.scope === scope) return;
+      if (
+        !canConnect ||
+        !agentId ||
+        !text ||
+        text !== textRef.current ||
+        pause?.scope === scope
+      )
+        return;
       const restored = restoreConnectionPause(scope, text, agentId);
       if (restored) {
         const kinds = requestedConnectorKinds(text);
@@ -643,6 +690,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     const resetComposerAfterSubmit = useCallback(
       (prevHeight: number, submittedText: string) => {
+        textRef.current = "";
+        filesRef.current = [];
         setText("");
         writeInputDraft(draftAgentId, threadId, "");
         dismissPause();
@@ -676,10 +725,12 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       ],
     );
 
+    const inputBusy = recording || transcribing || uploading;
     const submitTurn = useCallback(
       (authorized?: string[]) => {
         const trimmed = text.trim();
-        if ((!trimmed && attachments.length === 0) || disabled) return;
+        if ((!trimmed && attachments.length === 0) || disabled || inputBusy)
+          return;
         let wireText = materializeSkillSlashes(trimmed, skillTokenRefs).trim();
         const slashItem = matchSlashCommand(wireText);
         if (slashItem && slashItem.spec.client_action !== "none") {
@@ -757,6 +808,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         attachments,
         onSend,
         onQueue,
+        inputBusy,
         disabled,
         isStreaming,
         holdSend,
@@ -845,6 +897,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       },
       [
         onReclaimQueued,
+        modal,
         restoreAttachments,
         text,
         attachments.length,
@@ -922,6 +975,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       setPolishing(true);
       try {
         const result = await agentChatApi.polish(agentId, draft, selectedModel);
+        if (draftScope !== activeScope.current || textRef.current !== text)
+          return;
         const polished = stripThinkingTags(result.text?.trim() ?? "");
         if (!polished) {
           antMessage.error(t("chat.polish.emptyResult"));
@@ -941,9 +996,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           err instanceof Error ? err.message : t("chat.polish.failed"),
         );
       } finally {
-        setPolishing(false);
+        if (draftScope === activeScope.current) setPolishing(false);
       }
     }, [
+      draftScope,
+      antMessage,
       text,
       agentId,
       polishing,
@@ -955,7 +1012,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     ]);
 
     const canSend = Boolean(
-      (text.trim() || attachments.length > 0) && !disabled,
+      (text.trim() || attachments.length > 0) && !disabled && !inputBusy,
     );
     const showDrop = dragOver || nativeDropActive;
 
@@ -1117,6 +1174,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           )}
 
           <ChatInputActionsRow
+            customerControl={customerControl}
+            switchableAgents={switchableAgents}
+            onSwitchAgent={onSwitchAgent}
             isMobile={isMobile}
             isStreaming={isStreaming || holdSend}
             isTeam={isTeam}

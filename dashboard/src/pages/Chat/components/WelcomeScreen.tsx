@@ -1,8 +1,13 @@
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { FileText, UsersRound } from "lucide-react";
 import { BRAND } from "../../../config/brand";
-import { useWelcomeQuickCardsLayout } from "../hooks/useWelcomeQuickCardsLayout";
-import WelcomeQuickCards, { WelcomeQuickCardProbe } from "./WelcomeQuickCards";
-import styles from "../index.module.less";
+import type { OctopAgent } from "../../../context/AgentContext";
+import { withExpertMention } from "../utils/expertMention";
+import ExpertAgentAvatar from "./ExpertAgentAvatar";
+import { ExpertIcon } from "../../Experts/components/iconForName";
+import { useWorkbenchLabels } from "./workbenchLabels";
+import styles from "./Workbench.module.less";
 
 export interface WelcomeQuickCard {
   title: string;
@@ -15,91 +20,119 @@ export interface WelcomeQuickCard {
 }
 
 interface WelcomeScreenProps {
-  onPromptClick: (text: string, options?: { prefill?: boolean }) => void;
-  agentName?: string | null;
+  agent: OctopAgent | null;
+  customerName?: string | null;
   welcomeSuffix?: string | null;
-  quickCards: WelcomeQuickCard[];
-  hideMascot?: boolean;
   isTeam?: boolean;
 }
 
 export default function WelcomeScreen({
-  onPromptClick,
-  agentName,
+  agent,
+  customerName,
   welcomeSuffix,
-  quickCards,
-  hideMascot = false,
-  isTeam = false,
+  isTeam,
 }: WelcomeScreenProps) {
   const { t } = useTranslation();
-  const {
-    welcomeRef,
-    headingRef,
-    sectionTitleRef,
-    probeRef,
-    expanded,
-    setExpanded,
-    cards,
-    showToggle,
-    autoHideMascot,
-  } = useWelcomeQuickCardsLayout(quickCards);
-
-  const showMascot = !hideMascot && !autoHideMascot;
-
+  const labels = useWorkbenchLabels();
+  const title = customerName
+    ? labels.forCustomer(customerName)
+    : agent?.name?.trim() || labels.title;
+  const description =
+    welcomeSuffix ||
+    (isTeam ? t("chatWelcome.descriptionWithTeamSuffix") : null);
   return (
-    <div className={styles.welcome} ref={welcomeRef}>
-      <div className={styles.welcomeInner}>
-        <div className={styles.welcomeHeading} ref={headingRef}>
-          {showMascot && (
-            <img
-              className={styles.welcomeMascot}
-              src={BRAND.icon}
-              alt={BRAND.companyName}
-              draggable={false}
-            />
-          )}
-          <h1 className={styles.welcomeTitle}>
-            {isTeam
-              ? t("chatWelcome.teamHeading", {
-                  name: agentName?.trim() || t("chatWelcome.teamNameFallback"),
-                })
-              : t("chatWelcome.greeting")}
-          </h1>
-          <p className={styles.welcomeSubtitle}>
-            {isTeam ? (
-              <span className={styles.welcomeSubtitleText}>
-                {welcomeSuffix ?? t("chatWelcome.descriptionWithTeamSuffix")}
-              </span>
-            ) : agentName ? (
-              <>
-                <span className={styles.welcomeAgentLine}>
-                  <span className={styles.welcomeAgentMention}>
-                    @{agentName}
-                  </span>
-                </span>
-                <span className={styles.welcomeSubtitleText}>
-                  {welcomeSuffix ?? t("chatWelcome.descriptionWithAgentSuffix")}
-                </span>
-              </>
-            ) : (
-              t("chatWelcome.description")
-            )}
-          </p>
-        </div>
-
-        {quickCards.length > 0 && (
-          <WelcomeQuickCards
-            cards={cards}
-            showToggle={showToggle}
-            expanded={expanded}
-            onToggle={() => setExpanded((prev) => !prev)}
-            onPromptClick={onPromptClick}
-            sectionTitleRef={sectionTitleRef}
+    <header className={styles.welcome}>
+      <h1>
+        {!customerName && !agent && (
+          <img
+            src={BRAND.icon}
+            width={34}
+            height={34}
+            alt={BRAND.companyName}
+            draggable={false}
           />
         )}
-      </div>
+        {!customerName &&
+          agent?.name &&
+          (isTeam ? (
+            <UsersRound size={25} aria-hidden />
+          ) : (
+            <ExpertAgentAvatar
+              iconName={agent.icon_name}
+              iconUrl={agent.icon_url}
+              color={agent.color}
+              size={34}
+              iconSize={20}
+            />
+          ))}
+        <span>{title}</span>
+      </h1>
+      {description && <p>{description}</p>}
+    </header>
+  );
+}
 
-      {quickCards.length > 0 && <WelcomeQuickCardProbe probeRef={probeRef} />}
+export function ExpertShortcuts({
+  cards,
+  onChoose,
+  canManageTeam,
+  compact,
+}: {
+  cards: WelcomeQuickCard[];
+  onChoose: (text: string) => void;
+  canManageTeam: boolean;
+  compact: boolean;
+}) {
+  const labels = useWorkbenchLabels();
+  const { t } = useTranslation();
+  const visible = cards.filter(
+    (card) => card.title.trim() && card.prompt.trim(),
+  );
+  if (!visible.length && !canManageTeam) return null;
+  const list = (
+    <div className={styles.suggestions}>
+      {canManageTeam && (
+        <Link to="/experts?tab=teams">
+          <UsersRound size={17} aria-hidden />
+          {labels.team}
+        </Link>
+      )}
+      {visible.map((card, index) => (
+        <button
+          type="button"
+          key={index}
+          title={card.description}
+          onClick={() =>
+            onChoose(
+              card.expertName
+                ? withExpertMention(card.prompt, card.expertName)
+                : card.prompt,
+            )
+          }
+        >
+          {card.icon_name || card.icon_url ? (
+            <ExpertIcon
+              iconUrl={card.icon_url}
+              iconName={card.icon_name}
+              size={17}
+            />
+          ) : (
+            <FileText size={17} aria-hidden />
+          )}
+          <span>
+            {card.title}
+            {card.expertName && <small>@{card.expertName}</small>}
+          </span>
+        </button>
+      ))}
     </div>
+  );
+  return compact ? (
+    <details className={styles.expertTasks}>
+      <summary>{labels.expertTasks}</summary>
+      {list}
+    </details>
+  ) : (
+    <section aria-label={t("chatWelcome.promptSectionTitle")}>{list}</section>
   );
 }

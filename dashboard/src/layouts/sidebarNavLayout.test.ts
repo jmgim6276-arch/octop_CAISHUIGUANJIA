@@ -32,21 +32,31 @@ function catalog() {
 describe("sidebarNavLayout", () => {
   it("keeps the default catalog when no layout is saved", () => {
     const sections = catalog();
-    expect(sectionsFromLayout(sections, null)).toBe(sections);
+    expect(
+      sectionsFromLayout(sections, null).flatMap((s) =>
+        s.items.map((item) => item.key),
+      ),
+    ).not.toContain("connectors");
     const editor = editorFromCatalog(sections, null);
     expect(editor.ungrouped).toEqual([
       "chat",
+      "conversations",
       "experts",
       "customers",
+      "resources",
       "tasks",
-      "token-usage",
+      "deliverables",
     ]);
     expect(editor.groups.map((group) => group.id)).toEqual([
       "settings",
       "control",
       "admin",
     ]);
-    expect(editor.hidden).toEqual([]);
+    expect(editor.hidden).toEqual([
+      "connectors",
+      "skill-packages",
+      "knowledge-bases",
+    ]);
   });
 
   it("omits empty groups and hidden items from the sidebar", () => {

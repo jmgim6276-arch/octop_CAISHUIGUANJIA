@@ -54,10 +54,16 @@ export function useChatComposerResources(
   stickyConversationMode?: ConversationMode | null,
   stickyHitlPolicy?: HitlSessionPolicy | null,
   initialTaskKnowledge?: { agentId: string; userId: number; id: string | null },
+  customerId?: string | null,
 ) {
   const user = useCurrentUser();
   const currentUserId = user?.id ?? null;
   const { agents } = useAgent();
+  const resourceKey =
+    customerId && resolvedAgentId
+      ? JSON.stringify([currentUserId, resolvedAgentId, customerId])
+      : resolvedAgentId;
+  const currentResource = useRef(resourceKey);
   const expert = agents.find((item) => item.agent_id === resolvedAgentId);
   const expertDefaultMode = parseConversationMode(
     expert?.config?.conversation_mode,
@@ -130,12 +136,14 @@ export function useChatComposerResources(
 
   useEffect(() => {
     composerTouchedRef.current = false;
-    // Selections are remembered per expert (localStorage below); never carry
-    // the previous expert's in-memory selection across the switch. Connectors
-    // get the same reset so their per-agent saved prefs resolve cleanly.
+    // Never carry an explicit task library or connection to another customer.
+    if (resourceKey !== currentResource.current) {
+      taskKnowledgeRef.current = undefined;
+      currentResource.current = resourceKey;
+    }
     setSelectedKnowledgeBaseIds([]);
     setSelectedConnectors([]);
-  }, [resolvedAgentId]);
+  }, [resourceKey]);
 
   useEffect(() => {
     if (isNewSession) composerTouchedRef.current = false;
@@ -247,17 +255,13 @@ export function useChatComposerResources(
           const allowed = new Set(options.map((o) => o.mcp_server_name));
           const defaults = withDefaultOpenKnowledgeBases(
             options.filter((o) => o.default_open).map((o) => o.mcp_server_name),
-            expertMcpServers ?? [],
+            expertMcpKey ? expertMcpKey.split("\0") : [],
           );
           setSelectedConnectors((prev) =>
             resolveInitialConnectors({
               prev,
-              saved: resolvedAgentId
-                ? loadSavedConnectors(resolvedAgentId)
-                : [],
-              hasSaved: resolvedAgentId
-                ? hasSavedConnectors(resolvedAgentId)
-                : false,
+              saved: resourceKey ? loadSavedConnectors(resourceKey) : [],
+              hasSaved: resourceKey ? hasSavedConnectors(resourceKey) : false,
               defaults,
               allowed,
               ignorePrev: isNewSession && !composerTouchedRef.current,
@@ -279,6 +283,7 @@ export function useChatComposerResources(
   }, [
     resolvedAgentId,
     currentUserId,
+    resourceKey,
     isNewSession,
     expertMcpKey,
     teamHost,
@@ -351,17 +356,17 @@ export function useChatComposerResources(
             : ownedDefaults;
           const defaults = withDefaultOpenKnowledgeBases(
             bridgeDefaults,
-            (expertKnowledgeBaseIds ?? []).filter((id) => allowed.has(id)),
+            (expertKbKey ? expertKbKey.split("\0") : []).filter((id) =>
+              allowed.has(id),
+            ),
           );
           setSelectedKnowledgeBaseIds((previous) => {
             const base = resolveInitialConnectors({
               // resolver is selection-generic (string ids)
               prev: previous,
-              saved: resolvedAgentId
-                ? loadSavedKnowledgeBaseIds(resolvedAgentId)
-                : [],
-              hasSaved: resolvedAgentId
-                ? hasSavedKnowledgeBaseIds(resolvedAgentId)
+              saved: resourceKey ? loadSavedKnowledgeBaseIds(resourceKey) : [],
+              hasSaved: resourceKey
+                ? hasSavedKnowledgeBaseIds(resourceKey)
                 : false,
               defaults,
               allowed,
@@ -388,6 +393,7 @@ export function useChatComposerResources(
   }, [
     resolvedAgentId,
     currentUserId,
+    resourceKey,
     isNewSession,
     expertKbKey,
     teamHost,
@@ -466,9 +472,9 @@ export function useChatComposerResources(
       }
       composerTouchedRef.current = true;
       setSelectedConnectors(names);
-      if (resolvedAgentId) saveConnectors(resolvedAgentId, names);
+      if (resourceKey) saveConnectors(resourceKey, names);
     },
-    [resolvedAgentId, teamHost],
+    [resourceKey, teamHost],
   );
 
   const handleKnowledgeBaseIdsChange = useCallback(
@@ -480,9 +486,9 @@ export function useChatComposerResources(
       composerTouchedRef.current = true;
       taskKnowledgeRef.current = undefined;
       setSelectedKnowledgeBaseIds(ids);
-      if (resolvedAgentId) saveKnowledgeBaseIds(resolvedAgentId, ids);
+      if (resourceKey) saveKnowledgeBaseIds(resourceKey, ids);
     },
-    [resolvedAgentId, teamHost],
+    [resourceKey, teamHost],
   );
 
   const handleModelChange = useCallback(

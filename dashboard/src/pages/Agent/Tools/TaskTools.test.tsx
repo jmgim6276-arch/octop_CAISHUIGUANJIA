@@ -3,7 +3,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import zh from "../../../locales/zh.json";
-import TaskTools from "./TaskTools";
+import TaskTools, { CommonTasks } from "./TaskTools";
 
 vi.unmock("react-i18next");
 
@@ -18,7 +18,10 @@ const mock = vi.hoisted(() => ({
   bases: vi.fn(),
   capability: vi.fn(),
 }));
-vi.mock("react-router-dom", () => ({ useNavigate: () => mock.navigate }));
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => mock.navigate,
+  useLocation: () => ({ state: null }),
+}));
 vi.mock("../../../api/modules/agentTools", () => ({
   agentToolsApi: { get: mock.get, patch: mock.patch },
 }));
@@ -138,7 +141,10 @@ describe("TaskTools", () => {
     mock.draft.mockReturnValue("上一次的内容");
     start();
     await choose("准备经营月报");
-    expect(mock.draft).toHaveBeenCalledWith("expert-A", null);
+    expect(mock.draft).toHaveBeenCalledWith(
+      JSON.stringify([7, "expert-A"]),
+      null,
+    );
     expect(mock.navigate).not.toHaveBeenCalled();
     await choose("追加到草稿");
     expectDraft("上一次的内容\n\n" + zh.toolSettings.tasks.report.prompt);
@@ -203,5 +209,58 @@ describe("TaskTools", () => {
     expect(invoice.closest("button")).toBeDisabled();
     fireEvent.click(invoice);
     expect(mock.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("workbench task shortcuts", () => {
+  function renderShortcuts(text = "") {
+    const composer = { draft: vi.fn(() => text), apply: vi.fn() };
+    const settings = vi.fn();
+    render(
+      <I18nextProvider i18n={lang}>
+        <CommonTasks
+          agentId="expert-A"
+          settings={settings}
+          composer={composer}
+          skills={[]}
+          loadingSkills={false}
+        />
+      </I18nextProvider>,
+    );
+    return { composer, settings };
+  }
+  it("uses the customer-specific editor and asks before appending, without navigation", async () => {
+    const { composer } = renderShortcuts("现有客户草稿");
+    await choose(zh.toolSettings.tasks.invoice.title);
+    expect(composer.apply).not.toHaveBeenCalled();
+    expect(mock.draft).not.toHaveBeenCalled();
+    await choose(zh.toolSettings.tasks.append);
+    expect(composer.apply).toHaveBeenCalledWith(
+      "现有客户草稿\n\n" + zh.toolSettings.tasks.invoice.prompt,
+      null,
+    );
+    expect(mock.navigate).not.toHaveBeenCalled();
+  });
+  it("only attaches an explicitly selected knowledge base to this draft", async () => {
+    const { composer } = renderShortcuts();
+    await choose(zh.toolSettings.tasks.policy.title);
+    expect(composer.apply).not.toHaveBeenCalled();
+    await choose("乙公司");
+    expect(composer.apply).toHaveBeenCalledWith(
+      zh.toolSettings.tasks.policy.prompt,
+      "kb2",
+    );
+    expect(mock.navigate).not.toHaveBeenCalled();
+  });
+  it("does not bypass disabled tools or silently re-enable them", async () => {
+    mock.get.mockResolvedValueOnce({
+      tools: tools.map((tool) => ({ ...tool, enabled: false })),
+    });
+    const { composer, settings } = renderShortcuts();
+    await choose(zh.toolSettings.tasks.contract.title);
+    await choose(zh.toolSettings.tasks.viewSettings);
+    expect(settings).toHaveBeenCalledWith("read_file");
+    expect(composer.apply).not.toHaveBeenCalled();
+    expect(mock.patch).not.toHaveBeenCalled();
   });
 });

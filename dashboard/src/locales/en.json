@@ -136,6 +136,32 @@
     "remarkConfirm": "Record manual confirmation"
   },
   "contentUpdates": {
+    "companySource": "Company library",
+    "details": "Changes by item",
+    "detailsUnavailable": "Item details are unavailable. Check again or review the release notes before installing the full release.",
+    "noItemChanges": "No changes to skills, skill packages or experts.",
+    "hasUpdate": "Update available",
+    "sourceUpdated": "Source updated",
+    "sourceRemoved": "Source to be removed",
+    "willRemove": "To be removed",
+    "belongsTo": "Part of {{names}}",
+    "separator": ", ",
+    "groups": {
+      "skill": "Skills · {{count}}",
+      "package": "Skill packages · {{count}}",
+      "expert": "Experts · {{count}}"
+    },
+    "actions": {
+      "added": "Added",
+      "updated": "Updated",
+      "removed": "Removed"
+    },
+    "reasons": {
+      "metadata": "Name, description or settings changed",
+      "files": "Content files changed",
+      "members": "Included skills or packages changed",
+      "dependencies": "Linked skills or packages were updated"
+    },
     "reminder": "Company skills and experts have an update ({{version}})",
     "goToPackages": "Open skill package updates",
     "dismissReminder": "Dismiss for this session",
@@ -438,7 +464,7 @@
     "cronJobs": "Cron Jobs",
     "terminal": "Terminal AI+",
     "remoteBrowser": "Browser AI+",
-    "workbench": "Workbench",
+    "workbench": "Terminal & browser",
     "remoteDesktop": "Remote Desktop",
     "agent": "Agent",
     "skills": "Skills",
@@ -502,7 +528,10 @@
     "saveFailed": "Could not save the navigation layout",
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
-    "customers": "Customers"
+    "customers": "Customers",
+    "home": "Home",
+    "resources": "Tools & resources",
+    "deliverables": "Deliverables"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -520,7 +549,7 @@
     "iconNamePlaceholder": "Select an icon",
     "iconUrl": "Custom icon URL",
     "iconUrlPlaceholder": "https://example.com/icon.png",
-    "fromSkillHub": "Import from Market",
+    "fromSkillHub": "Import from SkillHub",
     "fromSkillHubHint": "Import a SkillHub skillset as a new skill package.",
     "addAsPackage": "Add as package",
     "empty": "No skill packages yet",
@@ -978,7 +1007,6 @@
       "unpublishFailed": "Failed to unpublish template",
       "listTitle": "Published by users ({{count}})",
       "listHint": "Templates published by users on this instance. Click Install to create your own private expert.",
-      "emptyHint": "No user-published templates yet. On My Experts, click the upload icon on a card to publish one.",
       "by": "by {{name}}",
       "install": "Install",
       "installTitle": "Install \"{{name}}\"",
@@ -1040,8 +1068,8 @@
     "totalAgents": "{{count}} expert(s)",
     "searchPlaceholder": "Search experts",
     "searchEmpty": "No matching experts",
-    "totalLibrary": "{{count}} built-in expert(s)",
-    "totalMarket": "{{count}} market expert(s)",
+    "totalLibrary": "{{count}} built-in templates. Experts you create appear in My Experts.",
+    "totalMarket": "{{count}} SkillHub community templates. Experts you create appear in My Experts.",
     "addFromLibrary": "+ Add from Built-in",
     "newExpert": "New expert",
     "emptyMyExperts": "No experts yet",
@@ -1095,7 +1123,7 @@
     "emptyLibrary": "No built-in experts available",
     "emptyLibraryHint": "Please ask your administrator to configure built-in experts.",
     "marketLoadFailed": "Failed to load the expert market",
-    "marketBackendMissing": "The backend has not loaded the Expert Market API yet. Restart Octop or confirm it is running this updated code.",
+    "marketBackendMissing": "Expert Market is unavailable. Try again later or choose a template from Built-in Experts.",
     "marketSearchPlaceholder": "Search expert market",
     "sceneAll": "All",
     "scenes": {
@@ -1323,7 +1351,7 @@
     "skillFilesEditHint": "Edit SKILL.md, or add skills from the marketplace or another expert.",
     "addSkill": "Add skill",
     "addSkillTitle": "Choose a skill",
-    "addSkillFromHub": "Skill marketplace",
+    "addSkillFromHub": "SkillHub",
     "addSkillFromAgent": "From another expert",
     "pickSkill": "Select",
     "skillAlreadySelected": "Selected",
@@ -2049,7 +2077,12 @@
     "historyRetry": "Retry",
     "creatingSession": "Creating session…",
     "resizePopup": "Resize window",
-    "unreadMessages": "Unread messages"
+    "unreadMessages": "Unread messages",
+    "composerAttach": "Add attachment",
+    "composerAgent": "Choose an expert or team",
+    "composerMention": "Mention an expert",
+    "composerVoice": "Voice input mode",
+    "composerVoiceClick": "Click to start and click again to stop"
   },
   "tools": {
     "unknown": "Unknown tool",
@@ -2515,8 +2548,10 @@
     "categories": "Categories",
     "homepage": "Homepage",
     "searchSkillHub": "Search skill name, description or category...",
-    "skillHub": "SkillHub",
-    "skillHubCommunityNote": "All skills in this marketplace come from the SkillHub community",
+    "skillHub": "SkillHub website",
+    "skillHubCommunityNote": "Community skills install on the selected expert. Company updates do not manage them.",
+    "skillHubPackageNote": "Community skills are added to this package. Company updates do not manage them.",
+    "skillHubPickNote": "Select community skills now. They will install when you create the expert.",
     "rankingRecommended": "For You",
     "rankingTrending": "Trending",
     "rankingHot": "Top Downloads",
@@ -7461,7 +7496,12 @@
     "readFullExcerpt": "Read full excerpt",
     "sourceText": "Read original message",
     "interrupted": "Interrupted response",
-    "timeRange": "Time range"
+    "timeRange": "Time range",
+    "choose": "Select customer",
+    "switchTitle": "Change the customer for this conversation?",
+    "switchDetail": "Existing messages will remain in this conversation. Confirm you can continue using this context before switching customers.",
+    "clearSelection": "No customer",
+    "switchTo": "Switch to {{name}}"
   },
   "companyAccounts": {
     "title": "Customer accounts",
@@ -7856,5 +7896,50 @@
     "loginPending": "Pending configuration",
     "builtinLoginHint": "Sign in with your own username and password; reset your password using your verified phone.",
     "providerPendingHint": "Company identity integration and verification are pending. Local login and automatic account merging remain disabled."
+  },
+  "conversations": {
+    "title": "All conversations",
+    "records": "Task history",
+    "all": "All",
+    "pending": "Needs input",
+    "running": "Running",
+    "completed": "Completed",
+    "interrupted": "Interrupted",
+    "idle": "No result yet",
+    "search": "Search tasks, customers or experts",
+    "source": "Source",
+    "sources": "All sources",
+    "team": "Teams",
+    "expert": "Experts",
+    "cloud": "Cloud",
+    "more": "Load more",
+    "empty": "No matching conversations",
+    "loadFailed": "Could not load conversations",
+    "menu": "Conversation actions",
+    "fork": "Create branch",
+    "unnamed": "Untitled conversation",
+    "busy": "Respond to the pending request or wait for the task to finish",
+    "removeFilter": "Clear filters",
+    "customer": "Customer filter",
+    "new": "New conversation",
+    "cloudFailed": "Some cloud conversations could not be loaded",
+    "status": "Task status"
+  },
+  "resources": {
+    "skillNote": "Review the selected expert’s skills or add one from SkillHub.",
+    "assigned": "Assigned packages",
+    "tools": "Tool permissions"
+  },
+  "delivery": {
+    "search": "Search files, conversations or experts",
+    "source": "Source conversation",
+    "empty": "No deliverables yet",
+    "noResults": "No matching files",
+    "failure": "Unable to load deliverables",
+    "count": "{{count}} files",
+    "retry": "Retry",
+    "note": "View files generated on this device. Open the original conversation to continue.",
+    "older": "Earlier versions",
+    "more": "Load more"
   }
 }

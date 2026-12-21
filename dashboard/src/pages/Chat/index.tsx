@@ -64,8 +64,16 @@ import MessageList from "./components/MessageList";
 import ChatInput, { type ChatInputHandle } from "./components/ChatInput";
 import CustomerSelector from "../Customers/CustomerSelector";
 import { isBridgeAgentId } from "../../utils/remoteExpert";
-import { rememberChatModel } from "../Customers/selection";
-import WelcomeScreen from "./components/WelcomeScreen";
+import {
+  rememberChatModel,
+  selectCustomer,
+  selectedCustomer,
+} from "../Customers/selection";
+import WelcomeScreen, { ExpertShortcuts } from "./components/WelcomeScreen";
+import RecentTasks from "./components/RecentTasks";
+import TaskDetails from "./components/TaskDetails";
+import { CommonTasks } from "../Agent/Tools/TaskTools";
+import workStyles from "./components/Workbench.module.less";
 import AgentNotReadyScreen from "./components/AgentNotReadyScreen";
 import ModelConfigEmpty from "./components/ModelConfigEmpty";
 import AgentProfileDrawer from "../../components/AgentProfileDrawer";
@@ -112,7 +120,7 @@ import { useHistoryMigration } from "./hooks/useHistoryMigration";
 import HistoryMigrationBanner from "./components/HistoryMigrationBanner";
 import { apiErrorMessage } from "../../utils/apiError";
 import PwaInstallPrompt from "../../components/PwaInstallPrompt";
-import { promptNeedsUserInput } from "../../utils/quickInputPrefill";
+
 import { OPEN_NAV_RECORDS_EVENT } from "../../layouts/chatHistoryRail";
 import {
   usePluginToolUis,
@@ -175,7 +183,10 @@ function ChatPageInner() {
   // on subsequent visits or page refreshes.
   useEffect(() => {
     if (prefillInputRef.current) {
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: {},
+      });
     }
     // Only run once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -193,9 +204,12 @@ function ChatPageInner() {
     if (val && val !== prefillInputRef.current) {
       prefillInputRef.current = val;
       chatInputRef.current?.setPrefillText(val);
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: {},
+      });
     }
-  }, [location.state, location.pathname, navigate]);
+  }, [location.state, location.pathname, location.search, navigate]);
 
   const activeThreadId = threadId || null;
 
@@ -217,6 +231,28 @@ function ChatPageInner() {
     activeAgent !== null && activeAgent.config?.enable_trajectory !== false;
   const sharedExpertViewer = isSharedExpertViewer(activeAgent ?? {});
   const isTeamChat = isTeamAgent(activeAgent);
+  const customerAgentId =
+    !sharedExpertViewer && resolvedAgentId && !isBridgeAgentId(resolvedAgentId)
+      ? resolvedAgentId
+      : null;
+  const composerCustomerId = customerAgentId
+    ? new URLSearchParams(location.search).get("customer") ??
+      selectedCustomer(customerAgentId, activeThreadId || "__empty__")
+    : null;
+  const [customerLabel, setCustomerLabel] = useState<{
+    id: string;
+    name: string | null;
+  } | null>(null);
+  const onCustomerName = useCallback(
+    (name: string | null) => {
+      setCustomerLabel(
+        composerCustomerId ? { id: composerCustomerId, name } : null,
+      );
+    },
+    [composerCustomerId],
+  );
+  const customerName =
+    customerLabel?.id === composerCustomerId ? customerLabel?.name : null;
   const [agentProfileOpen, setAgentProfileOpen] = useState(false);
   const [profileAgentId, setProfileAgentId] = useState<string | null>(null);
   const profileAgent = useMemo(() => {
@@ -268,7 +304,7 @@ function ChatPageInner() {
 
   const { quickCards: expertQuickCards, welcomeSuffix } =
     useExpertChatWelcome(activeAgent);
-  const { skills: chatSkills } = useSkills(
+  const { skills: chatSkills, loading: loadingChatSkills } = useSkills(
     chatSkillCatalogAgentId(resolvedAgentId, agentChatReady, agentsLoading),
   );
   const chatSubagents = useChatSubagents(
@@ -594,6 +630,7 @@ function ChatPageInner() {
     composerSession?.conversationMode,
     composerSession?.hitlPolicy,
     location.state?.taskKnowledge,
+    composerCustomerId,
   );
 
   useEffect(() => {
@@ -695,6 +732,18 @@ function ChatPageInner() {
     }
     return list.map(projectChatAgentOption);
   }, [agents, activeAgent?.bridge, activeAgent?.bridge_connection_id]);
+  const switchableAgents = useMemo(() => {
+    if (activeAgent?.bridge || sharedExpertViewer)
+      return chatAgentOptionsPickable;
+    return sidebarAgents
+      .filter((item) => !item.bridge && !isSharedExpertViewer(item))
+      .map(projectChatAgentOption);
+  }, [
+    activeAgent?.bridge,
+    sharedExpertViewer,
+    chatAgentOptionsPickable,
+    sidebarAgents,
+  ]);
   const teamExpertOptions = useMemo(() => {
     if (!isTeamChat) return chatAgentOptionsPickable;
     const ids = new Set(activeAgent?.member_ids ?? []);
@@ -951,19 +1000,20 @@ function ChatPageInner() {
     });
   }, [navigateToAgent, handleConversationModeChange]);
 
-  const handlePromptClick = useCallback(
-    (text: string, options?: { prefill?: boolean }) => {
-      const trimmed = text.trim();
-      if (!trimmed) return;
-      if (options?.prefill || promptNeedsUserInput(text)) {
-        prefillInputRef.current = trimmed;
-        chatInputRef.current?.setPrefillText(trimmed);
-        return;
-      }
-      wrappedHandleSend(trimmed);
-    },
-    [wrappedHandleSend],
-  );
+  function applyTaskDraft(text: string, knowledgeBaseId?: string | null) {
+    const input = chatInputRef.current;
+    if (!input || !text.trim()) return;
+    if (knowledgeBaseId) handleKnowledgeBaseIdsChange([knowledgeBaseId]);
+    prefillInputRef.current = text;
+    input.setPrefillText(text);
+  }
+
+  function chooseExpertTask(text: string) {
+    const original = chatInputRef.current?.getDraft();
+    applyTaskDraft(
+      original && original !== text ? original + "\n\n" + text : text,
+    );
+  }
 
   const handleAcpPermissionSelect = useCallback(
     (permissionMessage: string) => {
@@ -1288,7 +1338,15 @@ function ChatPageInner() {
       !historyError &&
       (historyLoading || !historyHydrated),
   );
-  const showWelcome = !hasMessages && !awaitingThreadHistory;
+  const showWelcome = !hasMessages && !awaitingThreadHistory && !historyError;
+  const showWorkbench =
+    showWelcome &&
+    agentChatReady &&
+    !noAgents &&
+    !(modelsReady && !availableModels.length);
+  const showTaskTools = Boolean(
+    customerAgentId && activeAgent && !isTeamChat && userCan(user, "tools"),
+  );
 
   useEffect(() => {
     if (showWelcome || !agentChatReady || noAgents) {
@@ -1319,6 +1377,40 @@ function ChatPageInner() {
     return name;
   }, [activeSession, t]);
 
+  function selectConversation(sessionId: string, agentId: string) {
+    setActiveAgent(agentId);
+    if (agentId && agentId !== resolvedAgentId) {
+      void octopThreadsApi.rebind(agentId, sessionId).catch(() => {});
+      navigate(
+        "/chat/" +
+          encodeURIComponent(agentId) +
+          "/" +
+          encodeURIComponent(sessionId),
+      );
+      if (isMobile) setSidebarOpen(false);
+      return;
+    }
+    handleSelectSession(sessionId);
+  }
+
+  const taskDetails =
+    activeSession &&
+    !sharedExpertViewer &&
+    resolvedAgentId &&
+    !isBridgeAgentId(resolvedAgentId) ? (
+      <TaskDetails
+        key={activeSession.id}
+        messages={messages}
+        lookups={composerLookups}
+        agentName={activeAgent?.name}
+        isTeam={isTeamChat}
+        customerName={customerName}
+        pending={hasPendingHitlPause}
+        running={isStreaming || membersStillTalking}
+        mobile={isMobile}
+      />
+    ) : null;
+
   const chatSidebarPanel = (
     <ChatSidebarPanel
       isMobile={isMobile}
@@ -1334,16 +1426,7 @@ function ChatPageInner() {
       sessionsLoadingMore={sessionsLoadingMore}
       onLoadMoreSessions={handleLoadMoreSessions}
       onFetchAllSessions={handleFetchAllSessions}
-      onSelectSession={(sessionId, agentId) => {
-        setActiveAgent(agentId);
-        if (agentId && agentId !== resolvedAgentId) {
-          void octopThreadsApi.rebind(agentId, sessionId).catch(() => {});
-          navigate(`/chat/${agentId}/${sessionId}`);
-          if (isMobile) setSidebarOpen(false);
-          return;
-        }
-        handleSelectSession(sessionId);
-      }}
+      onSelectSession={selectConversation}
       onAgentSelect={navigateToAgent}
       onNewChatWithAgent={(agentId) => {
         clearQueued();
@@ -1391,6 +1474,7 @@ function ChatPageInner() {
           <div
             className={[
               styles.chatMain,
+              showWorkbench ? styles.workbenchMain : "",
               turnRailVisible ? styles.chatMainWithTurnRail : "",
             ]
               .filter(Boolean)
@@ -1426,6 +1510,7 @@ function ChatPageInner() {
                 )}
                 {resolvedAgentId && !sharedExpertViewer && (
                   <div className={styles.mobileToolbarRight}>
+                    {taskDetails}
                     <button
                       className={styles.menuBtn}
                       onClick={() => setAgentProfileOpen(true)}
@@ -1479,6 +1564,7 @@ function ChatPageInner() {
             {!isMobile && activeSession && activeSessionTitle && (
               <ChatTitleBar
                 session={activeSession}
+                taskDetails={taskDetails}
                 title={activeSessionTitle}
                 onRename={renameSession}
                 onPin={pinSession}
@@ -1537,11 +1623,9 @@ function ChatPageInner() {
                 <ModelConfigEmpty canConfigure={canConfigureModels} />
               ) : showWelcome ? (
                 <WelcomeScreen
-                  agentName={activeAgent?.name ?? null}
+                  agent={activeAgent}
+                  customerName={customerName}
                   welcomeSuffix={welcomeSuffix}
-                  quickCards={expertQuickCards}
-                  onPromptClick={handlePromptClick}
-                  hideMascot={isStreaming || liveSpeakers.length > 0}
                   isTeam={isTeamChat}
                 />
               ) : (
@@ -1833,15 +1917,7 @@ function ChatPageInner() {
                 </div>
               </div>
             ) : null}
-            {!sharedExpertViewer &&
-              resolvedAgentId &&
-              !isBridgeAgentId(resolvedAgentId) && (
-                <CustomerSelector
-                  disabled={isStreaming || membersStillTalking}
-                  agentId={resolvedAgentId}
-                  sessionId={activeThreadId || "__empty__"}
-                />
-              )}
+
             {user?.company_auth_mode === "client" &&
               !sharedExpertViewer &&
               resolvedAgentId &&
@@ -1884,6 +1960,34 @@ function ChatPageInner() {
               )}
             <ChatInput
               ref={chatInputRef}
+              customerId={composerCustomerId}
+              customerControl={
+                customerAgentId && (
+                  <CustomerSelector
+                    compact
+                    onSelectedNameChange={onCustomerName}
+                    disabled={isStreaming || membersStillTalking}
+                    agentId={customerAgentId}
+                    sessionId={activeThreadId || "__empty__"}
+                  />
+                )
+              }
+              switchableAgents={switchableAgents}
+              onSwitchAgent={
+                !activeThreadId && !isStreaming && !membersStillTalking
+                  ? (agentId) => {
+                      if (agentId === resolvedAgentId) return;
+                      if (customerAgentId)
+                        selectCustomer(
+                          agentId,
+                          "__empty__",
+                          composerCustomerId,
+                        );
+                      clearQueued();
+                      handleNewChatWithAgent(agentId);
+                    }
+                  : undefined
+              }
               onSend={wrappedHandleSend}
               onQueue={enqueueQueued}
               queuedItems={displayQueuedItems}
@@ -1950,6 +2054,53 @@ function ChatPageInner() {
               contextMaxTokens={contextMaxTokens}
               decisionSaved={decisionSaved}
             />
+            {showWorkbench &&
+              !isStreaming &&
+              !membersStillTalking &&
+              !memoryMaintBlocking && (
+                <div className={workStyles.below}>
+                  {showTaskTools && resolvedAgentId && (
+                    <CommonTasks
+                      key={JSON.stringify([
+                        user?.id,
+                        resolvedAgentId,
+                        activeThreadId,
+                        composerCustomerId,
+                      ])}
+                      agentId={resolvedAgentId}
+                      skills={chatSkills}
+                      loadingSkills={loadingChatSkills}
+                      settings={(query) =>
+                        navigate("/personalization/tools", {
+                          state: { taskToolSearch: query },
+                        })
+                      }
+                      composer={{
+                        draft: () => chatInputRef.current?.getDraft() ?? "",
+                        apply: applyTaskDraft,
+                      }}
+                    />
+                  )}
+                  <ExpertShortcuts
+                    key={resolvedAgentId}
+                    cards={expertQuickCards}
+                    onChoose={chooseExpertTask}
+                    canManageTeam={
+                      isTeamChat &&
+                      !sharedExpertViewer &&
+                      !!customerAgentId &&
+                      userCan(user, "experts")
+                    }
+                    compact={showTaskTools}
+                  />
+                  {!sharedExpertViewer && !activeThreadId && user && (
+                    <RecentTasks
+                      customer={composerCustomerId}
+                      onOpen={selectConversation}
+                    />
+                  )}
+                </div>
+              )}
           </div>
 
           <ChatDockPanels

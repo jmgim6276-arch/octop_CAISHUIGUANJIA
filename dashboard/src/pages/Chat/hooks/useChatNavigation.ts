@@ -49,8 +49,11 @@ export function useChatNavigation({
   useLayoutEffect(() => {
     if (!(location.state as { newChat?: boolean } | null)?.newChat) return;
     preferEmptyChatRef.current = true;
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, navigate, location.pathname]);
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: null,
+    });
+  }, [location.state, navigate, location.pathname, location.search]);
 
   useEffect(() => {
     if (!resolvedAgentId) return;
@@ -151,17 +154,12 @@ export function useChatNavigation({
       preferEmptyChatRef.current = false;
       return;
     }
-    if (sessions.length > 0) {
-      const preferred = pickPreferredSession(sessions);
-      if (preferred) {
-        void octopThreadsApi.rebind(agent, preferred.id).catch(() => {});
-        navigate(`/chat/${agent}/${preferred.id}`, { replace: true });
-      }
-    } else if (!routeAgentId) {
+    // A threadless URL always opens the workbench. Only recover a preferred
+    // session below when the URL explicitly requested a missing thread.
+    if (!routeAgentId) {
       navigate(`/chat/${agent}`, { replace: true });
     }
   }, [
-    sessions,
     sessionsLoading,
     threadId,
     resolvedAgentId,

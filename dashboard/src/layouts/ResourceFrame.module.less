@@ -1,0 +1,44 @@
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+.page {
+  flex: 1;
+  min-height: 0;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 16px 32px 0;
+  a {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 6px;
+    color: var(--fn-text-secondary);
+    font-size: 14px;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+    &:hover,
+    &:focus-visible {
+      background: var(--fn-fill-tertiary);
+      color: var(--fn-text-primary);
+    }
+    &[aria-current="page"] {
+      color: var(--fn-text-brand);
+      background: var(--fn-bg-active);
+      font-weight: 500;
+    }
+  }
+  @media (max-width: 767px) {
+    padding: 10px 12px 0;
+    a {
+      font-size: 13px;
+      padding: 6px 8px;
+    }
+  }
+}

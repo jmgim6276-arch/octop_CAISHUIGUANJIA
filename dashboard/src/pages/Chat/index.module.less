@@ -335,6 +335,23 @@
   background: var(--fn-bg-elevated, #fff);
 }
 
+.chatMain.workbenchMain {
+  // Leave the hover rail outside the bounds of the composer and task rows.
+  @media (min-width: 768px) {
+    &:has(> .chatFloatActions) {
+      --chat-column-pad-x: 56px;
+    }
+    > .chatFloatActions {
+      padding-inline: 6px 8px;
+    }
+  }
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  > .chatContent {
+    flex: none;
+  }
+}
+
 .agentNotReady {
   flex: 1;
   display: flex;

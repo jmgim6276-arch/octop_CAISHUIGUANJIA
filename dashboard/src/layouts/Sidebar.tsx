@@ -1,3 +1,4 @@
+import { resourceShortcuts } from "./resourceLinks";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -386,7 +387,7 @@ function NavList({
 }
 
 export default function Sidebar({
-  selectedKey,
+  selectedKey: routeKey,
   collapsed,
   onToggle,
   isMobile,
@@ -412,6 +413,11 @@ export default function Sidebar({
     () => sectionsFromLayout(catalog, savedLayout),
     [catalog, savedLayout],
   );
+  const selectedKey =
+    resourceShortcuts.has(routeKey) &&
+    !navSections.some((s) => s.items.some((i) => i.key === routeKey))
+      ? "resources"
+      : routeKey;
   const { toggleGroup, isGroupCollapsed } = useNavGroupCollapse(
     navSections,
     selectedKey,
@@ -465,13 +471,6 @@ export default function Sidebar({
   }, [isMinimal, selectMinimalPane]);
 
   const handleNavigate = (path: string) => {
-    // When navigating to /chat, preserve the current chatId in the URL so the
-    // Chat component is not remounted (key stays the same) and the user stays
-    // on their most recent conversation instead of seeing a blank welcome screen.
-    if (path === "/chat" && window.location.pathname.startsWith("/chat/")) {
-      if (isMobile) onToggle();
-      return;
-    }
     navigate(path);
     if (isMobile) onToggle();
   };

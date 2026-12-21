@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import {
   Monitor,
+  LayoutGrid,
+  Blocks,
+  FolderClosed,
   MessageSquareText,
   Timer,
   SlidersHorizontal,
@@ -22,6 +25,8 @@ import {
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
+
+import { resourceLinks } from "./resourceLinks";
 
 export const EXPANDED_WIDTH = 220;
 export const COLLAPSED_WIDTH = 56;
@@ -66,6 +71,9 @@ export interface NavSection {
 /** Every nav item key the sidebar can show. Keep in sync with `SIDEBAR_NAV_KEYS` in `octop.infra.users.preferences`. */
 export const SIDEBAR_NAV_KEYS = [
   "chat",
+  "conversations",
+  "resources",
+  "deliverables",
   "experts",
   "customers",
   "tasks",
@@ -124,6 +132,7 @@ export function navSectionLabel(
  * comes from {@link buildNavSections}.
  */
 export const SIDEBAR_GROUPED_NAV_KEYS = [
+  "token-usage",
   "personalization",
   "channels",
   "connectors",
@@ -156,8 +165,14 @@ export function buildNavSections(
     {
       key: "chat",
       path: "/chat",
+      icon: <LayoutGrid size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.home",
+    },
+    {
+      key: "conversations",
+      path: "/conversations",
       icon: <MessageSquareText size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.chat",
+      labelKey: "conversations.title",
     },
   ];
   if (navAllowed(user, "experts")) {
@@ -168,6 +183,20 @@ export function buildNavSections(
       labelKey: "nav.experts",
     });
   }
+  topItems.push({
+    key: "customers",
+    path: "/customers",
+    icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
+    labelKey: "nav.customers",
+  });
+  const firstResource = resourceLinks(user)[0];
+  if (firstResource)
+    topItems.push({
+      key: "resources",
+      path: firstResource.path,
+      icon: <Blocks size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.resources",
+    });
   if (navAllowed(user, "tasks")) {
     topItems.push({
       key: "tasks",
@@ -176,19 +205,11 @@ export function buildNavSections(
       labelKey: "nav.tasks",
     });
   }
-  if (navAllowed(user, "token-usage")) {
-    topItems.push({
-      key: "token-usage",
-      path: "/token-usage",
-      icon: <Activity size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.tokenUsage",
-    });
-  }
-  topItems.splice(2, 0, {
-    key: "customers",
-    path: "/customers",
-    icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
-    labelKey: "nav.customers",
+  topItems.push({
+    key: "deliverables",
+    path: "/deliverables",
+    icon: <FolderClosed size={iconSize} strokeWidth={iconStroke} />,
+    labelKey: "nav.deliverables",
   });
   const sections: NavSection[] = [{ items: topItems }];
 
@@ -207,6 +228,14 @@ export function buildNavSections(
       path: "/personalization/channels",
       icon: <Waypoints size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.channels",
+    });
+  }
+  if (navAllowed(user, "token-usage")) {
+    settingsItems.push({
+      key: "token-usage",
+      path: "/token-usage",
+      icon: <Activity size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.tokenUsage",
     });
   }
   if (navAllowed(user, "connectors")) {
