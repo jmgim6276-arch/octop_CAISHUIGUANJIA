@@ -107,7 +107,7 @@ def _thread_document(
     _require_thread(server, agent_id, thread_id, user, None)
     document = TurnDeliverables(server.services.paths.root, thread_id).get(item)
     if document is None:
-        raise HTTPException(404, "File unavailable")
+        raise HTTPException(404, "文件暂时无法打开")
     return document
 
 
@@ -143,10 +143,10 @@ def open_deliverable(
         or not request.client
         or request.client.host not in {"127.0.0.1", "::1"}
     ):
-        raise HTTPException(403, "Available in the local desktop client only")
+        raise HTTPException(403, "请在本机桌面客户端中打开文件")
     suffix = Path(name).suffix.lower()
     if suffix not in DOCUMENT_TYPES or Path(name).name != name:
-        raise HTTPException(403, "Unsupported document")
+        raise HTTPException(403, "不支持打开此类文件")
     # The user can edit the opened copy without overwriting the saved reply.
     directory = server.services.paths.root / "opened-deliverables"
     directory.mkdir(parents=True, exist_ok=True)
