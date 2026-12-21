@@ -32,9 +32,9 @@ const newer = {
   receipt_pending: false,
   latest: { version: "2026.11.10", size: 5000, notes: "Company release" },
 };
-function prompt(user: OctopUser | null = customer) {
+function prompt(user: OctopUser | null = customer, path = "/") {
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <CurrentUserProvider user={user} setUser={vi.fn()}>
         <CompanyContentUpdatePrompt />
       </CurrentUserProvider>
@@ -47,6 +47,15 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(api.check).mockResolvedValue(newer);
 });
+
+it.each(["/skill-packages", "/personalization/skills"])(
+  "keeps the release notice without a duplicate link on %s",
+  async (path) => {
+    render(prompt(customer, path));
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  },
+);
 
 it("checks only for customer clients and never installs from the reminder", async () => {
   const view = render(prompt({ ...customer, company_auth_mode: "local" }));

@@ -1,6 +1,11 @@
 import { lazy } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
+import ResourceFrame from "../layouts/ResourceFrame";
+const ConversationsPage = lazy(() => import("../pages/Conversations"));
+const DeliverablesPage = lazy(() => import("../pages/Deliverables"));
+const ResourceLibrary = lazy(() => import("../pages/Agent/ResourceLibrary"));
+
 // Lazy-loaded pages — Common
 const ExpertsPage = lazy(() => import("../pages/Experts"));
 const CustomersPage = lazy(() => import("../pages/Customers"));
@@ -49,6 +54,10 @@ export interface RouteConfig {
 
 export const pathToKey: Record<string, string> = {
   "/chat": "chat",
+  "/conversations": "conversations",
+  "/deliverables": "deliverables",
+  "/skill-library": "resources",
+  "/tool-access": "resources",
   // Common
   "/experts": "experts",
   "/customers": "customers",
@@ -138,7 +147,11 @@ export function isPersonalizationPath(pathname: string): boolean {
 
 export function resolveSelectedKey(pathname: string): string {
   if (pathToKey[pathname]) return pathToKey[pathname];
-  if (pathname.startsWith("/chat/")) return "chat";
+  if (pathname.startsWith("/chat/"))
+    return pathname.split("/").filter(Boolean).length >= 3
+      ? "conversations"
+      : "chat";
+  if (pathname.startsWith("/customers/")) return "customers";
   if (pathname.startsWith("/workbench/")) return "workbench";
   if (pathname.startsWith("/remote-desktop/")) return "remote-desktop";
   if (pathname.startsWith("/personalization/")) return "personalization";
@@ -155,10 +168,49 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/experts", element: <ExpertsPage /> },
   { path: "/customers", element: <CustomersPage /> },
   { path: "/customers/:customerId", element: <CustomersPage /> },
+  { path: "/conversations", element: <ConversationsPage /> },
+  { path: "/deliverables", element: <DeliverablesPage /> },
+  {
+    path: "/skill-library",
+    element: (
+      <ResourceFrame>
+        <ResourceLibrary />
+      </ResourceFrame>
+    ),
+  },
+  {
+    path: "/tool-access",
+    element: (
+      <ResourceFrame>
+        <ResourceLibrary />
+      </ResourceFrame>
+    ),
+  },
   { path: "/tasks", element: <CronJobsPage /> },
-  { path: "/connectors", element: <ConnectorsPage /> },
-  { path: "/skill-packages", element: <SkillPackagesPage /> },
-  { path: "/knowledge-bases", element: <KnowledgeBasesPage /> },
+  {
+    path: "/connectors",
+    element: (
+      <ResourceFrame>
+        <ConnectorsPage />
+      </ResourceFrame>
+    ),
+  },
+  {
+    path: "/skill-packages",
+    element: (
+      <ResourceFrame>
+        <SkillPackagesPage />
+      </ResourceFrame>
+    ),
+  },
+  {
+    path: "/knowledge-bases",
+    element: (
+      <ResourceFrame>
+        <KnowledgeBasesPage />
+      </ResourceFrame>
+    ),
+  },
   { path: "/bridge", element: <BridgePage /> },
   {
     path: "/personalization/acp",
@@ -284,7 +336,10 @@ export const routeConfigs: RouteConfig[] = [
     path: "/plugins",
     element: <Navigate to="/admin/plugins" replace />,
   },
-  { path: "/sessions", element: <Navigate to="/chat" replace /> },
+  {
+    path: "/sessions",
+    element: <RedirectPreserveSearch to="/conversations" />,
+  },
   { path: "/cron-jobs", element: <Navigate to="/tasks" replace /> },
 
   // Misc

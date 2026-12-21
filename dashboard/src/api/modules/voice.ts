@@ -28,6 +28,8 @@ export interface ActiveVoice {
   tts: string;
   /** True when the active STT provider streams results over WebSocket. */
   stt_realtime?: boolean;
+  /** Default speech is handled by the local Windows desktop runtime. */
+  stt_windows?: boolean;
 }
 
 export interface VoiceProviderInput {

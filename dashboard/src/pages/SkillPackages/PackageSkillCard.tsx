@@ -6,6 +6,7 @@ import skillStyles from "../Agent/Skills/index.module.less";
 
 interface PackageSkillCardProps {
   skill: SkillPackageSkill;
+  badge?: React.ReactNode;
   canMutate: boolean;
   onClick: () => void;
   onDelete?: () => void;
@@ -15,6 +16,7 @@ const DEFAULT_COLOR = "#8B5CF6";
 
 export function PackageSkillCard({
   skill,
+  badge,
   canMutate,
   onClick,
   onDelete,
@@ -62,6 +64,7 @@ export function PackageSkillCard({
           </div>
           <div className={skillStyles.cardMeta}>
             <div className={skillStyles.cardTitle}>{displayName}</div>
+            {badge}
           </div>
         </div>
 

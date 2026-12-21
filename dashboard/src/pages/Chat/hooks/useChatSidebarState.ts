@@ -6,20 +6,9 @@ export const CHAT_SIDEBAR_WIDTH_KEY = "octop:chat-sidebar:width";
 export const SIDEBAR_WIDTH_MIN = 200;
 export const SIDEBAR_WIDTH_MAX = 360;
 export const SIDEBAR_WIDTH_DEFAULT = 248;
-/** Viewport width at/above which the chat history rail defaults open. */
-export const CHAT_SIDEBAR_WIDE_BREAKPOINT = 1200;
-
-/**
- * Resolve initial open state: explicit localStorage preference wins;
- * otherwise default open on wide viewports only. Does not react to resize.
- */
-export function resolveChatSidebarDefaultOpen(
-  stored: string | null,
-  viewportWidth: number,
-): boolean {
-  if (stored === "true") return true;
-  if (stored === "false") return false;
-  return viewportWidth >= CHAT_SIDEBAR_WIDE_BREAKPOINT;
+/** The workbench already lists recent tasks. Keep an explicit opt-in to the second rail. */
+export function resolveChatSidebarDefaultOpen(stored: string | null): boolean {
+  return stored === "true";
 }
 
 function loadSidebarWidth(): number {
@@ -47,11 +36,7 @@ let sidebarOpen = (() => {
   } catch {
     stored = null;
   }
-  const width =
-    typeof window !== "undefined" && typeof window.innerWidth === "number"
-      ? window.innerWidth
-      : 0;
-  return resolveChatSidebarDefaultOpen(stored, width);
+  return resolveChatSidebarDefaultOpen(stored);
 })();
 
 const sidebarListeners = new Set<() => void>();

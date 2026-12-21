@@ -1,4 +1,21 @@
 {
+  "workbenchBar": {
+    "configured": "已配置",
+    "disconnected": "未连接",
+    "add": "添加连接",
+    "search": "搜索",
+    "searchHint": "搜索任务、客户、专家或功能",
+    "failed": "暂时无法加载对话，请稍后重试",
+    "empty": "没有匹配的对话",
+    "pages": "功能入口",
+    "newChat": "新建对话",
+    "recent": "最近对话",
+    "preferences": "设置与管理",
+    "more": "更多",
+    "manage": "管理连接器",
+    "browse": "选用连接器",
+    "openNav": "展开导航"
+  },
   "companyModels": {
     "unknown": "待核对",
     "searchKeys": "搜索成员用户名、完整手机号、客户、Key ID 或备注",
@@ -136,6 +153,32 @@
     "remarkConfirm": "记录人工同步确认"
   },
   "contentUpdates": {
+    "companySource": "公司提供",
+    "details": "逐项变更",
+    "detailsUnavailable": "暂时无法核对逐项变更。可重新检查更新，也可根据发布说明安装完整版本。",
+    "noItemChanges": "本次没有技能、技能包或专家变更。",
+    "hasUpdate": "有更新",
+    "sourceUpdated": "公司原版有更新",
+    "sourceRemoved": "公司原版将移除",
+    "willRemove": "将移除",
+    "belongsTo": "所属技能包为{{names}}",
+    "separator": "、",
+    "groups": {
+      "skill": "技能 · {{count}}",
+      "package": "技能包 · {{count}}",
+      "expert": "专家 · {{count}}"
+    },
+    "actions": {
+      "added": "新增",
+      "updated": "更新",
+      "removed": "移除"
+    },
+    "reasons": {
+      "metadata": "名称、说明或配置变更",
+      "files": "内容文件变更",
+      "members": "包含的技能或技能包有调整",
+      "dependencies": "关联的技能或技能包有更新"
+    },
     "reminder": "公司技能和专家有更新（{{version}}）",
     "goToPackages": "前往技能包更新",
     "dismissReminder": "本次使用不再提醒此版本",
@@ -438,7 +481,7 @@
     "cronJobs": "定时任务",
     "terminal": "终端 AI+",
     "remoteBrowser": "浏览器 AI+",
-    "workbench": "工作台",
+    "workbench": "终端与浏览器",
     "remoteDesktop": "远程桌面",
     "agent": "智能体",
     "skills": "技能",
@@ -502,7 +545,10 @@
     "saveFailed": "没能保存导航布局",
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
-    "customers": "客户管理"
+    "customers": "客户管理",
+    "home": "工作台",
+    "resources": "工具与资料",
+    "deliverables": "交付文件"
   },
   "skillPackages": {
     "title": "技能包",
@@ -520,7 +566,7 @@
     "iconNamePlaceholder": "选择图标",
     "iconUrl": "自定义图标 URL",
     "iconUrlPlaceholder": "https://example.com/icon.png",
-    "fromSkillHub": "从技能市场导入",
+    "fromSkillHub": "从 SkillHub 导入",
     "fromSkillHubHint": "将 SkillHub 技能集导入为新的技能包。",
     "addAsPackage": "添加为技能包",
     "empty": "暂无技能包",
@@ -978,7 +1024,6 @@
       "unpublishFailed": "取消发布模板失败",
       "listTitle": "用户发布（{{count}}）",
       "listHint": "由本实例用户发布的模板。点击「安装」可为自己创建一份私有专家。",
-      "emptyHint": "还没有用户发布的模板。在「我的专家」卡片上点击上传图标即可发布。",
       "by": "来自 {{name}}",
       "install": "安装",
       "installTitle": "安装「{{name}}」",
@@ -1040,8 +1085,8 @@
     "totalAgents": "共 {{count}} 个专家",
     "searchPlaceholder": "搜索专家",
     "searchEmpty": "没有匹配的专家",
-    "totalLibrary": "共 {{count}} 个内置专家",
-    "totalMarket": "共 {{count}} 个市场专家",
+    "totalLibrary": "{{count}} 个内置模板，创建后加入「我的专家」",
+    "totalMarket": "{{count}} 个 SkillHub 社区模板，创建后加入「我的专家」",
     "addFromLibrary": "+ 从内置专家新建",
     "newExpert": "新建专家",
     "emptyMyExperts": "你还没有专家",
@@ -1095,7 +1140,7 @@
     "emptyLibrary": "暂无可用的内置专家",
     "emptyLibraryHint": "请联系管理员配置内置专家。",
     "marketLoadFailed": "加载专家市场失败",
-    "marketBackendMissing": "后端还没有加载专家市场接口，请重启 Octop 后端或确认当前运行的是这份新代码。",
+    "marketBackendMissing": "专家市场暂不可用。请稍后重试，或前往「内置专家」选择模板。",
     "marketSearchPlaceholder": "搜索专家市场",
     "sceneAll": "全部",
     "scenes": {
@@ -1323,7 +1368,7 @@
     "skillFilesEditHint": "可编辑 SKILL.md，也可从技能市场或其他专家复制技能。",
     "addSkill": "添加技能",
     "addSkillTitle": "选择技能",
-    "addSkillFromHub": "技能市场",
+    "addSkillFromHub": "SkillHub 技能市场",
     "addSkillFromAgent": "从其他专家选择",
     "pickSkill": "选择",
     "skillAlreadySelected": "已选择",
@@ -1457,6 +1502,27 @@
     "path_outside_root": "文件路径超出当前专家的存储根目录，无法读写。请改用存储根目录内的路径，或在专家设置中扩大存储根目录（Windows 上请显式指定盘符路径，例如 D:/octop-data）。"
   },
   "chat": {
+    "connectTask": {
+      "returnToChat": "请回到发起授权的原对话，完成连接检查。",
+      "title": "这次任务需要连接服务",
+      "hint": "请选择这次任务使用的账号。授权后回到这里确认发送，原消息和附件会保留。",
+      "loadFailed": "暂时无法获取连接信息，请重试或改用附件。",
+      "changed": "账号或权限已变更，请重新选择。",
+      "notReady": "{{name}} 暂时无法连接，请检查授权或重试。",
+      "checkFailed": "连接检查未完成，任务尚未发送。请重试或改用附件。",
+      "disabled": "已停用，请在连接器设置中自行启用。",
+      "unavailable": "当前账号暂时无法使用此服务。",
+      "choose": "选择账号",
+      "shared": "{{name}}（{{owner}} 共享）",
+      "required": "尚未连接，授权后仅在本次任务中选用。",
+      "reconnect": "重新授权",
+      "connect": "去授权",
+      "filesOnly": "只用附件发送",
+      "upload": "改用上传文件",
+      "continue": "继续发送",
+      "filesInstruction": "仅根据本次上传的附件处理以下任务。不要访问外部服务、登录或对外发送内容。",
+      "attachment": "附件"
+    },
     "stagePreparing": "已收到，正在准备回答",
     "stageModel": "正在整理回答",
     "stageTool": "正在执行工具",
@@ -1784,6 +1850,15 @@
       "emptyResult": "模型未返回润色结果"
     },
     "hitl": {
+      "partial": "已授权勾选的操作，其余已拒绝",
+      "important": "请核对以下操作",
+      "selectOnce": "仅允许本次操作",
+      "selectedOnly": "仅执行已勾选项",
+      "confirmOnce": "确认本次并继续",
+      "rejectAll": "全部拒绝",
+      "resumeTask": "继续上次任务",
+      "resumeHint": "上次任务中断，已保留对话和已有结果。",
+      "resumeText": "请从上次中断处继续，先核对已完成的步骤和现有结果，只处理未完成部分。不要重复提交、付款、外发或覆盖原文件。执行状态不明时先向我核实。",
       "title": "需要确认这次操作",
       "memberRequest": "{{name}} 请求执行",
       "approve": "批准",
@@ -1803,7 +1878,7 @@
         "ask": "每次审批",
         "askHint": "列出的工具每次执行前都需要确认。",
         "allowAll": "放通所有",
-        "allowAllHint": "本对话不再弹出工具审批（提问除外）。",
+        "allowAllHint": "本对话自动批准常规操作。重要操作仍需逐次确认。",
         "allowTools": "放通部分工具",
         "allowToolsHint": "已放通：{{tools}}",
         "allowToolsCount": "放通 {{count}} 个工具",
@@ -1839,7 +1914,20 @@
         "wait": "等待",
         "element_ref": "目标元素",
         "full_page": "整页",
-        "tab_id": "标签页"
+        "tab_id": "标签页",
+        "to": "收件人",
+        "recipient": "接收人",
+        "cc": "抄送",
+        "bcc": "密送",
+        "currency": "币种",
+        "subject": "主题",
+        "id": "编号",
+        "filename": "文件名",
+        "order_id": "订单编号",
+        "job_id": "任务编号",
+        "period": "期间",
+        "tax_period": "申报所属期",
+        "transactionAmount": "金额"
       },
       "bool": {
         "true": "是",
@@ -2006,7 +2094,12 @@
     "historyRetry": "重试",
     "creatingSession": "正在创建会话，请稍候",
     "resizePopup": "调整窗口大小",
-    "unreadMessages": "未读消息"
+    "unreadMessages": "未读消息",
+    "composerAttach": "添加附件",
+    "composerAgent": "选择专家或团队",
+    "composerMention": "提及专家",
+    "composerVoice": "语音输入方式",
+    "composerVoiceClick": "点击开始，再次点击结束"
   },
   "tools": {
     "unknown": "未知工具",
@@ -2063,6 +2156,54 @@
     "run_tax_calculation": "固定流程算税"
   },
   "toolSettings": {
+    "search": "搜索工具名称或用途",
+    "category": "全部分类",
+    "disabledOnly": "仅看已停用",
+    "noMatch": "未找到符合条件的工具",
+    "tasks": {
+      "title": "按任务自动选用工具",
+      "back": "常用任务",
+      "intro": "在对话里说出需求即可。下方示例会填入草稿，发送前可以修改。",
+      "inactive": "当前专家暂时无法对话，请先到「我的专家」检查运行状态。",
+      "hint": "涉及外部应用时，需要先连接相应账号。工具设置只影响当前专家。",
+      "off": "已按你的设置停用 {{count}} 项内置工具。",
+      "blocked": "已停用「{{name}}」",
+      "unavailable": "当前专家无法使用「{{name}}」",
+      "blockedHint": "已保留你的设置。需要使用时，可由有权限的用户在设置中启用。",
+      "viewSettings": "查看工具设置",
+      "viewSkills": "查看内置技能",
+      "appendTitle": "对话中还有未发送的草稿",
+      "appendHint": "要把这个任务追加到原草稿吗？请确认两者属于同一位客户，发送前可编辑。",
+      "append": "追加到草稿",
+      "selectBase": "选择本次引用的知识库",
+      "selectHint": "本次只引用你选择的资料，发送前可以移除。",
+      "upload": "去对话上传制度文件",
+      "empty": "暂无可引用的知识库。你可以直接上传制度文件。",
+      "failed": "暂时无法获取知识库。可以重试，或上传制度文件。",
+      "reload": "重试",
+      "documents": "{{count}} 份文档",
+      "invoice": {
+        "title": "整理发票台账",
+        "description": "上传发票，提取日期、金额和税额，标出重复项。",
+        "prompt": "请根据我提供的发票整理台账，逐张列出日期、号码、不含税金额、税额和价税合计。标出疑似重复和需要核实的项目。"
+      },
+      "contract": {
+        "title": "核对合同与开票",
+        "description": "对照合同和发票，列出金额、抬头和付款约定的差异。",
+        "prompt": "请核对我提供的合同和发票，逐项检查抬头、金额、税率与付款约定。每处差异注明原文位置，缺失的信息请先问我。"
+      },
+      "policy": {
+        "title": "查公司制度",
+        "description": "按问题查找相关规定，附上出处，便于核实。",
+        "prompt": "请查阅我有权使用的制度资料，说明报销需要哪些凭证，列出依据和出处。资料不够时请先提示我。",
+        "uploadPrompt": "请只根据我上传的制度文件，说明报销需要哪些凭证，列出依据和出处。资料不够时请先提示我。"
+      },
+      "report": {
+        "title": "准备经营月报",
+        "description": "对比本月和上月数据，整理异常及待跟进事项。",
+        "prompt": "请根据我提供的两期经营数据，整理一份经营月报。先给主要变化，再列出异常原因、数据依据和需要跟进的事项。"
+      }
+    },
     "title": "工具设置",
     "hint": "关闭后模型将无法调用该内置工具。系统必需工具不可关闭。",
     "hintPlugin": "关闭后模型将无法调用该插件工具。未挂载的插件需先在「插件管理」中启用。",
@@ -2380,7 +2521,7 @@
     "editNotSupported": "后端API不支持编辑操作",
     "editNote": "注意：后端API不支持编辑技能。您只能查看或切换启用/禁用状态。",
     "installedSkills": "已安装技能",
-    "tencentSkillHub": "技能市场",
+    "tencentSkillHub": "SkillHub 技能市场",
     "skillPackages": "技能包",
     "mountedPackages": "已挂载技能包",
     "mountPackage": "挂载技能包",
@@ -2424,8 +2565,10 @@
     "categories": "分类",
     "homepage": "主页",
     "searchSkillHub": "搜索技能名称、描述或分类...",
-    "skillHub": "SkillHub",
-    "skillHubCommunityNote": "本技能市场的 skills 全部来自于 SkillHub 社区",
+    "skillHub": "SkillHub 官网",
+    "skillHubCommunityNote": "社区技能安装到当前专家，不随公司内容更新。",
+    "skillHubPackageNote": "社区技能添加到当前技能包，不随公司内容更新。",
+    "skillHubPickNote": "先选择社区技能，创建专家时再安装。",
     "rankingRecommended": "为你推荐",
     "rankingTrending": "近期飙升",
     "rankingHot": "下载热榜",
@@ -3122,6 +3265,7 @@
     "transcribing": "识别中…",
     "sttEmpty": "未识别到语音内容",
     "sttFailed": "语音识别失败",
+    "windowsSttFailed": "Windows 离线语音识别暂时不可用。请检查系统语音语言包，或在设置中选择其他语音服务。",
     "sttFallback": "服务端识别失败，已切换浏览器识别",
     "sttProviderRequired": "当前浏览器不支持原生语音识别，请配置腾讯云或 OpenAI STT",
     "sttNetworkFailed": "浏览器语音识别无法联网（常依赖 Google）。请在设置 → 语音服务中配置腾讯云、小米 Mimo 或 OpenAI STT",
@@ -7370,7 +7514,12 @@
     "readFullExcerpt": "展开完整摘录",
     "sourceText": "查看完整原文",
     "interrupted": "中断内容",
-    "timeRange": "时间范围"
+    "timeRange": "时间范围",
+    "choose": "选择客户",
+    "switchTitle": "切换当前对话的客户？",
+    "switchDetail": "历史消息仍会保留在当前对话中。切换客户前，请确认可以继续使用这些内容。",
+    "clearSelection": "不关联客户",
+    "switchTo": "切换到 {{name}}"
   },
   "companyAccounts": {
     "title": "客户账号",
@@ -7765,5 +7914,50 @@
     "loginPending": "待配置",
     "builtinLoginHint": "使用本人账号和密码登录；通过已验证手机号自行重置密码。",
     "providerPendingHint": "尚未完成公司身份服务接入与联调，不会启用本地登录或自动合并账号。"
+  },
+  "conversations": {
+    "title": "全部对话",
+    "records": "任务记录",
+    "all": "全部",
+    "pending": "待确认",
+    "running": "进行中",
+    "completed": "已完成",
+    "interrupted": "已中断",
+    "idle": "暂无结果",
+    "search": "搜索任务、客户或专家",
+    "source": "会话来源",
+    "sources": "全部来源",
+    "team": "团队",
+    "expert": "专家",
+    "cloud": "云端",
+    "more": "加载更多",
+    "empty": "没有符合条件的对话",
+    "loadFailed": "暂时无法加载对话",
+    "menu": "对话操作",
+    "fork": "创建分支",
+    "unnamed": "未命名对话",
+    "busy": "请先处理待确认项或等待任务结束",
+    "removeFilter": "清除筛选",
+    "customer": "客户筛选",
+    "new": "新建对话",
+    "cloudFailed": "部分云端对话未能加载",
+    "status": "任务状态"
+  },
+  "resources": {
+    "skillNote": "查看当前专家已安装的技能，也可以从 SkillHub 添加技能。",
+    "assigned": "专家已挂载的包",
+    "tools": "工具授权"
+  },
+  "delivery": {
+    "search": "搜索文件名、对话或专家",
+    "source": "来源对话",
+    "empty": "暂无交付文件",
+    "noResults": "没有找到匹配的文件",
+    "failure": "暂时无法加载交付文件",
+    "count": "共 {{count}} 个文件",
+    "retry": "重试",
+    "note": "查看本机对话中生成的文件，点击来源对话可继续处理。",
+    "older": "历史版本",
+    "more": "加载更多"
   }
 }

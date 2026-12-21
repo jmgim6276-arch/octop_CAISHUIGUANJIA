@@ -17,6 +17,7 @@ from octop.api.common.agent import require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
 from octop.api.deps import current_user, get_server
 from octop.api.routers.chat.models import ForkThreadBody, RebindSessionBody, RenameThreadBody
+from octop.api.routers.chat.resume_stream import resuming
 from octop.api.routers.chat.serialize import (
     HISTORY_DEFAULT_LIMIT,
     _backfill_thread_projection,
@@ -27,10 +28,12 @@ from octop.infra.agents.security.hitl_session import parse_hitl_session_policy
 from octop.infra.agents.threads.artifact import thread_artifacts_payload
 from octop.infra.agents.threads.context_breakdown import SEGMENT_KEYS, compute_context_breakdown
 from octop.infra.agents.threads.deliverables import DOCUMENT_TYPES, TurnDeliverables
+from octop.infra.agents.threads.delivery_page import delivery_page
 from octop.infra.agents.threads.fork import fork_dashboard_thread
 from octop.infra.agents.workspace.dir import agent_facing_workspace_dir_from_config
 from octop.infra.errors import ErrorCode, OctopError
-from octop.infra.gateway.hitl.coordinator import pending_hitl_payload
+from octop.infra.gateway.hitl.coordinator import HitlStreamContext, pending_hitl_payload
+from octop.infra.gateway.hitl.recovery import recover_dashboard_turn
 from octop.infra.gateway.threads import ThreadRegistry, thread_row_has_messages
 from octop.infra.history.service import HistoryArchive
 from octop.infra.history.trajectory.service import TrajectoryService
@@ -109,6 +112,25 @@ def _thread_document(
     if document is None:
         raise HTTPException(404, "File unavailable")
     return document
+
+
+@router.get("/deliverables", summary="My generated files and previous versions")
+def list_deliverables(
+    q: str = Query("", max_length=256),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    return delivery_page(
+        server.services.db,
+        server.services.paths.root,
+        user_id=user.id,
+        is_admin=user.is_admin,
+        q=q,
+        offset=offset,
+        limit=limit,
+    )
 
 
 @router.get("/agents/{agent_id}/threads/{thread_id}/deliverables/{item}")
@@ -439,8 +461,36 @@ async def get_thread_history(
                 user=user,
             )
     effective_uid = as_user if as_user is not None else user.id
+    coordinator = server.app_runtime.gateway.processor.hitl_coordinator
+    active = server.app_runtime.gateway.ws_hub.is_turn_active(thread_id)
+    resume_active = resuming(coordinator.store, effective_uid, agent_id, thread_id)
+    interrupted = False
+    if (
+        effective_uid == user.id
+        and not page_offset
+        and not history_loading
+        and not cursor
+        and not active
+        and not resume_active
+        and not coordinator.store.resolve_pending_for_thread(
+            thread_id, agent_id=agent_id, user_id=effective_uid
+        )
+    ):
+        interrupted = await recover_dashboard_turn(
+            archive if isinstance(archive, HistoryArchive) else None,
+            getattr(server.app_runtime, "agent_registry", None),
+            coordinator,
+            HitlStreamContext(
+                thread_id, agent_id, effective_uid, row.session_key, row.channel_type
+            ),
+            messages=messages,
+            is_busy=lambda: (
+                server.app_runtime.gateway.ws_hub.is_turn_active(thread_id)
+                or resuming(coordinator.store, effective_uid, agent_id, thread_id)
+            ),
+        )
     hitl_pending = pending_hitl_payload(
-        server.app_runtime.gateway.processor.hitl_coordinator.store,
+        coordinator.store,
         thread_id=thread_id,
         agent_id=agent_id,
         user_id=effective_uid,
@@ -456,7 +506,9 @@ async def get_thread_history(
         "history_loading": history_loading,
         "history_status": projection_status,
         "history_retry_after_ms": 1500 if history_loading else 0,
-        "turn_active": server.app_runtime.gateway.ws_hub.is_turn_active(thread_id),
+        "turn_active": active,
+        "resume_active": resume_active,
+        "task_interrupted": interrupted and not hitl_pending,
         "hitl_pending": hitl_pending,
         **thread_artifacts_payload(
             row.artifacts,

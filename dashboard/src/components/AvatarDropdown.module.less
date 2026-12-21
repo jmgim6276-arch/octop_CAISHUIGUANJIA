@@ -326,3 +326,33 @@
 .settingsDivider {
   margin: 16px 0 !important;
 }
+
+.workspaceTrigger {
+  white-space: nowrap;
+  span {
+    max-width: clamp(68px, 15vw, 190px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  i {
+    width: 6px;
+    height: 6px;
+    background: #e3425d;
+    border-radius: 50%;
+  }
+}
+.triggerExpanded {
+  min-width: 0;
+  padding: 6px 4px;
+  gap: 8px;
+  flex: 1;
+}
+.triggerName {
+  font-weight: 500;
+  small {
+    display: block;
+    font-size: 11px;
+    color: var(--fn-text-secondary);
+    font-weight: 400;
+  }
+}

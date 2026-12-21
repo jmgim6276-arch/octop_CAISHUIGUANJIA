@@ -881,6 +881,7 @@ function closeLiveSocket(
 }
 
 /** Cancel any in-flight stream for a session (user stop). */
+const stopApprovals = new WeakMap<SessionStreamState, () => void>();
 export function cancelStream(sessionId: string) {
   const state = sessionStates.get(sessionId);
   if (!state) return;
@@ -890,6 +891,8 @@ export function cancelStream(sessionId: string) {
     live.userCancelled = true;
     sendCancelFrame(live.ws, live.threadId || sessionId);
   }
+  stopApprovals.get(state)?.();
+  stopApprovals.delete(state);
   const hadAbort = Boolean(state.abortController);
   const hadStreaming = state.isStreaming;
   const hadStreamingMsgs = state.messages.some((m) => m.status === "streaming");
@@ -905,6 +908,12 @@ export function cancelStream(sessionId: string) {
   if (hadStreamingMsgs) {
     state.messages = state.messages.map((m) =>
       m.status === "streaming" ? { ...m, status: "done" as const } : m,
+    );
+  }
+  if ((hadStreaming || hadStreamingMsgs) && state.messages.length) {
+    const index = state.messages.length - 1;
+    state.messages = state.messages.map((message, i) =>
+      i === index ? { ...message, taskInterrupted: true } : message,
     );
   }
   if (hadAbort || hadStreaming || hadStreamingMsgs || hadLive) {
@@ -1298,7 +1307,7 @@ function handleHarnessChunk(
             : "";
         state.pendingPlanPath = pending || null;
       }
-      if (Boolean(chunk.team_wrapup)) {
+      if (chunk.team_wrapup) {
         finalizeWrapupMessages(state, speaker);
         clearSpeakerLive(state, speaker);
         // Wrap-up means members already finished — drop stale live bits
@@ -2299,6 +2308,9 @@ function parseHitlRequest(raw: Record<string, unknown>) {
       return {
         name: typeof row.name === "string" ? row.name : "tool",
         args: parseActionArgs(row.args),
+        ...(row.requires_confirmation === true
+          ? { requires_confirmation: true }
+          : {}),
         description:
           typeof row.description === "string" ? row.description : undefined,
       };
@@ -2333,15 +2345,17 @@ function resolveHitlPending(
   status: "approved" | "rejected",
   policy?: { mode: string; tools?: string[] },
   pendingId?: string,
+  partial = false,
 ): void {
-  const resolution =
-    status === "rejected"
-      ? undefined
-      : policy?.mode === "allow_all"
-      ? "allow_all"
-      : policy?.mode === "allow_tools"
-      ? "allow_tool"
-      : "approve";
+  const resolution = partial
+    ? "partial"
+    : status === "rejected"
+    ? undefined
+    : policy?.mode === "allow_all"
+    ? "allow_all"
+    : policy?.mode === "allow_tools"
+    ? "allow_tool"
+    : "approve";
   const targetId = pendingId?.trim();
   state.messages = state.messages.map((m) => {
     const hitl = m.hitlData;
@@ -3201,6 +3215,24 @@ export async function resumeHitl(
   pendingId?: string,
 ): Promise<void> {
   const state = getOrCreate(sessionId);
+  if (!pendingId) {
+    const pending = state.messages.filter(
+      (m) =>
+        m.hitlData?.pending_id &&
+        (m.hitlData.status ?? "pending") === "pending",
+    );
+    if (pending.length === 1) pendingId = pending[0].hitlData?.pending_id;
+  }
+  if (
+    pendingId &&
+    state.messages.some(
+      (m) =>
+        m.hitlData?.pending_id === pendingId &&
+        m.hitlData?.status &&
+        m.hitlData.status !== "pending",
+    )
+  )
+    return;
   const live = liveSockets.get(sessionId);
   // The pause parks the dashboard socket as listen-only. Aborting it sends
   // cancel and streamEnd, which flushes messages the user queued during the
@@ -3218,7 +3250,13 @@ export async function resumeHitl(
   const continuedSpeaker = keepRoomListen
     ? pendingCardSpeaker(state, pendingId)
     : undefined;
-  resolveHitlPending(state, hitlStatus, hitlPolicy, pendingId);
+  resolveHitlPending(
+    state,
+    hitlStatus,
+    hitlPolicy,
+    pendingId,
+    hitlStatus === "rejected" && decisions.some((d) => d.type === "approve"),
+  );
   if (keepRoomListen) {
     // The member is still in this turn. Keep their bubble and the
     // "responding" indicator until their own done frame arrives.
@@ -3242,8 +3280,25 @@ export async function resumeHitl(
     (headers as Record<string, string>).Authorization = `Bearer ${token}`;
   }
 
+  if (pendingId) {
+    stopApprovals.set(state, () => {
+      const path = [agentId, threadId, pendingId].map(encodeURIComponent);
+      void fetch(
+        getApiUrl(
+          `/agents/${path[0]}/threads/${path[1]}/resume/${path[2]}/stop`,
+        ),
+        {
+          method: "POST",
+          headers,
+        },
+      ).catch(() => {
+        /* A lost connection will resync from server history. */
+      });
+    });
+  }
   let finished = false;
   const finish = (skipRefresh = false, keepPaused = false) => {
+    if (state.abortController === controller) stopApprovals.delete(state);
     if (finished) return;
     finished = true;
     pendingResumeBySession.delete(sessionId);

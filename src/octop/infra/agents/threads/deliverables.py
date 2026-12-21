@@ -11,6 +11,7 @@ import stat
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import NamedTemporaryFile
+from typing import Any
 
 DOCUMENT_TYPES = frozenset(
     {".csv", ".xlsx", ".docx", ".pptx", ".pdf", ".md", ".txt", ".json", ".png", ".jpg", ".jpeg"}
@@ -197,14 +198,88 @@ class TurnDeliverables:
         )
         return {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
 
-    def get(self, item: str) -> tuple[str, Path] | None:
+    def _read(self, item: str) -> tuple[dict[str, str], Path, float] | None:
+        """Read a single snapshot, including legacy manifests written by the desktop shell."""
         if not re.fullmatch(r"[0-9a-f]{64}", item):
             return None
         manifest = self.directory / "entries" / item[:32] / (item[32:] + ".json")
-        if not manifest.is_file():
+        objects = self.directory / "objects"
+        try:
+            for parent in (
+                self.directory.parent,
+                self.directory,
+                manifest.parent.parent,
+                manifest.parent,
+                objects,
+            ):
+                if parent.is_symlink() or parent.is_junction():
+                    return None
+            info = manifest.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+                return None
+            entry = json.loads(manifest.read_bytes())
+            if not isinstance(entry, dict) or not all(
+                isinstance(entry.get(key), str)
+                for key in ("id", "name", "path", "kind", "digest", "call_id")
+            ):
+                return None
+            relative = PurePosixPath(entry["path"])
+            if (
+                entry["id"] != item
+                or item != _key(entry["call_id"]) + _key(entry["path"])
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["digest"])
+                or entry["kind"] not in ("created", "updated")
+                or len(relative.parts) < 2
+                or relative.parts[0] not in ("outbound", "outputs", "generated")
+                or any(part.startswith(".") for part in relative.parts)
+                or Path(entry["name"]).name != entry["name"]
+                or entry["name"].startswith(".")
+                or re.search(r'[<>:"|?*\\\x00-\x1f]', entry["name"])
+                or Path(entry["name"]).suffix.lower() != relative.suffix.lower()
+                or relative.suffix.lower() not in DOCUMENT_TYPES
+                or re.search(r'[<>:"|?*\\\x00-\x1f]', entry["path"])
+                or PureWindowsPath(entry["name"]).is_reserved()
+            ):
+                return None
+            blob = objects / entry["digest"]
+            details = blob.lstat()
+            if stat.S_ISREG(details.st_mode) and details.st_nlink == 1:
+                return entry, blob, info.st_mtime
+        except (OSError, ValueError, RecursionError):
             return None
-        entry = json.loads(manifest.read_bytes())
-        if not re.fullmatch(r"[0-9a-f]{64}", entry["digest"]):
-            return None
-        blob = self.directory / "objects" / entry["digest"]
-        return (entry["name"], blob) if blob.is_file() else None
+        return None
+
+    def get(self, item: str) -> tuple[str, Path] | None:
+        result = self._read(item)
+        return (result[0]["name"], result[1]) if result else None
+
+    def versions(self) -> list[dict[str, Any]]:
+        """Return only the public fields, never local paths, digests or tool arguments."""
+        entries = self.directory / "entries"
+        rows = []
+        try:
+            if any(
+                p.is_symlink() or p.is_junction()
+                for p in (self.directory.parent, self.directory, entries)
+            ):
+                return []
+            for group in entries.iterdir():
+                if (
+                    not re.fullmatch(r"[0-9a-f]{32}", group.name)
+                    or group.is_symlink()
+                    or group.is_junction()
+                ):
+                    continue
+                for path in group.glob("*.json"):
+                    result = self._read(group.name + path.stem)
+                    if result:
+                        entry, _, modified = result
+                        rows.append(
+                            {
+                                **{key: entry[key] for key in ("id", "name", "path", "kind")},
+                                "modified": modified,
+                            }
+                        )
+        except OSError:
+            pass
+        return sorted(rows, key=lambda row: (row["modified"], row["id"]), reverse=True)
