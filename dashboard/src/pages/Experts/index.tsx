@@ -506,9 +506,6 @@ export default function ExpertsPage() {
               <Plus size={14} />
               {t("experts.newExpert")}
             </button>
-            <button className={styles.toolbarBtn} onClick={openExpertLibrary}>
-              {t("experts.addFromLibrary")}
-            </button>
           </div>
         </div>
         {visibleExpertAgents.length === 0 ? (
@@ -829,7 +826,6 @@ export default function ExpertsPage() {
   return (
     <PageShell.FillTabs
       title={t("pageShell.experts.title")}
-      subtitle={t("pageShell.experts.subtitle")}
       actions={
         currentUser?.company_auth_mode === "client" &&
         userCanAny(currentUser, PERM.skillPackages) &&

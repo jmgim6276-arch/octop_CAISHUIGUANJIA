@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OctopAgent } from "../../../context/AgentContext";
 import type { ChatMessage } from "../hooks/useChat";
 import RecentTasks from "./RecentTasks";
+import { WorkbenchShortcuts } from "./WorkbenchShortcuts";
 import WelcomeScreen, { ExpertShortcuts } from "./WelcomeScreen";
-import TaskDetails, { turnStatus } from "./TaskDetails";
+import TaskDetails, { TaskDock, turnStatus } from "./TaskDetails";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), refresh: vi.fn() }));
 vi.mock("../../Conversations/useConversations", () => ({
@@ -50,6 +51,85 @@ beforeEach(() => {
 });
 
 describe("workbench", () => {
+  it("shows the general starting point with four local draft shortcuts", () => {
+    const current = {
+      agent_id: "active",
+      name: "当前专家",
+      state: "running",
+    } as OctopAgent;
+    const target = {
+      ...current,
+      agent_id: "contract",
+      name: "合同涉税审查专家",
+    };
+    const choose = vi.fn();
+    render(
+      <>
+        <WelcomeScreen agent={null} />
+        <WorkbenchShortcuts
+          agents={[current, target]}
+          current={current}
+          onChoose={choose}
+        />
+      </>,
+    );
+    expect(screen.getByRole("heading").textContent).toBe(
+      "今天想处理什么工作？",
+    );
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "经营分析报告",
+      "税务风险自查",
+      "合同涉税审查",
+      "凭证核对",
+    ]);
+    fireEvent.click(screen.getByText("合同涉税审查"));
+    expect(choose).toHaveBeenCalledWith("contract", "合同涉税审查");
+    fireEvent.click(screen.getByText("凭证核对"));
+    expect(choose).toHaveBeenCalledWith("active", "凭证核对");
+  });
+  it("never selects an ambiguous, stopped or remote expert by name", () => {
+    const current = {
+      agent_id: "active",
+      state: "running",
+      name: "当前专家",
+    } as OctopAgent;
+    const choose = vi.fn();
+    render(
+      <WorkbenchShortcuts
+        current={current}
+        onChoose={choose}
+        agents={[
+          { ...current, agent_id: "duplicate1", name: "财务总监" },
+          { ...current, agent_id: "duplicate2", name: "财务总监" },
+          {
+            ...current,
+            agent_id: "stopped",
+            name: "税务风险自查专家",
+            state: "stopped",
+          },
+          {
+            ...current,
+            agent_id: "remote",
+            name: "合同涉税审查专家",
+            bridge: true,
+          },
+          {
+            ...current,
+            agent_id: "shared",
+            name: "会计准则专家",
+            is_owner: false,
+          },
+        ]}
+      />,
+    );
+    screen.getAllByRole("button").forEach((b) => fireEvent.click(b));
+    expect(choose.mock.calls.map(([id]) => id)).toEqual([
+      "active",
+      "active",
+      "active",
+      "active",
+    ]);
+  });
   it("uses the selected customer for the heading and falls back to the actual expert", () => {
     const agent = { name: "审批专家" } as OctopAgent;
     const view = render(
@@ -154,6 +234,32 @@ describe("workbench", () => {
     expect(await screen.findByText("本次文件.doc")).toBeTruthy();
     expect(screen.queryByText("上次文件.doc")).toBeNull();
     expect(screen.getByText("conversations.pending")).toBeTruthy();
+  });
+  it("keeps the same task references and allows docking and closing", () => {
+    const change = vi.fn();
+    render(
+      <TaskDock
+        position="right"
+        onPosition={change}
+        messages={[]}
+        isTeam={false}
+        pending={false}
+        running
+        customerName="A"
+        mobile={false}
+        lookups={{}}
+        runtimeControls={<button type="button">browser</button>}
+      />,
+    );
+    expect(
+      screen.getByRole("complementary", { name: "任务详情" }),
+    ).toBeTruthy();
+    expect(screen.getByText("A")).toBeTruthy();
+    expect(screen.getByText("conversations.running")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "移至底部" }));
+    expect(change).toHaveBeenCalledWith("bottom");
+    fireEvent.click(screen.getByRole("button", { name: "common.close" }));
+    expect(change).toHaveBeenCalledWith("closed");
   });
   it("does not call an interrupted or unanswered task completed", () => {
     const final: ChatMessage = {

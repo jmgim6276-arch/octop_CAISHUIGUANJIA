@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 _PACKAGE_NAME = "octop"
 _PYPI_URL = f"https://pypi.org/pypi/{_PACKAGE_NAME}/json"
+# A connection can fail after urlopen() has succeeded, including a partial body.
+_PYPI_READ_ERRORS = (OSError, http.client.HTTPException, KeyError, ValueError)
 _PYPI_SIMPLE = "https://pypi.org/simple"
 _PYPI_UA = {"User-Agent": f"{_PACKAGE_NAME}-updater/1.0"}
 _GREEN_PACKAGES_ENV = "OCTOP_GREEN_PACKAGES"
@@ -222,7 +225,9 @@ def _pypi_json_url(version: str | None = None) -> str:
 def _load_pypi_json(url: str, timeout: int) -> dict[str, Any]:
     req = urllib.request.Request(url, headers=_PYPI_UA)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        payload: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+        payload = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("info"), dict):
+        raise ValueError("missing PyPI package metadata")
     return payload
 
 
@@ -242,7 +247,7 @@ def _description_for_version(
         description = data["info"].get("description")
         if isinstance(description, str) and description.strip():
             return description
-    except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as exc:
+    except _PYPI_READ_ERRORS as exc:
         logger.warning("failed to fetch PyPI description for %s: %s", version, exc)
     return fallback
 
@@ -275,7 +280,7 @@ def fetch_pypi_info(timeout: int = 10) -> PyPIInfo | None:
             description=description,
             source="pypi.org",
         )
-    except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as exc:
+    except _PYPI_READ_ERRORS as exc:
         logger.warning("failed to fetch PyPI info: %s", exc)
         return None
 

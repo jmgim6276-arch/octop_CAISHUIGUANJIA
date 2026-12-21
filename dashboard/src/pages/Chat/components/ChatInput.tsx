@@ -10,6 +10,7 @@ import {
   useImperativeHandle,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useWorkbenchLabels } from "./workbenchLabels";
 import { App } from "antd";
 
 import { useIsMobile } from "../../../hooks/useIsMobile";
@@ -89,6 +90,8 @@ interface ChatInputProps {
   draftOwnerId?: number;
   customerId?: string | null;
   customerControl?: ReactNode;
+  workbench?: boolean;
+  workspaceActions?: ReactNode;
   onSwitchAgent?: (agentId: string) => void;
   switchableAgents?: ChatAgentOption[];
   canRequestConnector?: boolean;
@@ -170,6 +173,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       draftOwnerId,
       customerId,
       customerControl,
+      workbench,
+      workspaceActions,
       switchableAgents,
       onSwitchAgent,
       canRequestConnector,
@@ -228,6 +233,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     ref,
   ) {
     const { t, i18n } = useTranslation();
+    const labels = useWorkbenchLabels();
     const { modal, message: antMessage } = App.useApp();
     const { commands: slashCommands, labelFor } = useSlashCommands("ui");
     const skillDisplayName = useSkillDisplayName();
@@ -1063,7 +1069,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             attachments={attachments}
             uploading={uploading}
             selectedConnectors={selectedConnectors}
-            selectedModel={selectedModel}
+            selectedModel={workbench ? null : selectedModel}
             availableConnectors={availableConnectors}
             availableKnowledgeBases={availableKnowledgeBases}
             onRemoveAttachment={removeAttachment}
@@ -1090,6 +1096,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                       "chat.steer.placeholder",
                       "Keep typing to queue a mid-turn steer…",
                     )
+                  : workbench
+                  ? labels.prompt
+                  : threadId
+                  ? labels.followup
                   : t("chatWelcome.inputPlaceholder", "Message Octop...")
               }
               rows={1}
@@ -1175,6 +1185,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
           <ChatInputActionsRow
             customerControl={customerControl}
+            workbench={workbench}
+            workspaceActions={workspaceActions}
             switchableAgents={switchableAgents}
             onSwitchAgent={onSwitchAgent}
             isMobile={isMobile}
@@ -1254,7 +1266,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             onChange={handleFileChange}
           />
         </div>
-        {!isMobile && (
+        {!isMobile && !workbench && (
           <p className={styles.aiDisclaimer}>{t("chatWelcome.aiDisclaimer")}</p>
         )}
       </div>

@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { FileText, UsersRound } from "lucide-react";
-import { BRAND } from "../../../config/brand";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { withExpertMention } from "../utils/expertMention";
 import ExpertAgentAvatar from "./ExpertAgentAvatar";
@@ -43,15 +42,6 @@ export default function WelcomeScreen({
   return (
     <header className={styles.welcome}>
       <h1>
-        {!customerName && !agent && (
-          <img
-            src={BRAND.icon}
-            width={34}
-            height={34}
-            alt={BRAND.companyName}
-            draggable={false}
-          />
-        )}
         {!customerName &&
           agent?.name &&
           (isTeam ? (

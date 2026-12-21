@@ -1,8 +1,14 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { voiceApi } from "../api/modules/voice";
+import * as apiConfig from "../api/config";
 import { useVoiceInput } from "./useVoiceInput";
 
-const config = vi.hoisted(() => ({ stt: "server", stt_realtime: false }));
+const config = vi.hoisted(() => ({
+  stt: "server",
+  stt_realtime: false,
+  stt_windows: false,
+}));
 vi.mock("./useVoiceConfig", () => ({
   cachedActiveVoice: () => config,
   fetchActiveVoice: async () => config,
@@ -14,10 +20,84 @@ vi.mock("@/utils/antdMessage", () => ({
 
 afterEach(() => {
   config.stt = "server";
+  config.stt_windows = false;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("composer microphone lifecycle", () => {
+  it("keeps desktop dictation on the local route even if settings change", async () => {
+    config.stt = "browser";
+    config.stt_windows = true;
+    const speech = vi.fn();
+    const stop = vi.fn();
+    const onText = vi.fn();
+    const upload = vi
+      .spyOn(voiceApi, "transcribe")
+      .mockResolvedValue({ text: "查询发票" });
+    vi.spyOn(apiConfig, "getApiUrl").mockReturnValue("/api/voice/stt");
+    vi.stubGlobal("SpeechRecognition", speech);
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: async () => ({ getTracks: () => [{ stop }] }),
+      },
+    });
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        stream: MediaStream;
+        constructor(stream: MediaStream) {
+          this.stream = stream;
+        }
+        static isTypeSupported() {
+          return true;
+        }
+        state = "recording";
+        onstop?: () => void;
+        ondataavailable?: (e: { data: Blob }) => void;
+        start() {}
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable?.({
+            data: new Blob(["fixture"], { type: "audio/wav" }),
+          });
+          this.onstop?.();
+        }
+      },
+    );
+    const { result } = renderHook(() => useVoiceInput({ onText }));
+    await act(async () => result.current.start());
+    expect(result.current.recording).toBe(true);
+    config.stt = "cloud";
+    await act(async () => result.current.stop());
+    expect(speech).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(upload).toHaveBeenCalledWith(
+      expect.any(Blob),
+      expect.any(String),
+      "browser",
+    );
+    expect(onText).toHaveBeenCalledWith("查询发票");
+    expect(result.current.transcribing).toBe(false);
+  });
+
+  it("refuses desktop dictation before starting capture on a remote origin", async () => {
+    config.stt = "browser";
+    config.stt_windows = true;
+    const mic = vi.fn();
+    const speech = vi.fn();
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: mic } });
+    vi.stubGlobal("SpeechRecognition", speech);
+    vi.spyOn(apiConfig, "getApiUrl").mockReturnValue(
+      "https://outside.invalid/api/voice/stt",
+    );
+    const { result } = renderHook(() => useVoiceInput({ onText: vi.fn() }));
+    await act(async () => result.current.start());
+    expect(mic).not.toHaveBeenCalled();
+    expect(speech).not.toHaveBeenCalled();
+    expect(result.current.recording).toBe(false);
+  });
+
   it("releases a stream that arrived after a short hold ended", async () => {
     const stop = vi.fn();
     const construct = vi.fn();

@@ -64,19 +64,18 @@ function session(id: string): Session {
 }
 
 describe("useChatNavigation stale thread", () => {
-  it.each(["/chat/agent-new", "/chat/agent-new?customer=c1"])(
+  it.each(["/chat", "/chat/agent-new", "/chat/agent-new?customer=c1"])(
     "keeps %s on the workbench even with existing sessions",
     async (url) => {
       renderHook(
         () =>
           useChatNavigation({
-            routeAgentId: "agent-new",
+            routeAgentId: url === "/chat" ? undefined : "agent-new",
             threadId: undefined,
             resolvedAgentId: "agent-new",
             activeThreadId: null,
             sessions: [session("old-thread")],
             sessionsLoading: false,
-            prefillInputRef: { current: "" },
             loadHistory: vi.fn(),
             clearMessages: vi.fn(),
             ensureThreadInList: vi.fn(),
@@ -104,7 +103,6 @@ describe("useChatNavigation stale thread", () => {
 
   it("rewrites URL only after ensureThreadInList confirms missing", async () => {
     const ensureThreadInList = vi.fn().mockResolvedValue("missing");
-    const prefillInputRef = { current: "" };
 
     renderHook(
       () =>
@@ -115,7 +113,6 @@ describe("useChatNavigation stale thread", () => {
           activeThreadId: "thr_foreign",
           sessions: [],
           sessionsLoading: false,
-          prefillInputRef,
           loadHistory: vi.fn().mockResolvedValue(undefined),
           clearMessages: vi.fn(),
           ensureThreadInList,
@@ -135,7 +132,6 @@ describe("useChatNavigation stale thread", () => {
 
   it("does not rewrite URL when probe result is unknown", async () => {
     const ensureThreadInList = vi.fn().mockResolvedValue("unknown");
-    const prefillInputRef = { current: "" };
 
     renderHook(
       () =>
@@ -146,7 +142,6 @@ describe("useChatNavigation stale thread", () => {
           activeThreadId: "thr_maybe",
           sessions: [],
           sessionsLoading: false,
-          prefillInputRef,
           loadHistory: vi.fn().mockResolvedValue(undefined),
           clearMessages: vi.fn(),
           ensureThreadInList,
@@ -167,7 +162,6 @@ describe("useChatNavigation stale thread", () => {
 
   it("does not rewrite URL when probe finds the thread", async () => {
     const ensureThreadInList = vi.fn().mockResolvedValue("found");
-    const prefillInputRef = { current: "" };
 
     renderHook(
       () =>
@@ -178,7 +172,6 @@ describe("useChatNavigation stale thread", () => {
           activeThreadId: "thr_ok",
           sessions: [],
           sessionsLoading: false,
-          prefillInputRef,
           loadHistory: vi.fn().mockResolvedValue(undefined),
           clearMessages: vi.fn(),
           ensureThreadInList,
@@ -196,7 +189,6 @@ describe("useChatNavigation stale thread", () => {
 
   it("prefers an existing session when the URL thread is missing", async () => {
     const ensureThreadInList = vi.fn().mockResolvedValue("missing");
-    const prefillInputRef = { current: "" };
     const sessions = [session("thr_ok")];
 
     renderHook(
@@ -208,7 +200,6 @@ describe("useChatNavigation stale thread", () => {
           activeThreadId: "thr_gone",
           sessions,
           sessionsLoading: false,
-          prefillInputRef,
           loadHistory: vi.fn().mockResolvedValue(undefined),
           clearMessages: vi.fn(),
           ensureThreadInList,
@@ -242,7 +233,6 @@ describe("useChatNavigation proactive session events", () => {
     loadHistory: ReturnType<typeof vi.fn>,
     fetchSessions: ReturnType<typeof vi.fn>,
   ) {
-    const prefillInputRef = { current: "" };
     return renderHook(
       () =>
         useChatNavigation({
@@ -252,7 +242,6 @@ describe("useChatNavigation proactive session events", () => {
           activeThreadId: "thr_open",
           sessions: [session("thr_open")],
           sessionsLoading: false,
-          prefillInputRef,
           loadHistory,
           clearMessages: vi.fn(),
           ensureThreadInList: vi.fn().mockResolvedValue("found"),

@@ -19,7 +19,6 @@ interface UseChatNavigationParams {
   activeThreadId: string | null;
   sessions: Session[];
   sessionsLoading: boolean;
-  prefillInputRef: React.MutableRefObject<string>;
   loadHistory: (threadId: string) => Promise<void>;
   clearMessages: () => void;
   ensureThreadInList: (threadId: string) => Promise<ThreadProbeResult>;
@@ -34,7 +33,6 @@ export function useChatNavigation({
   activeThreadId,
   sessions,
   sessionsLoading,
-  prefillInputRef,
   loadHistory,
   clearMessages,
   ensureThreadInList,
@@ -43,12 +41,10 @@ export function useChatNavigation({
 }: UseChatNavigationParams) {
   const navigate = useNavigate();
   const location = useLocation();
-  // One-shot blank-chat intent from minimal nav "+" on non-chat routes.
-  const preferEmptyChatRef = useRef(false);
+  // Consume the one-shot new chat intent without rewriting the generic workbench URL.
 
   useLayoutEffect(() => {
     if (!(location.state as { newChat?: boolean } | null)?.newChat) return;
-    preferEmptyChatRef.current = true;
     navigate(location.pathname + location.search, {
       replace: true,
       state: null,
@@ -118,7 +114,6 @@ export function useChatNavigation({
     });
   }, [activeThreadId, resolvedAgentId, fetchSessions, loadHistory]);
 
-  const initialNavDone = useRef<string | null>(null);
   const chatUrlStateRef = useRef<{ agentId?: string; threadId?: string }>({});
 
   useEffect(() => {
@@ -130,49 +125,17 @@ export function useChatNavigation({
       threadId &&
       threadId === prev.threadId
     ) {
-      initialNavDone.current = null;
       navigate(`/chat/${routeAgentId}`, { replace: true });
       clearMessages();
     }
     chatUrlStateRef.current = { agentId: routeAgentId, threadId };
   }, [routeAgentId, threadId, navigate, clearMessages]);
 
-  useEffect(() => {
-    if (sessionsLoading || prefillInputRef.current) return;
-    const agent = resolvedAgentId;
-    if (!agent) return;
-    if (threadId) {
-      initialNavDone.current = agent;
-      return;
-    }
-    if (initialNavDone.current === agent) return;
-    initialNavDone.current = agent;
-    // Customer records start a fresh conversation. Reopening a previous thread
-    // would discard the explicit customer and mix an unrelated historical context.
-    if (new URLSearchParams(location.search).has("customer")) return;
-    if (preferEmptyChatRef.current) {
-      preferEmptyChatRef.current = false;
-      return;
-    }
-    // A threadless URL always opens the workbench. Only recover a preferred
-    // session below when the URL explicitly requested a missing thread.
-    if (!routeAgentId) {
-      navigate(`/chat/${agent}`, { replace: true });
-    }
-  }, [
-    sessionsLoading,
-    threadId,
-    resolvedAgentId,
-    routeAgentId,
-    navigate,
-    prefillInputRef,
-    location.search,
-  ]);
-
+  // A threadless /chat is the workbench, even with an active expert.
   const ensureThreadAttemptRef = useRef<string | null>(null);
   useEffect(() => {
     ensureThreadAttemptRef.current = null;
-  }, [resolvedAgentId]);
+  }, [resolvedAgentId, threadId]);
 
   useEffect(() => {
     if (!resolvedAgentId || !threadId || sessionsLoading) return;
@@ -218,14 +181,8 @@ export function useChatNavigation({
   ]);
 
   const resetNavForAgentSwitch = () => {
-    initialNavDone.current = null;
     ensureThreadAttemptRef.current = null;
-    preferEmptyChatRef.current = false;
   };
 
-  const markInitialNavDone = (agentId: string) => {
-    initialNavDone.current = agentId;
-  };
-
-  return { resetNavForAgentSwitch, markInitialNavDone };
+  return { resetNavForAgentSwitch };
 }

@@ -2292,7 +2292,10 @@ const CONNECTOR_TABS: TabBarItem<ConnectorTab>[] = [
 export default function ConnectorsPage() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<ConnectorTab>("enabled");
+  const managing = searchParams.get("manage") === "1";
+  const [tab, setActiveTab] = useState<ConnectorTab>("enabled");
+  const activeTab = managing ? tab : "builtin";
+  const [filter, setFilter] = useState("");
   const [drawerEntry, setDrawerEntry] = useState<ConnectorCatalogEntry | null>(
     null,
   );
@@ -2303,6 +2306,17 @@ export default function ConnectorsPage() {
   >(null);
   const { catalog, instances, loading, refresh } = useConnectorInstances();
 
+  const filtered = catalog.filter((entry) =>
+    [
+      entry.name,
+      entry.description,
+      entry.kind,
+      t("connectors.category." + entry.category, entry.category),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
+  );
   const configuredCount = useMemo(() => {
     return instances.filter((instance) => instance.has_credentials).length;
   }, [instances]);
@@ -2379,17 +2393,19 @@ export default function ConnectorsPage() {
 
   return (
     <PageShell.Tabbed
+      embedded
       title={t("pageShell.connectors.title")}
-      subtitle={t("pageShell.connectors.subtitle")}
       tabBar={
-        <TabBar
-          tabs={CONNECTOR_TABS}
-          activeKey={activeTab}
-          onChange={(key) => {
-            if (key === "custom") setCustomFocusServerName(null);
-            setActiveTab(key);
-          }}
-        />
+        managing && (
+          <TabBar
+            tabs={CONNECTOR_TABS}
+            activeKey={activeTab}
+            onChange={(key) => {
+              if (key === "custom") setCustomFocusServerName(null);
+              setActiveTab(key);
+            }}
+          />
+        )
       }
     >
       {activeTab === "custom" ? (
@@ -2481,6 +2497,16 @@ export default function ConnectorsPage() {
       ) : (
         <>
           <div className={styles.listToolbar}>
+            <Input
+              allowClear
+              aria-label={t("pageShell.connectors.title")}
+              placeholder={
+                t("workbenchBar.search") + t("pageShell.connectors.title")
+              }
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              style={{ maxWidth: 320 }}
+            />
             <span className={styles.listToolbarMeta}>
               {t("connectors.listSummary", {
                 total: catalog.length,
@@ -2503,8 +2529,14 @@ export default function ConnectorsPage() {
             </div>
           ) : (
             <div className={styles.typeGrid}>
-              {catalog.map((entry) => (
+              {filtered.length === 0 && (
+                <p role="status">{t("experts.searchEmpty")}</p>
+              )}
+              {filtered.map((entry) => (
                 <ConnectorCard
+                  configured={instances.some(
+                    (v) => v.kind === entry.kind && v.has_credentials,
+                  )}
                   key={entry.kind}
                   entry={entry}
                   onConfigure={handleConfigure}

@@ -71,7 +71,8 @@ import {
 } from "../Customers/selection";
 import WelcomeScreen, { ExpertShortcuts } from "./components/WelcomeScreen";
 import RecentTasks from "./components/RecentTasks";
-import TaskDetails from "./components/TaskDetails";
+import { WorkbenchShortcuts } from "./components/WorkbenchShortcuts";
+import TaskDetails, { TaskDock } from "./components/TaskDetails";
 import { CommonTasks } from "../Agent/Tools/TaskTools";
 import workStyles from "./components/Workbench.module.less";
 import AgentNotReadyScreen from "./components/AgentNotReadyScreen";
@@ -690,14 +691,27 @@ function ChatPageInner() {
     decisionSaved: t("chatUsage.decisionSaved"),
   });
 
-  const { resetNavForAgentSwitch, markInitialNavDone } = useChatNavigation({
+  const focusNewChat = useRef(false);
+  useEffect(() => {
+    if (location.state?.newChat) focusNewChat.current = true;
+    if (
+      !focusNewChat.current ||
+      !agentChatReady ||
+      !chatInputRef.current ||
+      activeThreadId
+    )
+      return;
+    focusNewChat.current = false;
+    chatInputRef.current.focusComposer();
+  }, [location.state, agentChatReady, activeThreadId]);
+
+  const { resetNavForAgentSwitch } = useChatNavigation({
     routeAgentId,
     threadId,
     resolvedAgentId,
     activeThreadId,
     sessions,
     sessionsLoading,
-    prefillInputRef,
     loadHistory,
     clearMessages,
     ensureThreadInList,
@@ -978,7 +992,6 @@ function ChatPageInner() {
     deleteSession,
     clearMessages,
     resetNavForAgentSwitch,
-    markInitialNavDone,
   });
 
   const handleNewChat = useCallback(() => {
@@ -1014,6 +1027,46 @@ function ChatPageInner() {
       original && original !== text ? original + "\n\n" + text : text,
     );
   }
+
+  const pendingTask = useRef<{
+    agent: string;
+    text: string;
+    customer: string | null;
+  } | null>(null);
+  function selectWorkbenchTask(agent: string, text: string) {
+    // Stage only the selected task. ChatInput saves and restores text and
+    // attachments independently for each account, expert and customer.
+    if (agent === resolvedAgentId) {
+      chooseExpertTask(text);
+      if (!routeAgentId)
+        navigate("/chat/" + encodeURIComponent(agent) + location.search);
+      return;
+    }
+    pendingTask.current = { agent, text, customer: composerCustomerId };
+    selectCustomer(agent, "__empty__", composerCustomerId);
+    clearQueued();
+    handleNewChatWithAgent(agent);
+  }
+  useEffect(() => {
+    const task = pendingTask.current;
+    if (!task || !routeAgentId) return;
+    pendingTask.current = null;
+    if (
+      task.agent !== routeAgentId ||
+      task.customer !== composerCustomerId ||
+      activeThreadId ||
+      !agentChatReady
+    )
+      return;
+    const input = chatInputRef.current;
+    if (!input) return;
+    const original = input.getDraft();
+    input.setPrefillText(
+      original && original !== task.text
+        ? original + "\n\n" + task.text
+        : task.text,
+    );
+  }, [routeAgentId, composerCustomerId, activeThreadId, agentChatReady]);
 
   const handleAcpPermissionSelect = useCallback(
     (permissionMessage: string) => {
@@ -1344,8 +1397,20 @@ function ChatPageInner() {
     agentChatReady &&
     !noAgents &&
     !(modelsReady && !availableModels.length);
+  const genericWorkbench =
+    showWorkbench &&
+    !routeAgentId &&
+    !activeThreadId &&
+    !sharedExpertViewer &&
+    !activeAgent?.bridge &&
+    !isTeamChat;
   const showTaskTools = Boolean(
-    customerAgentId && activeAgent && !isTeamChat && userCan(user, "tools"),
+    !genericWorkbench &&
+      !expertQuickCards.length &&
+      customerAgentId &&
+      activeAgent &&
+      !isTeamChat &&
+      userCan(user, "tools"),
   );
 
   useEffect(() => {
@@ -1393,21 +1458,80 @@ function ChatPageInner() {
     handleSelectSession(sessionId);
   }
 
-  const taskDetails =
+  const [taskPosition, setTaskPosition] = useState<
+    "right" | "bottom" | "closed"
+  >("right");
+  const [wide, setWide] = useState(() => window.innerWidth >= 1160);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width:1160px)");
+    const handle = () => setWide(query.matches);
+    handle();
+    query.addEventListener("change", handle);
+    return () => query.removeEventListener("change", handle);
+  }, []);
+  const customerControl = customerAgentId && (
+    <CustomerSelector
+      compact
+      onSelectedNameChange={onCustomerName}
+      disabled={isStreaming || membersStillTalking}
+      agentId={customerAgentId}
+      sessionId={activeThreadId || "__empty__"}
+    />
+  );
+  const detailsProps =
     activeSession &&
     !sharedExpertViewer &&
     resolvedAgentId &&
-    !isBridgeAgentId(resolvedAgentId) ? (
+    !isBridgeAgentId(resolvedAgentId)
+      ? {
+          messages,
+          lookups: composerLookups,
+          agentName: activeAgent?.name,
+          isTeam: isTeamChat,
+          customerName,
+          pending: hasPendingHitlPause,
+          running: isStreaming || membersStillTalking,
+          mobile: isMobile,
+        }
+      : null;
+  const allowTaskDock =
+    wide && !dockOpen && !agentProfileOpen && !trajectoryDrawerOpen;
+  const taskPanel =
+    allowTaskDock && detailsProps && taskPosition !== "closed" ? (
+      <TaskDock
+        key={activeThreadId}
+        {...detailsProps}
+        position={taskPosition}
+        onPosition={setTaskPosition}
+        customerControl={customerControl}
+        runtimeControls={
+          <>
+            {canTerminal && (
+              <Button
+                type="text"
+                onClick={toggleTerminalPanel}
+                icon={<Terminal size={16} />}
+              >
+                {t("chat.openTerminal", "打开终端")}
+              </Button>
+            )}
+            <Button
+              type="text"
+              onClick={() => void handleToggleBrowserPanel()}
+              icon={<Globe size={16} />}
+            >
+              {t("chat.openBrowser")}
+            </Button>
+          </>
+        }
+      />
+    ) : null;
+  const taskDetails =
+    detailsProps && !taskPanel ? (
       <TaskDetails
-        key={activeSession.id}
-        messages={messages}
-        lookups={composerLookups}
-        agentName={activeAgent?.name}
-        isTeam={isTeamChat}
-        customerName={customerName}
-        pending={hasPendingHitlPause}
-        running={isStreaming || membersStillTalking}
-        mobile={isMobile}
+        key={activeThreadId}
+        {...detailsProps}
+        onDock={allowTaskDock ? () => setTaskPosition("right") : undefined}
       />
     ) : null;
 
@@ -1465,7 +1589,8 @@ function ChatPageInner() {
           className={`${styles.chatPage} ${
             dockIsResizing ? styles.panelResizeActive : ""
           } ${
-            dockOpen && dockMode === "bottom"
+            (dockOpen && dockMode === "bottom") ||
+            (taskPanel && taskPosition === "bottom")
               ? styles.chatPageWithBottomDock
               : ""
           }`}
@@ -1481,7 +1606,7 @@ function ChatPageInner() {
               .join(" ")}
           >
             {/* Mobile toolbar — session list + optional title + agent profile */}
-            {isMobile && (
+            {isMobile && !showWorkbench && !activeSession && (
               <div className={styles.mobileToolbar}>
                 <button
                   className={styles.menuBtn}
@@ -1561,7 +1686,7 @@ function ChatPageInner() {
               </div>
             )}
 
-            {!isMobile && activeSession && activeSessionTitle && (
+            {activeSession && activeSessionTitle && (
               <ChatTitleBar
                 session={activeSession}
                 taskDetails={taskDetails}
@@ -1623,9 +1748,9 @@ function ChatPageInner() {
                 <ModelConfigEmpty canConfigure={canConfigureModels} />
               ) : showWelcome ? (
                 <WelcomeScreen
-                  agent={activeAgent}
+                  agent={genericWorkbench ? null : activeAgent}
                   customerName={customerName}
-                  welcomeSuffix={welcomeSuffix}
+                  welcomeSuffix={genericWorkbench ? null : welcomeSuffix}
                   isTeam={isTeamChat}
                 />
               ) : (
@@ -1960,23 +2085,69 @@ function ChatPageInner() {
               )}
             <ChatInput
               ref={chatInputRef}
-              customerId={composerCustomerId}
-              customerControl={
-                customerAgentId && (
-                  <CustomerSelector
-                    compact
-                    onSelectedNameChange={onCustomerName}
-                    disabled={isStreaming || membersStillTalking}
-                    agentId={customerAgentId}
-                    sessionId={activeThreadId || "__empty__"}
-                  />
+              workbench={showWorkbench}
+              workspaceActions={
+                isMobile &&
+                (showWorkbench || activeSession) &&
+                !sharedExpertViewer && (
+                  <>
+                    {activeSession && panelFilePaths.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.menuBtn}
+                        onClick={() => openFileList()}
+                        aria-label={t("chat.modifiedFiles", {
+                          count: panelFilePaths.length,
+                        })}
+                      >
+                        <FilePen size={18} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.menuBtn}
+                      title={profileOpenLabel}
+                      aria-label={profileOpenLabel}
+                      onClick={() => setAgentProfileOpen(true)}
+                    >
+                      <ProfileIcon size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.menuBtn}
+                      title={t("chat.openWorkspace", "工作区")}
+                      aria-label={t("chat.openWorkspace", "工作区")}
+                      onClick={toggleWorkspacePanel}
+                    >
+                      <FolderOpen size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.menuBtn}
+                      title={t("chat.openBrowser")}
+                      aria-label={t("chat.openBrowser")}
+                      onClick={() => void handleToggleBrowserPanel()}
+                    >
+                      <Globe size={18} />
+                    </button>
+                  </>
                 )
               }
+              customerId={composerCustomerId}
+              customerControl={taskPanel ? null : customerControl}
               switchableAgents={switchableAgents}
               onSwitchAgent={
                 !activeThreadId && !isStreaming && !membersStillTalking
                   ? (agentId) => {
-                      if (agentId === resolvedAgentId) return;
+                      if (agentId === resolvedAgentId) {
+                        if (!routeAgentId)
+                          navigate(
+                            "/chat/" +
+                              encodeURIComponent(agentId) +
+                              location.search,
+                          );
+                        return;
+                      }
                       if (customerAgentId)
                         selectCustomer(
                           agentId,
@@ -2059,6 +2230,13 @@ function ChatPageInner() {
               !membersStillTalking &&
               !memoryMaintBlocking && (
                 <div className={workStyles.below}>
+                  {genericWorkbench && activeAgent && (
+                    <WorkbenchShortcuts
+                      agents={sidebarAgents}
+                      current={activeAgent}
+                      onChoose={selectWorkbenchTask}
+                    />
+                  )}
                   {showTaskTools && resolvedAgentId && (
                     <CommonTasks
                       key={JSON.stringify([
@@ -2081,28 +2259,37 @@ function ChatPageInner() {
                       }}
                     />
                   )}
-                  <ExpertShortcuts
-                    key={resolvedAgentId}
-                    cards={expertQuickCards}
-                    onChoose={chooseExpertTask}
-                    canManageTeam={
-                      isTeamChat &&
-                      !sharedExpertViewer &&
-                      !!customerAgentId &&
-                      userCan(user, "experts")
-                    }
-                    compact={showTaskTools}
-                  />
+                  {!genericWorkbench && (
+                    <ExpertShortcuts
+                      key={resolvedAgentId}
+                      cards={expertQuickCards}
+                      onChoose={chooseExpertTask}
+                      canManageTeam={
+                        isTeamChat &&
+                        !sharedExpertViewer &&
+                        !!customerAgentId &&
+                        userCan(user, "experts")
+                      }
+                      compact={false}
+                    />
+                  )}
                   {!sharedExpertViewer && !activeThreadId && user && (
                     <RecentTasks
+                      agents={agents}
                       customer={composerCustomerId}
                       onOpen={selectConversation}
                     />
+                  )}
+                  {!isMobile && (
+                    <p className={styles.aiDisclaimer}>
+                      {t("chatWelcome.aiDisclaimer")}
+                    </p>
                   )}
                 </div>
               )}
           </div>
 
+          {taskPanel}
           <ChatDockPanels
             isMobile={isMobile}
             dockOpen={dockOpen}

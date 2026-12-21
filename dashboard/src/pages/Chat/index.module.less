@@ -157,6 +157,22 @@
   box-sizing: border-box;
 }
 
+.chatTitleLeft > .chatTitleEditBtn {
+  opacity: 1;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+.chatMain .chatTitleText {
+  font-weight: 600;
+}
+@container chat-main (max-width:620px) {
+  .chatTitleLeadingIcon {
+    display: none;
+  }
+  .chatTitleBar {
+    --fn-chat-chrome-height: 46px;
+  }
+}
 .chatTitleLeadingIcon {
   flex-shrink: 0;
   color: var(--chat-title-color);
@@ -169,8 +185,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  /* Do not grow — otherwise edit sits far right of a full-width title box. */
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   max-width: 100%;
   overflow: hidden;
 }
@@ -336,19 +351,122 @@
 }
 
 .chatMain.workbenchMain {
-  // Leave the hover rail outside the bounds of the composer and task rows.
-  @media (min-width: 768px) {
-    &:has(> .chatFloatActions) {
-      --chat-column-pad-x: 56px;
-    }
-    > .chatFloatActions {
-      padding-inline: 6px 8px;
-    }
+  --chat-column-max: 935px;
+  --chat-column-pad-x: 48px;
+  @media (max-width: 767px) {
+    --chat-column-pad-x: 16px;
   }
+  background: color-mix(
+    in srgb,
+    var(--fn-bg-secondary) 64%,
+    var(--fn-bg-primary)
+  );
   overflow-y: auto;
   overscroll-behavior-y: contain;
+  > .chatFloatActions {
+    padding-inline: 5px;
+  }
   > .chatContent {
     flex: none;
+    background: transparent;
+  }
+  .inputWrapper {
+    max-width: var(--chat-column-max);
+  }
+  > .chatInput {
+    background: transparent;
+    padding: 20px var(--chat-column-pad-x) 8px;
+    @container chat-main (max-width:620px) {
+      padding: 15px 16px 8px;
+    }
+  }
+  .textarea {
+    min-height: 78px;
+    @container chat-main (max-width:620px) {
+      min-height: 54px;
+    }
+  }
+}
+
+.chatMain {
+  .inputWrapper {
+    min-width: 0;
+    border: 1px solid
+      color-mix(in srgb, var(--fn-text-primary) 14%, transparent);
+    background: var(--fn-bg-elevated);
+    box-shadow: 0 3px 12px #28202a08;
+    border-radius: 24px;
+    padding: 16px 17px 13px;
+    &:focus-within {
+      border-color: var(--fn-color-brand);
+      box-shadow: 0 0 0 3px var(--fn-color-brand-glow);
+    }
+    @container chat-main (max-width:620px) {
+      padding: 11px 10px 10px;
+      border-radius: 20px;
+    }
+  }
+  .textarea {
+    padding: 4px 5px;
+    min-width: 0;
+    &::placeholder {
+      color: var(--fn-text-secondary);
+      opacity: 1;
+    }
+    @container chat-main (max-width:620px) {
+      font-size: 16px;
+    }
+  }
+  .actionsRow.composerToolbar {
+    margin-top: 8px;
+    padding-top: 9px;
+    border-color: color-mix(in srgb, var(--fn-text-primary) 9%, transparent);
+    .secondaryActions,
+    .inputActions {
+      @container composer (min-width: 341px) {
+        gap: 8px;
+      }
+      @container composer (min-width: 331px) and (max-width: 340px) {
+        gap: 5px;
+      }
+    }
+    .sendBtn {
+      @container composer (min-width: 331px) {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+      }
+    }
+    .secondaryBtn:not(.secondaryBtnActive):not(.secondaryBtnRecording):not(
+        :hover
+      ) {
+      color: var(--fn-text-secondary);
+      background: var(--fn-bg-elevated);
+      border-color: color-mix(in srgb, var(--fn-text-primary) 11%, transparent);
+    }
+    .secondaryBtn:not(:disabled):hover {
+      color: var(--fn-accent);
+      background: var(--fn-color-brand-bg);
+    }
+    .secondaryBtn:disabled {
+      opacity: 0.43;
+    }
+    .voicePair {
+      border-radius: 24px;
+      box-shadow: inset 0 0 0 1px
+        color-mix(in srgb, var(--fn-text-primary) 11%, transparent);
+      .secondaryBtn:not(:hover):not(.secondaryBtnActive) {
+        background: transparent;
+        border-color: transparent;
+      }
+    }
+    .secondaryBtn svg {
+      stroke-width: 1.8;
+    }
+    .secondaryBtn[data-trigger="plus"] svg {
+      width: 20px;
+      height: 20px;
+    }
   }
 }
 

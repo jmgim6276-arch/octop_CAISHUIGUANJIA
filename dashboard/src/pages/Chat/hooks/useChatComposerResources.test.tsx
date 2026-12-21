@@ -346,7 +346,6 @@ describe("conversation model settings survive navigation", () => {
             deleteSession: vi.fn().mockResolvedValue(true),
             clearMessages: vi.fn(),
             resetNavForAgentSwitch: vi.fn(),
-            markInitialNavDone: vi.fn(),
           });
           return { resources, actions };
         },

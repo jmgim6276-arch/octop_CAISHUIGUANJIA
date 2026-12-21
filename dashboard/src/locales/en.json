@@ -1,4 +1,21 @@
 {
+  "workbenchBar": {
+    "configured": "Configured",
+    "disconnected": "Not connected",
+    "add": "Add connection",
+    "search": "Search",
+    "searchHint": "Search tasks, customers, experts or pages",
+    "failed": "Unable to load conversations. Try again later.",
+    "empty": "No matching conversations",
+    "pages": "Pages",
+    "newChat": "New conversation",
+    "recent": "Recent conversations",
+    "preferences": "Settings and management",
+    "more": "More",
+    "manage": "Manage connectors",
+    "browse": "Browse connectors",
+    "openNav": "Open navigation"
+  },
   "companyModels": {
     "unknown": "Unverified",
     "searchKeys": "Search by member login, full phone number, customer, Key ID or remark",
@@ -3247,6 +3264,7 @@
     "stopRecording": "Stop recording",
     "transcribing": "Transcribing…",
     "sttEmpty": "No speech detected",
+    "windowsSttFailed": "Windows offline dictation is unavailable. Check the Windows speech language pack or select another voice service in Settings.",
     "sttFailed": "Speech recognition failed",
     "sttFallback": "Server STT failed — switched to browser recognition",
     "sttProviderRequired": "This browser does not support native speech recognition. Configure Tencent Cloud or OpenAI STT.",

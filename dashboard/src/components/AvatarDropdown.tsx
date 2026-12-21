@@ -84,7 +84,7 @@ interface AvatarDropdownProps {
    * ``sidebar`` — brand-rail footer trigger (avatar [+ name when expanded]).
    * Default keeps a plain avatar button (legacy header style).
    */
-  placement?: "default" | "sidebar";
+  placement?: "default" | "sidebar" | "workspace";
   /** When placement is sidebar and true, show avatar only (collapsed rail). */
   compact?: boolean;
   /** Called before opening settings / password panels (e.g. close mobile nav drawer). */
@@ -454,7 +454,24 @@ export default function AvatarDropdown({
   );
 
   const triggerButton =
-    placement === "sidebar" && !compact ? (
+    placement === "workspace" ? (
+      <button
+        type="button"
+        title={displayName}
+        aria-label={t("account.settings")}
+        aria-expanded={menuOpen}
+        className={styles.workspaceTrigger}
+      >
+        {!compact && (
+          <>
+            <i />
+            {roleLabel} ·{" "}
+          </>
+        )}
+        <span>{displayName}</span>
+        {!compact && <ChevronDown size={13} />}
+      </button>
+    ) : placement === "sidebar" && !compact ? (
       <button
         type="button"
         className={styles.triggerExpanded}
@@ -466,7 +483,10 @@ export default function AvatarDropdown({
         }}
       >
         {avatar}
-        <span className={styles.triggerName}>{displayName}</span>
+        <span className={styles.triggerName}>
+          {displayName}
+          <small>{roleLabel}</small>
+        </span>
         {menuOpen ? (
           <ChevronUp
             size={14}
@@ -827,7 +847,7 @@ export default function AvatarDropdown({
         trigger="click"
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        placement="topLeft"
+        placement={placement === "workspace" ? "bottomRight" : "topLeft"}
         arrow={false}
         overlayClassName={styles.menuPopover}
         destroyOnHidden

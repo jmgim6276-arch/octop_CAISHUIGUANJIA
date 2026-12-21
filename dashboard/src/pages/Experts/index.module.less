@@ -49,7 +49,7 @@
 
 .cardGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   row-gap: 16px;
   column-gap: 12px;
   padding: 20px 0 40px;
@@ -58,6 +58,11 @@
     grid-template-columns: 1fr;
     gap: 12px;
   }
+}
+
+.cardGrid > div > .agentCard2 {
+  height: 100%;
+  min-width: 0;
 }
 
 .agentCard2 {
@@ -2511,4 +2516,93 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.expertTasks {
+  padding: 8px 16px 4px;
+  button {
+    cursor: pointer;
+    background: none;
+    border: none;
+    color: var(--fn-text-primary);
+    min-height: 32px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    text-align: left;
+    width: 100%;
+    span:first-child {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    span:last-child {
+      color: var(--fn-text-secondary);
+    }
+    &:hover,
+    &:focus-visible {
+      background: var(--fn-sidebar-item-hover);
+      color: var(--fn-text-brand);
+    }
+  }
+}
+.agentCard2Desc {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.personalize,
+.moreControl {
+  font-size: 13px;
+  cursor: pointer;
+  border: none;
+  padding: 6px 7px;
+  border-radius: 6px;
+  background: none;
+  color: var(--fn-text-secondary);
+  &:hover,
+  &:focus-visible {
+    color: var(--fn-text-brand);
+    background: var(--fn-bg-active);
+  }
+}
+.personalize {
+  color: var(--fn-text-brand);
+  margin-right: auto;
+}
+.manageActions {
+  max-width: 260px;
+}
+.manageButtons,
+.manageIdentity {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.manageIdentity {
+  justify-content: space-between;
+  margin-bottom: 12px;
+  button {
+    font-size: 12px;
+    gap: 6px;
+  }
+}
+
+.agentCard2 .agentCard2Name {
+  font-size: 16px;
+}
+.agentCard2 .agentCard2Icon {
+  background: color-mix(
+    in srgb,
+    var(--agent-accent) 10%,
+    var(--fn-bg-elevated)
+  ) !important;
+}
+.agentCard2Footer .personalize,
+.agentCard2Footer .moreControl {
+  white-space: nowrap;
 }

@@ -14,7 +14,7 @@ const session: Session = {
 const noop = vi.fn();
 
 describe("ChatTitleBar", () => {
-  it("keeps the more menu beside the title edit control", () => {
+  it("keeps edit beside the title and more beside the task details control", () => {
     render(
       <ChatTitleBar
         session={session}
@@ -22,6 +22,7 @@ describe("ChatTitleBar", () => {
         onRename={noop}
         onPin={noop}
         onFork={noop}
+        taskDetails={<button type="button">任务详情</button>}
         onDelete={noop}
       />,
     );
@@ -31,7 +32,9 @@ describe("ChatTitleBar", () => {
     const more = screen.getByRole("button", { name: "更多" });
 
     expect(heading.parentElement).toContainElement(edit);
-    expect(heading.parentElement).toContainElement(more);
+    const details = screen.getByRole("button", { name: "任务详情" });
+    expect(heading.parentElement?.nextElementSibling).toBe(details);
+    expect(details.nextElementSibling).toBe(more);
   });
 
   it("marks the title bar as a Wails drag region", () => {

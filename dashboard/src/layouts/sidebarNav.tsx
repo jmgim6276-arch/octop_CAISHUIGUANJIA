@@ -4,8 +4,8 @@ import {
   LayoutGrid,
   Blocks,
   FolderClosed,
-  MessageSquareText,
-  Timer,
+  MessagesSquare,
+  CalendarClock,
   SlidersHorizontal,
   Waypoints,
   Link2,
@@ -19,7 +19,7 @@ import {
   Puzzle,
   Package,
   HardDrive,
-  GraduationCap,
+  Bot,
   Shield,
   PanelsTopLeft,
 } from "lucide-react";
@@ -28,10 +28,10 @@ import { navAllowed, userCan } from "../utils/permissions";
 
 import { resourceLinks } from "./resourceLinks";
 
-export const EXPANDED_WIDTH = 220;
+export const EXPANDED_WIDTH = 232;
 export const COLLAPSED_WIDTH = 56;
 
-const iconSize = 16;
+const iconSize = 17;
 const iconStroke = 1.8;
 
 const PERSONALIZATION_NAV_TABS = [
@@ -171,7 +171,7 @@ export function buildNavSections(
     {
       key: "conversations",
       path: "/conversations",
-      icon: <MessageSquareText size={iconSize} strokeWidth={iconStroke} />,
+      icon: <MessagesSquare size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "conversations.title",
     },
   ];
@@ -179,7 +179,7 @@ export function buildNavSections(
     topItems.push({
       key: "experts",
       path: "/experts",
-      icon: <GraduationCap size={iconSize} strokeWidth={iconStroke} />,
+      icon: <Bot size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.experts",
     });
   }
@@ -201,7 +201,7 @@ export function buildNavSections(
     topItems.push({
       key: "tasks",
       path: "/tasks",
-      icon: <Timer size={iconSize} strokeWidth={iconStroke} />,
+      icon: <CalendarClock size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.tasks",
     });
   }

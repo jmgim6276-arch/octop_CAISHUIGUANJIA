@@ -11,7 +11,6 @@ import {
 } from "antd";
 import {
   Archive,
-  ChevronRight,
   Ellipsis,
   GitFork,
   Pencil,
@@ -30,7 +29,7 @@ import { octopThreadsApi } from "../../api/modules/octopThreads";
 import { useAgent } from "../../context/AgentContext";
 import { modal } from "../../utils/antdModal";
 import { message } from "../../utils/antdMessage";
-import ExpertAgentAvatar from "../Chat/components/ExpertAgentAvatar";
+import ConversationButton from "./ConversationButton";
 import { removeSession } from "../Chat/hooks/chatStore";
 import {
   confirmDeleteConversation,
@@ -60,7 +59,7 @@ function parseFilters(params: URLSearchParams) {
 }
 
 export default function Conversations() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { agents } = useAgent();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -76,16 +75,6 @@ export default function Conversations() {
   const byAgent = useMemo(
     () => new Map(agents.map((a) => [a.agent_id, a])),
     [agents],
-  );
-  const formatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat(i18n.language, {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    [i18n.language],
   );
   const selectedAgent = filters.agent ? byAgent.get(filters.agent) : undefined;
   const customerName =
@@ -188,236 +177,218 @@ export default function Conversations() {
       <div className={styles.content}>
         <header>
           <h1>{t("conversations.title")}</h1>
-          {filters.customer && (
-            <Button
-              type="primary"
-              icon={<Plus size={16} />}
-              onClick={() =>
-                navigate(
-                  `/chat${
-                    selectedAgent
-                      ? "/" + encodeURIComponent(selectedAgent.agent_id)
-                      : ""
-                  }?customer=${encodeURIComponent(filters.customer!)}`,
-                )
-              }
-            >
-              {t("conversations.new")}
-            </Button>
-          )}
+          <Button
+            className={filters.customer ? undefined : styles.mobileNew}
+            type="primary"
+            icon={<Plus size={16} />}
+            onClick={() =>
+              navigate(
+                `/chat${
+                  selectedAgent
+                    ? "/" + encodeURIComponent(selectedAgent.agent_id)
+                    : ""
+                }${
+                  filters.customer
+                    ? "?customer=" + encodeURIComponent(filters.customer)
+                    : ""
+                }`,
+                { state: { newChat: true } },
+              )
+            }
+          >
+            {t("conversations.new")}
+          </Button>
         </header>
-        <TaskTabs
-          status={filters.status}
-          counts={loading ? undefined : counts}
-          onChange={(value) => update("status", value)}
-        />
-        <div className={styles.toolbar}>
-          <h2>{t("conversations.records")}</h2>
-          <Input
-            allowClear
-            maxLength={160}
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            prefix={<Search size={16} aria-hidden />}
-            placeholder={t("conversations.search")}
-            aria-label={t("conversations.search")}
+        <div className={styles.panel}>
+          <TaskTabs
+            status={filters.status}
+            counts={loading ? undefined : counts}
+            onChange={(value) => update("status", value)}
           />
-          <Select
-            value={filters.source || "sources"}
-            aria-label={t("conversations.source")}
-            onChange={(value) =>
-              update("source", value === "sources" ? undefined : value)
-            }
-            options={["sources", "expert", "team", "cloud"].map((value) => ({
-              value,
-              label: t("conversations." + value),
-            }))}
-          />
-        </div>
-        {(filters.agent || filters.customer) && (
-          <div className={styles.filters}>
-            {filters.agent && (
-              <Tag
-                closable
-                onClose={(event) => {
-                  event.preventDefault();
-                  update("agent");
-                }}
-              >
-                {selectedAgent?.name || filters.agent}
-              </Tag>
-            )}
-            {filters.customer && (
-              <Tag
-                closable
-                onClose={(event) => {
-                  event.preventDefault();
-                  update("customer");
-                }}
-              >
-                {customerName || t("conversations.customer")}
-              </Tag>
-            )}
+          <div className={styles.toolbar}>
+            <h2>{t("conversations.records")}</h2>
+            <Input
+              allowClear
+              maxLength={160}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              prefix={<Search size={16} aria-hidden />}
+              placeholder={t("conversations.search")}
+              aria-label={t("conversations.search")}
+            />
+            <Select
+              value={filters.source || "sources"}
+              aria-label={t("conversations.source")}
+              onChange={(value) =>
+                update("source", value === "sources" ? undefined : value)
+              }
+              options={["sources", "expert", "team", "cloud"].map((value) => ({
+                value,
+                label: t("conversations." + value),
+              }))}
+            />
           </div>
-        )}
-        {(error || cloudFailed) && (
-          <Alert
-            showIcon
-            type="warning"
-            message={t(
-              error ? "conversations.loadFailed" : "conversations.cloudFailed",
-            )}
-            action={
-              <Button size="small" onClick={refresh}>
-                {t("common.refresh")}
-              </Button>
-            }
-          />
-        )}
-        <div aria-busy={loading}>
-          {loading && (
-            <div className={styles.center}>
-              <Spin />
+          {(filters.agent || filters.customer) && (
+            <div className={styles.filters}>
+              {filters.agent && (
+                <Tag
+                  closable
+                  onClose={(event) => {
+                    event.preventDefault();
+                    update("agent");
+                  }}
+                >
+                  {selectedAgent?.name || filters.agent}
+                </Tag>
+              )}
+              {filters.customer && (
+                <Tag
+                  closable
+                  onClose={(event) => {
+                    event.preventDefault();
+                    update("customer");
+                  }}
+                >
+                  {customerName || t("conversations.customer")}
+                </Tag>
+              )}
             </div>
           )}
-          {!loading && !error && !rows.length && (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("conversations.empty")}
-            >
-              {params.toString() && (
-                <Button onClick={() => setParams({})}>
-                  {t("conversations.removeFilter")}
-                </Button>
+          {(error || cloudFailed) && (
+            <Alert
+              showIcon
+              type="warning"
+              message={t(
+                error
+                  ? "conversations.loadFailed"
+                  : "conversations.cloudFailed",
               )}
-            </Empty>
+              action={
+                <Button size="small" onClick={refresh}>
+                  {t("common.refresh")}
+                </Button>
+              }
+            />
           )}
-          {rows.map((row) => {
-            const a = byAgent.get(row.agent_id);
-            const busy = row.status === "pending" || row.status === "running";
-            const when = new Date(row.last_active * 1000);
-            const customers = row.customer_names.join(" · ");
-            return (
-              <div
-                className={styles.row}
-                key={row.agent_id + ":" + row.thread_id}
-              >
-                <button
-                  type="button"
-                  className={styles.task}
-                  onClick={() => open(row.agent_id, row.thread_id)}
-                >
-                  <ExpertAgentAvatar
-                    iconName={a?.icon_name}
-                    iconUrl={a?.icon_url}
-                    color={a?.color}
-                    size={36}
-                  />
-                  <span className={styles.details}>
-                    <b title={row.title || ""}>
-                      {row.pinned && (
-                        <Pin size={13} aria-label={t("chat.pin")} />
-                      )}
-                      {row.title || t("conversations.unnamed")}
-                    </b>
-                    {customers && <small title={customers}>{customers}</small>}
-                  </span>
-                  <span className={styles.owner} title={row.agent_name}>
-                    {row.agent_name}
-                  </span>
-                  <span className={styles.pill} data-status={row.status}>
-                    {t("conversations." + row.status)}
-                  </span>
-                  <time dateTime={when.toISOString()}>
-                    {formatter.format(when)}
-                  </time>
-                  <ChevronRight size={16} aria-hidden />
-                </button>
-                {row.source !== "cloud" && (
-                  <Dropdown
-                    trigger={["click"]}
-                    placement="bottomRight"
-                    menu={{
-                      items: [
-                        {
-                          key: "pin",
-                          label: t(row.pinned ? "chat.unpin" : "chat.pin"),
-                          icon: row.pinned ? (
-                            <PinOff size={15} />
-                          ) : (
-                            <Pin size={15} />
-                          ),
-                        },
-                        {
-                          key: "rename",
-                          label: t("common.rename"),
-                          icon: <Pencil size={15} />,
-                        },
-                        {
-                          key: "fork",
-                          label: t("conversations.fork"),
-                          icon: <GitFork size={15} />,
-                          disabled: busy,
-                          title: busy ? t("conversations.busy") : undefined,
-                        },
-                        {
-                          key: "archive",
-                          label: t("customers.importHistory"),
-                          icon: <Archive size={15} />,
-                          disabled: busy || row.channel_type !== "dashboard",
-                          title: busy ? t("conversations.busy") : undefined,
-                        },
-                        {
-                          key: "delete",
-                          label: t("common.delete"),
-                          icon: <Trash2 size={15} />,
-                          disabled: busy,
-                          title: busy ? t("conversations.busy") : undefined,
-                          danger: true,
-                        },
-                      ],
-                      onClick: ({ key }) => void act(key, row),
-                    }}
-                  >
-                    <Button
-                      type="text"
-                      aria-label={t("conversations.menu")}
-                      title={t("conversations.menu")}
-                      icon={<Ellipsis size={17} />}
-                    />
-                  </Dropdown>
-                )}
+          <div aria-busy={loading}>
+            {loading && (
+              <div className={styles.center}>
+                <Spin />
               </div>
-            );
-          })}
-        </div>
-        {rows.length < total && (
-          <div className={styles.center}>
-            <Button
-              onClick={() => setExtra({ key: params.toString(), size: limit })}
-            >
-              {t("conversations.more")}
-            </Button>
+            )}
+            {!loading && !error && !rows.length && (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={t("conversations.empty")}
+              >
+                {params.toString() && (
+                  <Button onClick={() => setParams({})}>
+                    {t("conversations.removeFilter")}
+                  </Button>
+                )}
+              </Empty>
+            )}
+            {rows.map((row) => {
+              const a = byAgent.get(row.agent_id);
+              const busy = row.status === "pending" || row.status === "running";
+              return (
+                <div
+                  className={styles.row}
+                  key={row.agent_id + ":" + row.thread_id}
+                >
+                  <ConversationButton
+                    row={row}
+                    agent={a}
+                    onClick={() => open(row.agent_id, row.thread_id)}
+                  />
+                  {row.source !== "cloud" && (
+                    <Dropdown
+                      trigger={["click"]}
+                      placement="bottomRight"
+                      menu={{
+                        items: [
+                          {
+                            key: "pin",
+                            label: t(row.pinned ? "chat.unpin" : "chat.pin"),
+                            icon: row.pinned ? (
+                              <PinOff size={15} />
+                            ) : (
+                              <Pin size={15} />
+                            ),
+                          },
+                          {
+                            key: "rename",
+                            label: t("common.rename"),
+                            icon: <Pencil size={15} />,
+                          },
+                          {
+                            key: "fork",
+                            label: t("conversations.fork"),
+                            icon: <GitFork size={15} />,
+                            disabled: busy,
+                            title: busy ? t("conversations.busy") : undefined,
+                          },
+                          {
+                            key: "archive",
+                            label: t("customers.importHistory"),
+                            icon: <Archive size={15} />,
+                            disabled: busy || row.channel_type !== "dashboard",
+                            title: busy ? t("conversations.busy") : undefined,
+                          },
+                          {
+                            key: "delete",
+                            label: t("common.delete"),
+                            icon: <Trash2 size={15} />,
+                            disabled: busy,
+                            title: busy ? t("conversations.busy") : undefined,
+                            danger: true,
+                          },
+                        ],
+                        onClick: ({ key }) => void act(key, row),
+                      }}
+                    >
+                      <Button
+                        type="text"
+                        aria-label={t("conversations.menu")}
+                        title={t("conversations.menu")}
+                        icon={<Ellipsis size={17} />}
+                      />
+                    </Dropdown>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        )}
-        <Modal
-          open={!!editing}
-          title={t("common.rename")}
-          onCancel={() => setEditing(undefined)}
-          okText={t("common.save")}
-          okButtonProps={{ disabled: !title.trim() }}
-          confirmLoading={saving}
-          onOk={() => void save()}
-        >
-          <Input
-            maxLength={200}
-            value={title}
-            aria-label={t("common.rename")}
-            onChange={(e) => setTitle(e.target.value)}
-            onPressEnter={() => void save()}
-          />
-        </Modal>
+          {rows.length < total && (
+            <div className={styles.center}>
+              <Button
+                onClick={() =>
+                  setExtra({ key: params.toString(), size: limit })
+                }
+              >
+                {t("conversations.more")}
+              </Button>
+            </div>
+          )}
+          <Modal
+            open={!!editing}
+            title={t("common.rename")}
+            onCancel={() => setEditing(undefined)}
+            okText={t("common.save")}
+            okButtonProps={{ disabled: !title.trim() }}
+            confirmLoading={saving}
+            onOk={() => void save()}
+          >
+            <Input
+              maxLength={200}
+              value={title}
+              aria-label={t("common.rename")}
+              onChange={(e) => setTitle(e.target.value)}
+              onPressEnter={() => void save()}
+            />
+          </Modal>
+        </div>
       </div>
     </main>
   );

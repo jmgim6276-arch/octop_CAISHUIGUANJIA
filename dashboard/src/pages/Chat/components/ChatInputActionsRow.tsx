@@ -183,6 +183,8 @@ interface ChatInputActionsRowProps {
   availableSkills?: SkillSpec[];
   onInsertSkillCommand?: (slug: string) => void;
   customerControl?: ReactNode;
+  workbench?: boolean;
+  workspaceActions?: ReactNode;
   onSwitchAgent?: (agentId: string) => void;
   switchableAgents?: ChatAgentOption[];
   availableExperts?: ChatAgentOption[];
@@ -247,6 +249,8 @@ export default function ChatInputActionsRow({
   availableSkills,
   onInsertSkillCommand,
   customerControl,
+  workbench,
+  workspaceActions,
   onSwitchAgent,
   switchableAgents,
   availableExperts,
@@ -763,6 +767,11 @@ export default function ChatInputActionsRow({
         pickerItem("expert", <AtSign size={16} />, mentionedExperts.length)}
       {showSubagentPicker &&
         pickerItem("subagent", <Bot size={16} />, mentionedSubagents.length)}
+      {workspaceActions && (
+        <div className={styles.composerMoreActions} onClick={closePlusMenu}>
+          {workspaceActions}
+        </div>
+      )}
       <div className={styles.composerMoreActions}>
         <Tooltip title={t("chatWelcome.newChat")} mouseEnterDelay={0.4}>
           <button
@@ -1112,12 +1121,15 @@ export default function ChatInputActionsRow({
               onSelect={(agent) => {
                 if (!switchAgent) return handleExpertSelect(agent);
                 closePlusMenu();
-                if (agent.agent_id !== agentId) onSwitchAgent?.(agent.agent_id);
+                if (workbench || agent.agent_id !== agentId)
+                  onSwitchAgent?.(agent.agent_id);
               }}
               onNavigateAway={closePlusMenu}
               remoteManaged={remoteManaged}
             />,
-            switchAgent ? Boolean(selectedAgent) : mentionedExperts.length > 0,
+            switchAgent
+              ? !workbench && Boolean(selectedAgent)
+              : mentionedExperts.length > 0,
           )}
         {customerControl && (
           <fieldset
@@ -1164,7 +1176,7 @@ export default function ChatInputActionsRow({
             t("chat.selectModel", "Model") + " · " + selectedModelTriggerLabel,
             <Cpu size={17} />,
             modelMenu,
-            !!selectedModel,
+            !workbench && !!selectedModel,
           )}
         <div className={styles.voicePair}>
           <Tooltip title={voiceLabel} mouseEnterDelay={0.4}>
