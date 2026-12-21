@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from octop.infra.utils.frontmatter import _find_frontmatter, parse_frontmatter
 
+from .bundle import read_bounded
 from .catalog import (
     ContentCatalog,
     ContentError,
@@ -22,7 +23,15 @@ from .catalog import (
     validate_skill_document,
     validate_source,
 )
-from .release import build_release, inspect_archive, version_tuple
+from .changes import ContentChanges, SignedChanges, catalog_changes
+from .release import (
+    MAX_MANIFEST_BYTES,
+    build_release,
+    inspect_archive,
+    key_id,
+    verify_descriptor,
+    version_tuple,
+)
 from .storage import atomic_json, atomic_new_tree, content_lock, store_path, write_new_tree
 
 Channel = Literal["test", "stable"]
@@ -206,6 +215,7 @@ class ContentPublisher:
             "skills": len(catalog.skills),
             "packages": len(catalog.packages),
             "experts": len(catalog.experts),
+            "items": catalog_changes(previous, catalog),
             "added": sorted(set(catalog.files) - set(old)),
             "removed": sorted(set(old) - set(catalog.files)),
             "changed": sorted(
@@ -335,19 +345,58 @@ class ContentPublisher:
             and version_tuple(version) > version_tuple(stable)
         )
 
-    def customer_latest(self, account_id: str) -> dict[str, Any]:
-        state = self._state()
-        version = next(
+    def _customer_head(self, state: dict[str, Any], account_id: str) -> str | None:
+        version: str | None = next(
             (v for v in state.get("pilots", {}) if self._pilot(state, v, account_id)),
             state["channels"]["stable"],
         )
-        row = state["releases"].get(version)
+        return version
+
+    def customer_latest(self, account_id: str) -> dict[str, Any]:
+        state = self._state()
+        row = state["releases"].get(self._customer_head(state, account_id))
         # Installed clients accept only stable on the wire; never alter the global channel.
         return {
             "sequence": state["sequence"],
             "channel": "stable",
             "release": {**row, "status": "stable"} if row else None,
         }
+
+    def _release_catalog(
+        self, state: dict[str, Any], version: str, account_id: str
+    ) -> ContentCatalog:
+        # Read only the manifest. A signed descriptor authenticates its file inventory,
+        # without opening hundreds of megabytes of archive content on every check.
+        row = self._accessible_release(state, version, account_id)
+        public_key = self.signing_key.public_key()
+        descriptor = verify_descriptor(
+            canonical_json(row["signature"]), {key_id(public_key): public_key}
+        ).release
+        path = self.root / "releases" / version / "source" / "catalog.json"
+        catalog = ContentCatalog.model_validate(parse_json(read_bounded(path, MAX_MANIFEST_BYTES)))
+        if (
+            descriptor.version != version
+            or catalog.version != version
+            or sha256(canonical_json(catalog.model_dump())) != descriptor.catalog_sha256
+        ):
+            raise ContentError("released catalog identity changed")
+        return catalog
+
+    def customer_changes(
+        self, account_id: str, from_version: str | None, version: str
+    ) -> SignedChanges:
+        """Compare the requesting device's baseline directly to its current eligible head."""
+        state = self._state()
+        if version != self._customer_head(state, account_id):
+            raise ContentError("release changed; check again")
+        if from_version is not None and version_tuple(from_version) >= version_tuple(version):
+            raise ContentError("comparison requires a newer version")
+        current = self._release_catalog(state, version, account_id)
+        previous = self._release_catalog(state, from_version, account_id) if from_version else None
+        changes = ContentChanges(
+            from_version=from_version, to_version=version, items=catalog_changes(previous, current)
+        )
+        return SignedChanges.sign(changes, self.signing_key)
 
     def stable_releases(self, before: str, *, limit: int = 50) -> dict[str, Any]:
         """Bounded customer history; never include drafts, receipts or test releases."""
@@ -369,8 +418,12 @@ class ContentPublisher:
         }
 
     def stable_release(self, version: str, *, account_id: str | None = None) -> dict[str, Any]:
+        return self._accessible_release(self._state(), version, account_id)
+
+    def _accessible_release(
+        self, state: dict[str, Any], version: str, account_id: str | None
+    ) -> dict[str, Any]:
         version_tuple(version)
-        state = self._state()
         row = state["releases"].get(version)
         if row and self._pilot(state, version, account_id):
             return {**row, "status": "stable"}

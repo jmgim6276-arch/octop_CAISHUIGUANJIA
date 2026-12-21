@@ -190,7 +190,7 @@ async def test_customer_pilot_is_scoped_for_legacy_clients(system, source):
             "release"
         ]
         assert (latest["version"], latest["status"]) == (version, "stable")
-        for route in ("release", "download"):
+        for route in ("release", "download", "changes"):
             result = await client.get(
                 "/api/company-content/" + route + "?version=1.0.1", headers=headers
             )

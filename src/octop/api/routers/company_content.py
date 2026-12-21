@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from octop.api.deps import current_user, get_server
 from octop.infra.content.authority import ContentAuthority
 from octop.infra.content.catalog import ContentCatalog, ContentError, Version
+from octop.infra.content.changes import ItemChange, SignedChanges
 from octop.infra.content.publisher import ContentPublisher
 from octop.infra.content.release import MAX_ARCHIVE_BYTES, SignedRelease
 from octop.infra.errors import ErrorCode, OctopError
@@ -106,6 +107,7 @@ class PreviewOut(BaseModel):
     skills: int
     packages: int
     experts: int
+    items: list[ItemChange]
     added: list[str]
     removed: list[str]
     changed: list[str]
@@ -324,6 +326,25 @@ async def latest(
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
     return await run(service.publisher.customer_latest, identity["account_id"])
+
+
+@router.get(
+    "/company-content/changes",
+    response_model=SignedChanges,
+    summary="Compare installed company content with this account's current release",
+    description="Requires an active company device session. Omit from_version only for a first install. Returns signed item labels and reasons, without resource contents or file paths.",
+)
+async def changes(
+    response: Response,
+    version: Version,
+    from_version: Version | None = None,
+    identity: dict[str, Any] = Depends(licensed_identity),
+    service: ContentAuthority = Depends(authority),
+) -> SignedChanges:
+    response.headers["Cache-Control"] = "no-store"
+    return await run(
+        service.publisher.customer_changes, identity["account_id"], from_version, version
+    )
 
 
 @router.get(

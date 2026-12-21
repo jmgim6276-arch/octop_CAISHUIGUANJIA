@@ -1,8 +1,9 @@
 /**
- * SkillsTabs — the full three-tab skills surface (已安装 / 内置 / 技能市场):
+ * SkillsTabs — the full skills surface:
  *   1. Customized Skills  (workspace kind, editable + deletable)
  *   2. Built-in Skills    (builtin kind, toggle only)
- *   3. Skill Market       (SkillHub marketplace)
+ *   3. Skill Packages     (when permitted)
+ *   4. Skill Market       (SkillHub marketplace)
  *
  * Extracted from the Skills page so it can be embedded both on the dedicated
  * `/skills` route and inside drawers (e.g. the expert skill catalog). It takes
@@ -19,6 +20,8 @@ import TabBar, {
 import InstalledSkillsTab from "./InstalledSkillsTab";
 import SkillPackagesTab from "./SkillPackagesTab";
 import SkillHubTab from "./SkillHubTab";
+import ContentUpdateDrawer from "../../../SkillPackages/ContentUpdateDrawer";
+import type { ContentChanges } from "../../../../api/modules/contentUpdates";
 import { useSkills } from "../useSkills";
 import styles from "../index.module.less";
 import { useCurrentUser } from "../../../../hooks/useCurrentUser";
@@ -29,8 +32,8 @@ type SkillsTab = "custom" | "builtin" | "skillhub" | "packages";
 const SKILL_TABS: TabBarItem<SkillsTab>[] = [
   { key: "custom", labelKey: "skills.customizedSkills", icon: Sparkles },
   { key: "builtin", labelKey: "skills.builtinSkills", icon: Blocks },
-  { key: "skillhub", labelKey: "skills.tencentSkillHub", icon: Store },
   { key: "packages", labelKey: "skills.skillPackages", icon: Package },
+  { key: "skillhub", labelKey: "skills.tencentSkillHub", icon: Store },
 ];
 
 interface SkillsTabsProps {
@@ -45,6 +48,8 @@ export default function SkillsTabs({ agentId }: SkillsTabsProps) {
   const canSkillPackages = userCanAny(currentUser, PERM.skillPackages);
   const remoteAgent = Boolean(agentId?.startsWith("bridge:"));
   const [activeTab, setActiveTab] = useState<SkillsTab>("custom");
+  const [changes, setChanges] = useState<ContentChanges | null>(null);
+  const [revision, setRevision] = useState(0);
   const tabs = useMemo(
     () =>
       SKILL_TABS.filter(
@@ -71,7 +76,20 @@ export default function SkillsTabs({ agentId }: SkillsTabsProps) {
 
   return (
     <div className={styles.skillsTabs}>
-      <TabBar tabs={tabs} activeKey={resolvedTab} onChange={setActiveTab} />
+      <div className={styles.skillsNav}>
+        <TabBar tabs={tabs} activeKey={resolvedTab} onChange={setActiveTab} />
+        {currentUser?.company_auth_mode === "client" &&
+          canSkillPackages &&
+          !remoteAgent && (
+            <ContentUpdateDrawer
+              onChanges={setChanges}
+              onInstalled={() => {
+                if (onInstalledTab) void installedSkills.fetchSkills();
+                setRevision((value) => value + 1);
+              }}
+            />
+          )}
+      </div>
 
       <div className={styles.skillsTabsContent}>
         {resolvedTab === "custom" || resolvedTab === "builtin" ? (
@@ -81,6 +99,7 @@ export default function SkillsTabs({ agentId }: SkillsTabsProps) {
               agentId={agentId}
               kind={resolvedTab === "builtin" ? "builtin" : "custom"}
               {...installedSkills}
+              changes={canSkillPackages && !remoteAgent ? changes : null}
             />
           ) : (
             noAgent
@@ -89,7 +108,8 @@ export default function SkillsTabs({ agentId }: SkillsTabsProps) {
           <SkillHubTab key={agentId} target={{ type: "agent", agentId }} />
         ) : resolvedTab === "packages" && agentId && canSkillPackages ? (
           <SkillPackagesTab
-            key={agentId}
+            key={`${agentId}-${revision}`}
+            changes={changes}
             agentId={agentId}
             skills={installedSkills.skills}
             fetchSkills={installedSkills.fetchSkills}
