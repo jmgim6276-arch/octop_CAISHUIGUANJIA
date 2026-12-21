@@ -331,6 +331,9 @@ export default function KeyPool({
                       {t("companyModels.customerId")}: {row.account_id}
                     </p>
                     <p>
+                      {t("companyModels.bindingReference")} · {row.binding_id}
+                    </p>
+                    <p>
                       {t("companyModels.bindingPeriod", {
                         start: date(row.bound_at),
                         end:
@@ -345,6 +348,13 @@ export default function KeyPool({
                         final: number(row.final_usage),
                       })}
                     </p>
+                    {row.reported_tokens != null && (
+                      <p>
+                        {t("companyModels.bindingReported", {
+                          tokens: row.reported_tokens.toLocaleString(),
+                        })}
+                      </p>
+                    )}
                     {row.closure_note && <p>{row.closure_note}</p>}
                   </div>
                 </li>

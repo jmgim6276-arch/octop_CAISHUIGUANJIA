@@ -62,6 +62,7 @@ _JWT_EXEMPT_EXACT = (
     "/api/company-auth/password",
     "/api/company-auth/models",
     "/api/company-auth/model-credentials",
+    "/api/company-auth/model-usage",
     "/api/company-auth/members/list",
     "/api/company-auth/members/create",
     "/api/company-auth/members/update",

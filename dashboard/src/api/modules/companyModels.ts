@@ -49,6 +49,7 @@ export interface KeyPage {
   limit: number;
 }
 export interface KeyBinding {
+  reported_tokens?: number | null;
   binding_id: string;
   key_id: string;
   account_id: string;
@@ -93,6 +94,25 @@ export interface ModelOverview {
   releases: { version: string; validated_at: number }[];
 }
 export interface AccountModelStatus {
+  reported_usage?: {
+    issued: number;
+    pending: number;
+    overdue: number;
+    untracked: number;
+    tokens: number;
+    synced_at: number | null;
+    details: Array<{
+      member_id: string;
+      username: string;
+      key_id: string;
+      model: string;
+      expert: string;
+      calls: number;
+      input_tokens: number;
+      output_tokens: number;
+      last_call: number;
+    }>;
+  };
   account_id: string;
   key_id: string | null;
   key_enabled: boolean;

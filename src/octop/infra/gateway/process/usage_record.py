@@ -109,7 +109,7 @@ def _msg_value(msg: Any, key: str) -> Any:
     return getattr(msg, key, None)
 
 
-def _message_usage(msg: Any) -> tuple[str, dict[str, Any]] | None:
+def message_usage(msg: Any) -> tuple[str, dict[str, Any]] | None:
     usage_metadata = _msg_value(msg, "usage_metadata")
     response_metadata = _msg_value(msg, "response_metadata")
     model = ""
@@ -149,7 +149,7 @@ def _turn_samples_from_messages(messages: list[Any]) -> dict[str, dict[str, Any]
     for index, msg in enumerate(messages[last_user + 1 :], start=last_user + 1):
         if not _is_ai(msg):
             continue
-        sample = _message_usage(msg)
+        sample = message_usage(msg)
         if sample is None:
             continue
         key, usage = sample

@@ -8,6 +8,7 @@ so parallel compilation workers never exchange their agents' owners.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar
 from typing import Any
@@ -73,17 +74,66 @@ class CompanyCredentialResolver:
             ) from None
 
 
-def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
+def credential_model(original: Any, resolver: CompanyCredentialResolver, expert: str = "") -> Any:
     """Preserve harness serialization; resolve secrets only around an actual call."""
     base = type(original)
 
-    class CredentialModel(base):  # type: ignore[misc, valid-type]
+    def meter(credential: ModelCredential, model: str) -> Any:
+        """Start before dispatch. Missing final usage keeps the ticket unsealed."""
+        from octop.infra.gateway.process.usage_record import message_usage
+
+        client = resolver.services.company_client
+        if not credential.usage_ticket or client is None:
+            return lambda message, final=True: None
+        queue = client.usage_queue
+        event = queue.start(
+            credential.usage_ticket.get_secret_value(), model, expert, int(time.time())
+        )
+
+        latest: dict[str, Any] | None = None
+
+        def receive(message: Any, final: bool = True) -> None:
+            nonlocal latest
+            sample = message_usage(message) if message is not None else None
+            if sample and sample[1]["total_tokens"]:
+                latest = sample[1]
+            if final and latest:
+                queue.finish(event, latest)
+
+        return receive
+
+    # Meter the resolved copy, so retries and provider admission remain outside this layer.
+    class MeteredModel(base):  # type: ignore[misc, valid-type]
+        def _generate(self, *args: Any, **kwargs: Any) -> Any:
+            result = super()._generate(*args, **kwargs)
+            self._receive_usage(result.generations[0].message)
+            return result
+
+        def _stream(self, *args: Any, **kwargs: Any) -> Iterator[Any]:
+            for chunk in super()._stream(*args, **kwargs):
+                self._receive_usage(chunk.message, final=False)
+                yield chunk
+            self._receive_usage(None)
+
+        async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
+            result = await super()._agenerate(*args, **kwargs)
+            self._receive_usage(result.generations[0].message)
+            return result
+
+        async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+            async for chunk in super()._astream(*args, **kwargs):
+                self._receive_usage(chunk.message, final=False)
+                yield chunk
+            self._receive_usage(None)
+
+    class CredentialModel(MeteredModel):
         def _resolved(
             self, credential: ModelCredential, upstream: Any, *, asynchronous: bool
         ) -> Any:
             prefix = "async_" if asynchronous else ""
             return self.model_copy(
                 update={
+                    "_receive_usage": meter(credential, self.model_name),
                     "openai_api_key": credential.api_key,
                     "openai_api_base": credential.base_url,
                     f"root_{prefix}client": upstream,
@@ -149,6 +199,7 @@ class CompanyChatModelFactory(ChatModelFactory):
         super().__init__(parent.provider_configs(), **kwargs)
         self.parent = parent
         self.resolver = resolver
+        self.expert = str(getattr(kwargs.get("agent_config"), "name", "")).removeprefix("agent_")
 
     def get_chat_model(self, model_ref: str, *, max_retries: int | None = None) -> Any:
         current = {provider.id: provider for provider in self.parent.provider_configs()}
@@ -164,7 +215,7 @@ class CompanyChatModelFactory(ChatModelFactory):
         if isinstance(key, SecretStr):
             key = key.get_secret_value()
         return (
-            credential_model(original, self.resolver)
+            credential_model(original, self.resolver, self.expert)
             if key == COMPANY_CREDENTIAL_MARKER
             else original
         )
