@@ -449,6 +449,19 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
     assert len(issued) == 2
     assert model.openai_api_key.get_secret_value() == COMPANY_CREDENTIAL_MARKER
 
+    # Older authorities and credential adapters do not provide an upload receipt.
+    async def legacy_credential(_user_id):
+        return SimpleNamespace(
+            api_key=cached.api_key, base_url=cached.base_url, catalog=cached.catalog
+        )
+
+    monkeypatch.setattr(remote.models, "credential", legacy_credential)
+    await remote.flush_usage()
+    tokens_before = ledger.summary(company)["tokens"]
+    assert await invoke() == "OK"
+    await remote.flush_usage()
+    assert ledger.summary(company)["tokens"] == tokens_before
+
 
 async def test_resolver_uses_acting_member_and_never_falls_back_after_logout(
     connected_models, monkeypatch

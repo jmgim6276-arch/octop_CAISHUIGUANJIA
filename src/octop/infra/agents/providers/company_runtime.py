@@ -82,13 +82,14 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver, expert:
         """Start before dispatch. Missing final usage keeps the ticket unsealed."""
         from octop.infra.gateway.process.usage_record import message_usage
 
-        client = resolver.services.company_client
-        if not credential.usage_ticket or client is None:
+        ticket = getattr(credential, "usage_ticket", None)
+        if not ticket:
             return lambda message, final=True: None
+        client = resolver.services.company_client
+        if client is None:
+            raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company login required")
         queue = client.usage_queue
-        event = queue.start(
-            credential.usage_ticket.get_secret_value(), model, expert, int(time.time())
-        )
+        event = queue.start(ticket.get_secret_value(), model, expert, int(time.time()))
 
         latest: dict[str, Any] | None = None
 
