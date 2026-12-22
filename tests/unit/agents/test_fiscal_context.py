@@ -23,6 +23,124 @@ def noise():
     return AIMessage(content="解释与讨论 " * 3200)
 
 
+def reading(call_id, body, *, path="/明细.csv", name="read_file", **kwargs):
+    call = {"id": call_id, "name": name, "args": {"file_path": path}}
+    return [
+        AIMessage(content="", tool_calls=[call]),
+        ToolMessage(content=body, name=name, tool_call_id=call_id, **kwargs),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_repeated_reads_fit_without_an_extra_summary(tmp_path):
+    model = FakeListChatModel(responses=["摘要"], profile={"max_input_tokens": 4200})
+    mw = create_summarization_middleware(
+        model, FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+    )
+    install_protection(mw)
+    mw._acreate_summary = AsyncMock(wraps=mw._acreate_summary)
+    body = "甲公司,三月,明细,B7,1,100.0000,13%\n" * 175
+    messages = [
+        HumanMessage(content="请核对明细"),
+        AIMessage(content="请提供期间"),
+        HumanMessage(content="期间：三月，金额更正为98.7650"),
+        *reading("source", body),
+        *reading("again", body),
+        *reading("last", body),
+        *reading("verify", body),
+    ]
+    req = ModelRequest(model=model, messages=messages, state={"messages": messages}, tools=[])
+    handler = AsyncMock(return_value=ModelResponse(result=[AIMessage(content="完成")]))
+    before = mw._count_tokens(messages, req.system_message, req.tools)
+    assert mw._should_summarize(messages, before)
+    await mw.awrap_model_call(req, handler)
+    mw._acreate_summary.assert_not_awaited()
+    handler.assert_awaited_once()
+    sent = handler.await_args.args[0].messages
+    after = mw._count_tokens(sent, req.system_message, req.tools)
+    assert after < before * 0.35
+    assert sent[:5] == messages[:5]
+    assert all("source" in m.content for m in sent[6::2])
+    assert [m.tool_call_id for m in sent[4::2]] == ["source", "again", "last", "verify"]
+    assert all(m.content == body for m in req.state["messages"][4::2])
+
+
+def test_repeated_reads_keep_changed_evidence_and_non_reads(tmp_path):
+    model = FakeListChatModel(responses=["摘要"], profile={"max_input_tokens": 100000})
+    mw = create_summarization_middleware(
+        model, FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+    )
+    install_protection(mw)
+    body = "甲公司,三月,明细,B7,1100.0000,13%\n" * 175
+    messages = [
+        HumanMessage(content="第一轮"),
+        *reading("previous", body),
+        HumanMessage(content="复核期间"),
+        *reading("first", body),
+        *reading("other-file", body, path="/副本.csv"),
+        *reading("error", body, status="error"),
+        *reading("changed", body.replace("1100", "1101", 1)),
+        *reading("write", body, name="write_file"),
+        *reading("write-again", body, name="write_file"),
+        *reading("version", body, artifact={"kxcz_deliverables": [{"path": "a.csv"}]}),
+        *reading("blocks", [{"type": "text", "text": body}]),
+        *reading("new", body),
+        *reading("repeat", body),
+    ]
+    req = ModelRequest(model=model, messages=messages, state={"messages": messages}, tools=[])
+    sent = []
+
+    def downstream(request):
+        sent.extend(request.messages)
+        return ModelResponse(result=[AIMessage(content="完成")])
+
+    mw.wrap_model_call(req, downstream)
+    assert sent[:-1] == messages[:-1]
+    assert "new" in sent[-1].content and sent[-1].content != body
+    assert messages[-1].content == body
+
+
+def test_summary_between_reads_keeps_the_source_resolvable(tmp_path):
+    model = FakeListChatModel(responses=["摘要"], profile={"max_input_tokens": 4200})
+    mw = create_summarization_middleware(
+        model, FilesystemBackend(root_dir=tmp_path, virtual_mode=True)
+    )
+    # Force the real summary boundary immediately after the first result.
+    mw._determine_cutoff_index = lambda _: 4
+    install_protection(mw)
+    body = "甲公司,三月,明细,B7,1100.0000,13%\n" * 175
+    messages = [
+        HumanMessage(content="请核对明细"),
+        noise(),
+        *reading("original-read", body),
+        *reading("second-read", body),
+    ]
+    req = ModelRequest(model=model, messages=messages, state={"messages": messages}, tools=[])
+    current = mw._get_effective_messages(req)
+    assert "original-read" in current[-1].content
+    assert mw._determine_cutoff_index(current) == 0
+
+    # A new instruction makes those same reads eligible for archival.
+    history = [*messages, HumanMessage(content="复核三月结果")]
+    follow_up = req.override(messages=history, state={"messages": history})
+    assert mw._get_effective_messages(follow_up) == history
+    sent = []
+
+    def downstream(request):
+        sent.extend(request.messages)
+        return ModelResponse(result=[AIMessage(content="完成")])
+
+    result = mw.wrap_model_call(follow_up, downstream)
+    event = result.command.update["_summarization_event"]
+    assert event["cutoff_index"] == 4
+    records = sent[0].additional_kwargs[PROOF]
+    assert any(r.get("call") == "original-read" and r["result"] == body for r in records)
+    assert "original-read" in sent[0].text and "1100.0000" in sent[0].text
+    assert sent[-2].tool_call_id == "second-read" and "original-read" in sent[-2].content
+    assert sent[-1] == history[-1]
+    assert history[-2].content == body
+
+
 @pytest.mark.asyncio
 async def test_chained_real_summary_events(tmp_path):
     model = FakeListChatModel(responses=["待办"], profile={"max_input_tokens": 4200})

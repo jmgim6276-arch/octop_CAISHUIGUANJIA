@@ -67,6 +67,55 @@ async def test_existing_shell_can_execute_a_referenced_skill(view):
     assert source.joinpath("run.py").read_text("utf-8") == "print('shared-script-ok')"
 
 
+async def test_batch_hides_only_exact_unmodified_shared_files(view, monkeypatch):
+    from octop.infra.content import shared_workspace as shared
+
+    workspace, source = view
+    paths = ["skills/example/SKILL.md", "skills/example/run.py", "skills/example"]
+    await workspace.aupload_bytes(paths[1], b"private edit")
+    writes = []
+    write = shared.atomic_json
+
+    def record(path, contents):
+        writes.append(path)
+        write(path, contents)
+
+    monkeypatch.setattr(shared, "atomic_json", record)
+    retiring = {p: workspace.system_rel(p) for p in paths}
+    assert workspace.resources.hide_shared_files(retiring) == {paths[0]}
+    assert not workspace.resources.hide_shared_files(retiring)
+    assert await workspace.adownload_bytes(paths[0]) is None
+    assert await workspace.adownload_bytes(paths[1]) == b"private edit"
+    assert source.joinpath("instructions.md").read_bytes() == b"company instructions"
+    assert len(writes) == 1
+
+
+async def test_retired_shared_resources_recover_from_interrupted_batch(view, tmp_path):
+    from octop.infra.content.storage import atomic_json
+    from octop.infra.content.workspace_update import WorkspaceContent
+
+    workspace, source = view
+    store = WorkspaceContent(tmp_path / "control")
+    inputs = ["skills/example/SKILL.md", "skills/example/run.py"]
+    entries = []
+    for path in inputs:
+        data = await workspace.adownload_bytes(path)
+        digest = sha256(data)
+        backup = store.root / "backups" / "batch" / digest
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_bytes(data)
+        entries.append({"path": path, "before": digest, "after": None})
+    atomic_json(store.root / "pending.json", {"id": "batch", "entries": entries})
+    retiring = {p: workspace.system_rel(p) for p in inputs}
+    assert workspace.resources.hide_shared_files(retiring) == set(inputs)
+    for path in inputs:
+        assert await workspace.adownload_bytes(path) is None
+    await store.recover(workspace)
+    assert not (store.root / "pending.json").exists()
+    assert await workspace.adownload_bytes(inputs[0]) == (source / "instructions.md").read_bytes()
+    assert await workspace.adownload_bytes(inputs[1]) == (source / "run.py").read_bytes()
+
+
 async def test_initial_expert_skills_are_references_and_survive_updates(installer, source, cache):
     key, cached = cache
     first = release(source, key, cached)

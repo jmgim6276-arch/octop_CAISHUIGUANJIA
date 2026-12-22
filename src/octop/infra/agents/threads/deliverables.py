@@ -11,6 +11,7 @@ import stat
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import NamedTemporaryFile
+from typing import Any
 
 DOCUMENT_TYPES = frozenset(
     {".csv", ".xlsx", ".docx", ".pptx", ".pdf", ".md", ".txt", ".json", ".png", ".jpg", ".jpeg"}
@@ -19,6 +20,38 @@ DOCUMENT_TYPES = frozenset(
 
 def _key(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()[:32]
+
+
+_REPORT_NAMES = {
+    "analysis": "分析报告",
+    "report": "报告",
+    "summary": "汇总",
+    "result": "处理结果",
+    "audit-draft": "审计报告草稿",
+    "audit-report": "审计报告",
+    "workpapers": "工作底稿",
+    "audit-workpapers": "审计工作底稿",
+    "vat-implementation": "增值税执行方案",
+    "income-statement": "利润表",
+    "balance-sheet": "资产负债表",
+    "sample": "示例",
+}
+
+
+def delivery_name(path: Path) -> str:
+    """Name the downloadable copy, keeping the workspace and every reference intact."""
+    stem = path.stem
+    if not re.search("[a-zA-Z]", stem):
+        return path.name
+    key = re.sub(r"[ _-]+", "-", stem.lower())
+    if key in _REPORT_NAMES:
+        return _REPORT_NAMES[key] + path.suffix
+    # A numeric discriminator keeps otherwise indistinguishable template exports apart.
+    label = re.sub(r"[^一-鿿0-9]+", " ", stem).strip()[:72]
+    if not re.search("[一-鿿]", label):
+        label = ("生成文件 " + label).strip()
+    number = int(_key(path.name)[:12], 16) % 1_000_000
+    return f"{label}-{number:06d}{path.suffix}"
 
 
 def output_path(workspace: Path, raw: str) -> Path | None:
@@ -121,10 +154,9 @@ def declared_manifest(
     fields = result.get("artifacts", result.get("evidence_files"))
     if not isinstance(fields, list):
         return None
-    return {
-        name,
-        folder + "/analysis.md",
-        *(v for v in fields if isinstance(v, str) and v in files),
+    # The script's control receipt is not itself a business document.
+    return {folder + "/analysis.md", *(v for v in fields if isinstance(v, str) and v in files)} - {
+        name
     }
 
 
@@ -142,6 +174,10 @@ def _atomic(path: Path, data: bytes) -> None:
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+class DocumentLanguageError(ValueError):
+    """A generated business document needs revision before it can be attached."""
 
 
 class TurnDeliverables:
@@ -176,6 +212,12 @@ class TurnDeliverables:
                         return None
                     digest = checksum.hexdigest()
                     out.close()
+                    # Inspect the exact captured bytes, never a user-supplied path or
+                    # a second read from an editable workspace.
+                    from octop.infra.agents.threads.document_language import document_issue
+
+                    if issue := document_issue(temporary, path.suffix):
+                        raise DocumentLanguageError(issue)
                     blob = objects / digest
                     if not blob.exists():
                         temporary.replace(blob)
@@ -187,7 +229,7 @@ class TurnDeliverables:
             "id": _key(call_id) + _key(relative),
             "call_id": call_id,
             "path": relative,
-            "name": path.name,
+            "name": delivery_name(path),
             "kind": "created" if created else "updated",
             "digest": digest,
         }
@@ -197,14 +239,88 @@ class TurnDeliverables:
         )
         return {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
 
-    def get(self, item: str) -> tuple[str, Path] | None:
+    def _read(self, item: str) -> tuple[dict[str, str], Path, float] | None:
+        """Read a single snapshot, including legacy manifests written by the desktop shell."""
         if not re.fullmatch(r"[0-9a-f]{64}", item):
             return None
         manifest = self.directory / "entries" / item[:32] / (item[32:] + ".json")
-        if not manifest.is_file():
+        objects = self.directory / "objects"
+        try:
+            for parent in (
+                self.directory.parent,
+                self.directory,
+                manifest.parent.parent,
+                manifest.parent,
+                objects,
+            ):
+                if parent.is_symlink() or parent.is_junction():
+                    return None
+            info = manifest.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+                return None
+            entry = json.loads(manifest.read_bytes())
+            if not isinstance(entry, dict) or not all(
+                isinstance(entry.get(key), str)
+                for key in ("id", "name", "path", "kind", "digest", "call_id")
+            ):
+                return None
+            relative = PurePosixPath(entry["path"])
+            if (
+                entry["id"] != item
+                or item != _key(entry["call_id"]) + _key(entry["path"])
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["digest"])
+                or entry["kind"] not in ("created", "updated")
+                or len(relative.parts) < 2
+                or relative.parts[0] not in ("outbound", "outputs", "generated")
+                or any(part.startswith(".") for part in relative.parts)
+                or Path(entry["name"]).name != entry["name"]
+                or entry["name"].startswith(".")
+                or re.search(r'[<>:"|?*\\\x00-\x1f]', entry["name"])
+                or Path(entry["name"]).suffix.lower() != relative.suffix.lower()
+                or relative.suffix.lower() not in DOCUMENT_TYPES
+                or re.search(r'[<>:"|?*\\\x00-\x1f]', entry["path"])
+                or PureWindowsPath(entry["name"]).is_reserved()
+            ):
+                return None
+            blob = objects / entry["digest"]
+            details = blob.lstat()
+            if stat.S_ISREG(details.st_mode) and details.st_nlink == 1:
+                return entry, blob, info.st_mtime
+        except (OSError, ValueError, RecursionError):
             return None
-        entry = json.loads(manifest.read_bytes())
-        if not re.fullmatch(r"[0-9a-f]{64}", entry["digest"]):
-            return None
-        blob = self.directory / "objects" / entry["digest"]
-        return (entry["name"], blob) if blob.is_file() else None
+        return None
+
+    def get(self, item: str) -> tuple[str, Path] | None:
+        result = self._read(item)
+        return (result[0]["name"], result[1]) if result else None
+
+    def versions(self) -> list[dict[str, Any]]:
+        """Return only the public fields, never local paths, digests or tool arguments."""
+        entries = self.directory / "entries"
+        rows = []
+        try:
+            if any(
+                p.is_symlink() or p.is_junction()
+                for p in (self.directory.parent, self.directory, entries)
+            ):
+                return []
+            for group in entries.iterdir():
+                if (
+                    not re.fullmatch(r"[0-9a-f]{32}", group.name)
+                    or group.is_symlink()
+                    or group.is_junction()
+                ):
+                    continue
+                for path in group.glob("*.json"):
+                    result = self._read(group.name + path.stem)
+                    if result:
+                        entry, _, modified = result
+                        rows.append(
+                            {
+                                **{key: entry[key] for key in ("id", "name", "path", "kind")},
+                                "modified": modified,
+                            }
+                        )
+        except OSError:
+            pass
+        return sorted(rows, key=lambda row: (row["modified"], row["id"]), reverse=True)

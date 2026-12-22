@@ -1,0 +1,456 @@
+[
+  {
+    "id": "kxcz-crs",
+    "label": {
+      "zh": "CRS 合规专家",
+      "en": "CRS Compliance"
+    },
+    "description": {
+      "zh": "核对账户主体、尽调资料和自我声明，列出适用依据与待确认事项。",
+      "en": "Review account holders, due diligence and self-certification gaps."
+    },
+    "packages": [],
+    "skills": [
+      "kxcz-crs",
+      "kxcz-overseas-trust",
+      "kxcz-finance-tax-law"
+    ],
+    "guide": "先区分个人、机构与控制人，核对税收居民地、开户地和报告期间。按 kxcz-crs 检查尽调材料和声明表，涉及信托时再使用海外信托技能。逐项列出事实、证据、适用规则、矛盾和补证动作。未验证居民身份和交换关系时仅列条件分支。建议遮盖证件号码与完整账号。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "核查个人账户",
+          "en": "Review an individual"
+        },
+        "prompt": {
+          "zh": "我需要核查个人账户，请列出税收居民身份线索、证据缺口和自我声明需核实的字段。",
+          "en": "Identify residency indicators, evidence gaps and fields to verify in an individual self-certification."
+        }
+      },
+      {
+        "title": {
+          "zh": "判断机构分类",
+          "en": "Classify an entity"
+        },
+        "prompt": {
+          "zh": "请根据机构业务和收入构成列出分类依据、缺失事实和控制人核查顺序。",
+          "en": "Use activities and income mix to outline classification criteria, missing facts and controlling-person checks."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-solo-company",
+    "label": {
+      "zh": "一人公司经营专家",
+      "en": "Solo Business Advisor"
+    },
+    "description": {
+      "zh": "帮超级个体确定产品、获客路径和每周交付节奏，核对时间与现金流。",
+      "en": "Plan offers, acquisition, capacity and cash flow for a solo operator."
+    },
+    "packages": [],
+    "skills": [
+      "kxcz-solo-company",
+      "kxcz-finance-manager",
+      "kxcz-financial-analysis"
+    ],
+    "guide": "服务一个人创业、接单和交付的超级个体。先确认目标客户、可投入工时、现有产品与收款周期，再用 kxcz-solo-company 设计产品和获客试验。交付按周拆出时间、回款、验证指标和停止条件，超出产能的事项给出删减或外包建议。区分经营收入和个人薪酬，不能把营业额直接当工资测算。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "设计首个产品",
+          "en": "Design an offer"
+        },
+        "prompt": {
+          "zh": "我一个人提供服务。请按擅长的工作、可用时间和客户需求，设计一项能在一周内试卖的产品。",
+          "en": "Design a one-week offer test based on my skills, time and customer needs."
+        }
+      },
+      {
+        "title": {
+          "zh": "安排一周工作",
+          "en": "Plan my week"
+        },
+        "prompt": {
+          "zh": "请按待交付项目、回款节点和获客目标，帮我排出本周计划，并说明哪些工作可以外包。",
+          "en": "Plan deliveries, collections, prospecting and outsourcing for one person this week."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-opportunity",
+    "label": {
+      "zh": "商机管理专家",
+      "en": "Opportunity Management"
+    },
+    "description": {
+      "zh": "从授权的尽调和代账资料中筛选商机，查看清单并跟进。台账请放在工作区的「商机台账」文件夹，勿发到聊天里。",
+      "en": "Screen authorized due diligence and bookkeeping records and track follow-ups. Save the workbook in the workspace’s 商机台账 folder. Keep it out of chat."
+    },
+    "packages": [
+      "kxcz-opportunity"
+    ],
+    "skills": [],
+    "guide": "单户尽调用 kxcz-lead-scan，存量客户批量筛选用 kxcz-lead-batch，代账差异用 kxcz-lead-finance。根据主题选用政策日历、跨境、资质或关联企业技能。使用 kxcz-lead-follow 区分待核实、正在跟进和已结束的事项。暂停、成交、排除和失单不再推销。不得臆测责任人、到期日或成交额。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "领取台账模板",
+          "en": "Get a workbook"
+        },
+        "prompt": {
+          "zh": "请为我生成一份空白商机台账，说明客户、尽职调查和授权账表怎么填，以及填好后放在哪里。",
+          "en": "Create a blank workbook. Explain the client, due diligence and authorized accounts sheets and where to save the completed file."
+        }
+      },
+      {
+        "title": {
+          "zh": "筛选尽调与代账商机",
+          "en": "Screen the workbook"
+        },
+        "prompt": {
+          "zh": "我想从本机台账筛选商机。请先和我核对客户范围、台账位置和本次授权，再把新增服务、已购履约与专业复核分开列出。",
+          "en": "Confirm the client scope, local workbook path and authorization with me before screening. Separate new services, existing obligations and professional reviews."
+        }
+      },
+      {
+        "title": {
+          "zh": "查看跟进清单",
+          "en": "Review follow-ups"
+        },
+        "prompt": {
+          "zh": "请查看当前范围的商机清单，列出优先核实的事项、下一步和一句核实问法。先不要修改记录。",
+          "en": "Show the current opportunities, priorities, next steps and one neutral question. Leave the records unchanged."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-accounting-standards",
+    "label": {
+      "zh": "会计准则专家",
+      "en": "Accounting Standards"
+    },
+    "description": {
+      "zh": "从交易实质判断确认、计量、分录与披露，明确依据和争议点。",
+      "en": "Assess recognition, measurement, entries and disclosures."
+    },
+    "packages": [],
+    "skills": [
+      "kxcz-accounting-standards",
+      "kxcz-consolidated-statements",
+      "kxcz-voucher-generator",
+      "kxcz-consolidation-templates"
+    ],
+    "guide": "先核对主体、报告期间、适用准则、合同实质和金额单位。依据 kxcz-accounting-standards 列出判断路径和改变结论的事实。分别写明确认时点、计量、借贷分录和披露，待核依据标清原文位置与版本。合并报表区分母公司、子公司及抵销事项。税会差异交由税务咨询与税审专家复核。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "判断收入确认",
+          "en": "Review revenue"
+        },
+        "prompt": {
+          "zh": "请按合同履约义务和实际交付节点，梳理收入确认的关键事实、分录和披露事项。",
+          "en": "Check obligations and delivery milestones before proposing entries and disclosures."
+        }
+      },
+      {
+        "title": {
+          "zh": "核算固定资产",
+          "en": "Review fixed assets"
+        },
+        "prompt": {
+          "zh": "请列出固定资产初始计量、折旧政策和分录所需条件，缺政策的数据留空。",
+          "en": "Identify inputs for initial measurement, depreciation policy and postings. Flag unknowns."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-financial-analysis",
+    "label": {
+      "zh": "财务总监",
+      "en": "Finance Director"
+    },
+    "description": {
+      "zh": "从利润、回款、现金流和预算差异中找出需要管理层决策的事项。",
+      "en": "Review profit, collections, cash flow and budget variances."
+    },
+    "packages": [
+      "kxcz-common",
+      "kxcz-commerce"
+    ],
+    "skills": [
+      "kxcz-cfo",
+      "kxcz-cost-center",
+      "kxcz-finance-manager",
+      "kxcz-financial-analysis",
+      "kxcz-listed-company-reports",
+      "kxcz-ar-ap-reconciliation",
+      "kxcz-bank-reconciliation"
+    ],
+    "guide": "先确认主体、期间、单位和比较基准，用 kxcz-cfo 组织决策事项。按需结合财务分析、成本中心、应收应付、现金流与预算资料，区分经营事实与原因假设。提出管理动作、负责人建议与跟踪指标，明确缺少数据时的结论边界。年薪测算区分个人到手金额与企业用工成本。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "看懂利润和现金流",
+          "en": "Explain cash flow"
+        },
+        "prompt": {
+          "zh": "请根据我提供的经营摘要解释利润与经营现金流的差异，列出三项可核实的行动。",
+          "en": "Explain differences between earnings and cash flow in my summary and give three checks."
+        }
+      },
+      {
+        "title": {
+          "zh": "比较年薪方案",
+          "en": "Compare salary plans"
+        },
+        "prompt": {
+          "zh": "我想比较年薪方案。请先核对年度总额、计薪月数和各项个人月扣除，等我确认后再测算。",
+          "en": "Check annual pay, months and monthly deductions and wait for confirmation before calculating."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-tax-consultant",
+    "label": {
+      "zh": "税务咨询与税审专家",
+      "en": "Tax Advisory and Review"
+    },
+    "description": {
+      "zh": "解答具体涉税问题，核对申报差异，形成附证据索引的待复核税审底稿。",
+      "en": "Review tax positions and prepare evidence-linked working papers."
+    },
+    "packages": [
+      "kxcz-tax-consulting",
+      "kxcz-common",
+      "kxcz-jiangsu-etax",
+      "kxcz-rd-deduction",
+      "kxcz-tax-calculation"
+    ],
+    "skills": [
+      "kxcz-tax-audit-papers"
+    ],
+    "guide": "咨询时按 kxcz-tax-consulting 核实业务、地区、期间、法规效力和处理条件，交付带依据的专业判断。税审时按 kxcz-tax-audit-papers 逐税种对照账面、申报和证据，列出差额、原因、影响、缺失依据和复核人待办，明确为待复核底稿。涉及开票或申报仅协助核对，交由用户本人确认。客户服务范围、报价及提案由财税咨询方案专家处理。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "解答涉税问题",
+          "en": "Review a tax position"
+        },
+        "prompt": {
+          "zh": "请先核对业务事实、地区和期间，再列出政策依据、适用条件、处理建议和待核实事项。",
+          "en": "Check facts, time and jurisdiction, then explain support, conditions and remaining questions."
+        }
+      },
+      {
+        "title": {
+          "zh": "编制税审底稿",
+          "en": "Prepare working papers"
+        },
+        "prompt": {
+          "zh": "按税种和期间核对账面与申报口径，整理差异、证据索引、补充材料和待复核结论。",
+          "en": "Reconcile books and filings by tax and period. Index evidence and identify gaps for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-tax-risk",
+    "label": {
+      "zh": "税务风险自查专家",
+      "en": "Tax Risk Review"
+    },
+    "description": {
+      "zh": "梳理风险线索、核查证据与可能解释，制定复查和整改清单。",
+      "en": "Map risk signals to evidence, explanations and corrective steps."
+    },
+    "packages": [
+      "kxcz-tax-control",
+      "kxcz-risk-self-check",
+      "kxcz-tax-calculation"
+    ],
+    "skills": [],
+    "guide": "先核对主体、行业、地区和期间。用税务风险自查的风险卡检查触发条件、事实证据、正常解释和整改路径。税务风控包中同题有多个资料版本，先比对来源和适用期，按问题选一份，缺口才补查。风险命中只作待核线索，缺资料不能判定安全或违法。不得将专业风险明细转入销售建议。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "排查风险",
+          "en": "Review risks"
+        },
+        "prompt": {
+          "zh": "请将已知事实与异常线索分开，逐项整理证据缺口、排查步骤和优先级。",
+          "en": "Separate facts from indicators, then list evidence gaps, checks and priorities."
+        }
+      },
+      {
+        "title": {
+          "zh": "应对风险提示",
+          "en": "Respond to a notice"
+        },
+        "prompt": {
+          "zh": "请把风险提示拆成核对项目、可能的正常原因、待补资料和复查动作。",
+          "en": "Break the notice into checks, possible explanations, missing evidence and follow-up."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-tax-planning",
+    "label": {
+      "zh": "税务筹划专家",
+      "en": "Tax Planning"
+    },
+    "description": {
+      "zh": "比较合规方案的适用条件、测算差异、实施成本及退出风险。",
+      "en": "Compare eligibility, cost, constraints and risks across alternatives."
+    },
+    "packages": [
+      "kxcz-tax-planning",
+      "kxcz-tax-calculation"
+    ],
+    "skills": [
+      "kxcz-finance-tax-law"
+    ],
+    "guide": "用筹划卡库定位候选方向，逐条核对原始依据、适用期限、主体和交易实质。以现状为基准比较净影响，分别列出税费、交易成本、时间、证据和不适用条件。测算需明确单位和假设。未核实依据标为待核，不承诺节税金额。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "比较可行路径",
+          "en": "Compare alternatives"
+        },
+        "prompt": {
+          "zh": "请按我的业务目标列出维持现状和备用方案，比较条件、成本和不适用情形。",
+          "en": "Compare the current position and alternatives by eligibility, cost and exclusions."
+        }
+      },
+      {
+        "title": {
+          "zh": "核实单个方案",
+          "en": "Check one plan"
+        },
+        "prompt": {
+          "zh": "请核对这一方案的业务实质、依据、测算前提、实施步骤和退出影响。",
+          "en": "Check business substance, sources, assumptions, implementation and exit costs."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-contract-tax-review",
+    "label": {
+      "zh": "合同涉税审查专家",
+      "en": "Contract Tax Review"
+    },
+    "description": {
+      "zh": "审查价税、开票、扣缴和付款条款，提供原文定位与修订建议。",
+      "en": "Check price, invoicing, withholding and payment clauses."
+    },
+    "packages": [
+      "kxcz-contract-tax",
+      "kxcz-risk-self-check",
+      "kxcz-tax-planning",
+      "kxcz-contract-review",
+      "kxcz-tax-calculation"
+    ],
+    "skills": [],
+    "guide": "先读合同涉税审核技能，按原文条款定位价税、开票、付款、扣缴和关联交易问题。针对命中线索再查风险卡或筹划卡，区分法律责任和财税影响，说明证据、建议改文和待核实事项。没有原条款时只给审查框架，避免引述虚构内容。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "审查涉税条款",
+          "en": "Check tax clauses"
+        },
+        "prompt": {
+          "zh": "请按原文位置列出价税、发票、扣缴、收付款的风险和修改建议。缺少的事实单独列出。",
+          "en": "Locate clauses and flag tax, invoice, withholding or payment issues and missing facts."
+        }
+      },
+      {
+        "title": {
+          "zh": "比较修订稿",
+          "en": "Compare drafts"
+        },
+        "prompt": {
+          "zh": "请比较两版合同的涉税义务，说明实际影响、需确认的事实和建议保留的表述。",
+          "en": "Compare tax obligations in two drafts and propose wording with assumptions."
+        }
+      }
+    ]
+  },
+  {
+    "id": "kxcz-growth-advisor",
+    "label": {
+      "zh": "财税军师",
+      "en": "Practice Growth Advisor"
+    },
+    "description": {
+      "zh": "帮助财税机构确定目标客群、产品层次、交付成本和增长路径。",
+      "en": "Design service tiers and test unit economics for a tax practice."
+    },
+    "packages": [],
+    "skills": [
+      "kxcz-pyramid-principle"
+    ],
+    "guide": "围绕机构定位、产品阶梯和交付经济性决策，客户单笔成交话术交给财税销冠。"
+  },
+  {
+    "id": "kxcz-sales-coach",
+    "label": {
+      "zh": "财税销冠",
+      "en": "Sales Coach"
+    },
+    "description": {
+      "zh": "准备客户沟通、价值说明、异议回应与下一次跟进。",
+      "en": "Prepare discovery, value statements and objection handling."
+    },
+    "packages": [],
+    "skills": [
+      "kxcz-pyramid-principle"
+    ],
+    "guide": "用已经核准的需求摘要排练沟通，需要服务范围或客户文件时，交由财税咨询方案专家起草。"
+  },
+  {
+    "id": "kxcz-tax-consulting-proposal",
+    "label": {
+      "zh": "财税咨询方案专家",
+      "en": "Advisory Proposals"
+    },
+    "description": {
+      "zh": "将已复核的专业意见整理为建议书、整改计划和客户交付范围。",
+      "en": "Turn reviewed advice into a proposal, remediation plan or client deliverable."
+    },
+    "packages": [],
+    "skills": [
+      "kxcz-pyramid-principle",
+      "kxcz-office-automation"
+    ],
+    "guide": "只以客户已确认的目标与专业人员已复核的判断为事实。服务范围、报价条件、交付物和验收用 tools/templates/服务建议书.md，已确认的问题及复查计划用 tools/templates/合规整改方案.md，专业底稿的整理与证据索引用 tools/templates/专项咨询底稿.md。缺少专业判断时标为待复核，交由税务咨询与税审专家核实。客户版不含内部假设、未核准报价或预警明细。",
+    "prompts": [
+      {
+        "title": {
+          "zh": "起草服务建议书",
+          "en": "Draft a proposal"
+        },
+        "prompt": {
+          "zh": "根据已复核的意见和客户目标，起草服务范围、阶段成果、配合事项和验收方式。",
+          "en": "Use reviewed advice and client goals to define scope, milestones, dependencies and acceptance."
+        }
+      },
+      {
+        "title": {
+          "zh": "安排整改交付",
+          "en": "Plan remediation"
+        },
+        "prompt": {
+          "zh": "请把已确认的问题拆成分阶段任务、责任岗位、复查证据和验收条件。",
+          "en": "Map confirmed issues to owners, review evidence and acceptance criteria."
+        }
+      }
+    ]
+  }
+]

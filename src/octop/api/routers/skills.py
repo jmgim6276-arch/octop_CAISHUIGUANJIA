@@ -56,6 +56,7 @@ from octop.infra.agents.manager import (
 from octop.infra.agents.manager import (
     skills_disabled_set as _disabled_set,
 )
+from octop.infra.content.service import updates_for
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.skills.presentation import apply_skill_presentation
 from octop.infra.skills.skill_archive import build_skill_zip, build_skills_zip
@@ -494,15 +495,19 @@ async def list_skills(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
-    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     assert server.app_runtime is not None
-    return cast(
+    summaries = cast(
         list[dict[str, Any]],
         await server.app_runtime.agent_registry.list_skill_summaries(
             agent_id,
             locale=resolve_request_locale(request),
         ),
     )
+    services = getattr(server, "services", None)
+    if services and services.config.company_auth_mode == "client":
+        return await updates_for(server).with_skill_sources(row.agent_id, summaries)
+    return summaries
 
 
 class SkillPackageMountBody(BaseModel):

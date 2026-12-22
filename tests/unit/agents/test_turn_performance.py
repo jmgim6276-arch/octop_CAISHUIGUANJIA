@@ -6,6 +6,29 @@ from langchain_core.outputs import ChatGenerationChunk, LLMResult
 from octop.infra.agents.performance import TurnPerformance
 
 
+def test_model_usage_breakdown_excludes_message_content():
+    trace = TurnPerformance()
+    run = uuid4()
+    trace.on_chat_model_start({}, [], run_id=run)
+    chunk = ChatGenerationChunk(
+        message=AIMessageChunk(
+            content="private",
+            usage_metadata={
+                "input_tokens": 100,
+                "output_tokens": 21,
+                "total_tokens": 121,
+                "input_token_details": {"cache_read": 60},
+                "output_token_details": {"reasoning": 10},
+            },
+        )
+    )
+    trace.on_llm_end(LLMResult(generations=[[chunk]]), run_id=run)
+    span = trace.finish()["models"][0]
+    assert span["input_tokens"] == 100 and span["cached_input_tokens"] == 60
+    assert span["output_tokens"] == 21 and span["reasoning_tokens"] == 10
+    assert "private" not in str(span)
+
+
 def test_model_wait_body_and_tool_time_are_distinct():
     clock = [10.0]
     trace = TurnPerformance(clock=lambda: clock[0])

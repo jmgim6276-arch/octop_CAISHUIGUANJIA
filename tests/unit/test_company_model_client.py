@@ -16,12 +16,14 @@ from octop_harness.llm.factory import ChatModelFactory
 from openai import AsyncOpenAI, OpenAI
 
 from octop.config import OctopConfig
+from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.providers.company_runtime import (
     CompanyChatModelFactory,
     CompanyCredentialResolver,
     CompanyHarnessManager,
     credential_model,
 )
+from octop.infra.agents.providers.health import ModelHealthRegistry
 from octop.infra.company_accounts.client import CompanyClient
 from octop.infra.company_accounts.membership import CompanyMembership
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, COMPANY_PROVIDER
@@ -348,6 +350,7 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
             chunk = {
                 "id": "chatcmpl-test",
                 "object": "chat.completion.chunk",
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
                 "created": 1,
                 "model": "one",
                 "choices": [
@@ -358,9 +361,18 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
                     }
                 ],
             }
+            final = {
+                **chunk,
+                "choices": [],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 3, "total_tokens": 4},
+            }
             return httpx.Response(
                 200,
-                text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n",
+                text="data: "
+                + json.dumps(chunk)
+                + "\n\ndata: "
+                + json.dumps(final)
+                + "\n\ndata: [DONE]\n\n",
                 headers={"content-type": "text/event-stream"},
             )
         return httpx.Response(
@@ -419,6 +431,15 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
 
     assert await invoke() == "OK"
     assert seen[0].headers["Authorization"] == "Bearer st-issued-sk-one"
+    from octop.infra.db.repos.company_usage import CompanyUsageRepo
+
+    ledger = CompanyUsageRepo(models.services.db)
+    company = models.repo.key("one")["account_id"]
+    assert ledger.summary(company)["tokens"] == 0
+    await remote.flush_usage()
+    await remote.flush_usage()
+    assert ledger.summary(company)["tokens"] == (4 if streaming else 2)
+    assert ledger.summary(company)["details"][0]["username"] == "fiction-owner"
     assert original.openai_api_key.get_secret_value() == COMPANY_CREDENTIAL_MARKER
     assert seen[0].url.host == "ws-fiction.cn-beijing.maas.aliyuncs.com"
     ref, cached = remote.models.credentials[owner.id]
@@ -429,6 +450,19 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
     assert await invoke() == "OK"
     assert len(issued) == 2
     assert model.openai_api_key.get_secret_value() == COMPANY_CREDENTIAL_MARKER
+
+    # Older authorities and credential adapters do not provide an upload receipt.
+    async def legacy_credential(_user_id):
+        return SimpleNamespace(
+            api_key=cached.api_key, base_url=cached.base_url, catalog=cached.catalog
+        )
+
+    monkeypatch.setattr(remote.models, "credential", legacy_credential)
+    await remote.flush_usage()
+    tokens_before = ledger.summary(company)["tokens"]
+    assert await invoke() == "OK"
+    await remote.flush_usage()
+    assert ledger.summary(company)["tokens"] == tokens_before
 
 
 async def test_resolver_uses_acting_member_and_never_falls_back_after_logout(
@@ -550,9 +584,18 @@ async def test_real_harness_registration_wires_company_factory_before_graph_comp
     manager = CompanyHarnessManager(
         services=remote.services, providers=[provider], file_logging=False
     )
+    retry = SafeModelFailoverMiddleware(
+        health=ModelHealthRegistry(),
+        candidates=lambda *_: [],
+        model_for_ref=manager.shared_factory.get_chat_model,
+        max_retries=0,
+        initial_delay=0,
+        max_delay=0,
+    )
     config = HarnessAgentConfig(
         workspace_dir=tmp_path / "company-agent",
         default_model=COMPANY_PROVIDER + "/one",
+        middleware=[retry],
         memory_enabled=False,
         team_enabled=False,
     )
@@ -569,6 +612,13 @@ async def test_real_harness_registration_wires_company_factory_before_graph_comp
             == COMPANY_CREDENTIAL_MARKER
         )
         assert manager.shared_factory is factory.parent
+        scoped_retry = next(
+            item
+            for item in entry.config.middleware
+            if isinstance(item, SafeModelFailoverMiddleware)
+        )
+        assert scoped_retry._model_for_ref.__self__ is factory
+        assert retry._model_for_ref.__self__ is manager.shared_factory
         assert not issued  # constructing the graph never spends tokens
     finally:
         await manager.aclose()

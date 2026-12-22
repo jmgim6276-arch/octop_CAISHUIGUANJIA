@@ -54,6 +54,7 @@ class ModelConfiguration(BaseModel):
 
 
 class ModelCredential(ModelConfiguration):
+    usage_ticket: SecretStr | None = Field(default=None, repr=False, exclude=True)
     api_key: SecretStr = Field(repr=False)
     expires_at: int
 
@@ -144,6 +145,14 @@ class CompanyModelAccess:
                 {**model.model_dump(exclude={"replacement"}), **limits.get(model.id, {})}
                 for model in config.catalog.models
             ]
+            # Keep the authority catalog unchanged. Auto leaves thinking to Bailian.
+            for model_row in model_rows:
+                if model_row["id"] in {"qwen3.8-flash", "qwen3.7-plus"}:
+                    model_row["reasoning_config"] = {
+                        "adapter": "dashscope",
+                        "toggle": True,
+                        "default_mode": "auto",
+                    }
             # The first model is the fallback only when the user has not selected
             # a personal/explicit model. Never rewrite existing active-model pins.
             model_rows.sort(key=lambda model: model["id"] != config.catalog.default_model)
@@ -198,6 +207,7 @@ class CompanyModelAccess:
                 value = ModelCredential.model_validate(
                     await self.client.request(
                         "model-credentials",
+                        body={"report_usage": True},
                         token=binding["remote_token"],
                         timeout=30,
                     )
@@ -220,6 +230,10 @@ class CompanyModelAccess:
             current_ref, _ = self._binding(user_id)
             if current_ref != ref:
                 raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company login changed")
+            if value.usage_ticket:
+                self.client.usage_queue.register(
+                    value.usage_ticket.get_secret_value(), value.expires_at
+                )
             self.credentials[user_id] = (ref, value)
             return value
 

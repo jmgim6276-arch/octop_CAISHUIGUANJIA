@@ -16,9 +16,28 @@ class ModelLimits(BaseModel):
 _MILLION = ModelLimits(
     context_window=1_000_000, max_input_tokens=991_808, max_output_tokens=131_072
 )
+_MILLION_64K = ModelLimits(
+    context_window=1_000_000, max_input_tokens=991_808, max_output_tokens=65_536
+)
+# Exact Beijing aliases only. Their context and input limits match in both
+# thinking modes. Snapshots, flagship and third-party models are opt-in only.
+COMPANY_BACKUPS = (
+    "qwen3.8-flash",
+    "qwen3.7-flash",
+    "qwen3.6-flash",
+    "qwen3.5-flash",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.5-plus",
+)
 SPECIFICATIONS = {
     "qwen3.8-flash": _MILLION,
+    "qwen3.7-flash": _MILLION,
+    "qwen3.6-flash": _MILLION_64K,
+    "qwen3.5-flash": _MILLION_64K,
     "qwen3.7-plus": _MILLION,
+    "qwen3.6-plus": _MILLION_64K,
+    "qwen3.5-plus": _MILLION_64K,
     "qwen3.8-max": _MILLION,
     "qwen3-max": ModelLimits(
         context_window=262_144, max_input_tokens=258_048, max_output_tokens=65_536

@@ -8,12 +8,14 @@ import styles from "./index.module.less";
 
 interface ConnectorCardProps {
   entry: ConnectorCatalogEntry;
+  configured?: boolean;
   onConfigure: (entry: ConnectorCatalogEntry, instance: null) => void;
 }
 
 export const ConnectorCard = memo(function ConnectorCard({
   entry,
   onConfigure,
+  configured,
 }: ConnectorCardProps) {
   const { t } = useTranslation();
   const accent = connectorAccent(entry);
@@ -28,9 +30,13 @@ export const ConnectorCard = memo(function ConnectorCard({
       onClick={() => !disabled && onConfigure(entry, null)}
       role="button"
       tabIndex={disabled ? -1 : 0}
-      onKeyDown={(e) =>
-        e.key === "Enter" && !disabled && onConfigure(entry, null)
-      }
+      aria-disabled={disabled}
+      onKeyDown={(e) => {
+        if (!disabled && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onConfigure(entry, null);
+        }
+      }}
     >
       <div className={styles.typeCardBody}>
         <div className={styles.typeCardHeader}>
@@ -58,8 +64,18 @@ export const ConnectorCard = memo(function ConnectorCard({
 
       {!disabled ? (
         <div className={styles.typeCardFooter}>
+          <span
+            className={styles.connectionState}
+            data-connected={!!configured}
+          >
+            {t(
+              configured
+                ? "workbenchBar.configured"
+                : "workbenchBar.disconnected",
+            )}
+          </span>
           <div className={styles.typeCardHint}>
-            {t("connectors.clickToConnect", "点击连接")}
+            {t(configured ? "workbenchBar.add" : "connectors.clickToConnect")}
           </div>
         </div>
       ) : (

@@ -100,6 +100,7 @@ tasks:
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}\{{.ARCHIVE}}"
           -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"
+          {{if and (eq .ARG_FLAG "AMD64") .KXCZ_VC_REDIST_X64}}-DARG_VC_REDIST_X64="{{.KXCZ_VC_REDIST_X64}}"{{end}}
           project.nsi
         platforms: [windows]
       - cmd: >-

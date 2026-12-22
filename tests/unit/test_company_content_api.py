@@ -1,5 +1,6 @@
 """Distribution uses real company entitlement checks and the production JWT middleware."""
 
+import json
 import time
 from types import SimpleNamespace
 
@@ -11,7 +12,10 @@ from octop.config import OctopConfig
 from octop.infra.auth.tokens import sign_token
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.content.authority import ContentAuthority
-from octop.infra.content.release import build_release
+from octop.infra.content.catalog import ContentError, canonical_json
+from octop.infra.content.client import ReleaseCache
+from octop.infra.content.download import ContentDownload
+from octop.infra.content.release import build_release, key_id
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.services import RepoBundle, SharedServices
@@ -154,8 +158,6 @@ async def test_unknown_telemetry_is_rejected_and_openapi_has_typed_upload(system
 
 
 async def test_customer_pilot_is_scoped_for_legacy_clients(system, source):
-    import json
-
     client, content, accounts, actor, account, token, admin, _ = system
     op = {"Authorization": "Bearer " + admin}
     customer = {"Authorization": "Bearer " + token}
@@ -185,12 +187,16 @@ async def test_customer_pilot_is_scoped_for_legacy_clients(system, source):
     assert (await client.put(url, json=body, headers=customer)).status_code != 204
     assert (await client.put(url, json=body, headers=op)).status_code == 204
     assert (await client.put(url, json=body, headers=op)).status_code != 204
-    for headers, version in ((customer, "1.0.1"), (other, "1.0.0")):
+    for headers, version in (
+        (customer, "1.0.1"),
+        (other, "1.0.0"),
+        ({**other, "X-KXCZ-App-Version": "1.0.6"}, "1.0.0"),
+    ):
         latest = (await client.get("/api/company-content/latest", headers=headers)).json()[
             "release"
         ]
         assert (latest["version"], latest["status"]) == (version, "stable")
-        for route in ("release", "download"):
+        for route in ("release", "download", "changes"):
             result = await client.get(
                 "/api/company-content/" + route + "?version=1.0.1", headers=headers
             )
@@ -202,3 +208,79 @@ async def test_customer_pilot_is_scoped_for_legacy_clients(system, source):
     assert pub.customer_latest(account["account_id"])["release"]["version"] == "1.0.0"
     pub.transition("1.0.1", "promote")
     assert pub.latest()["release"]["version"] == "1.0.1"
+
+
+async def test_compatible_head_for_two_app_versions_on_one_account(system, source, tmp_path):
+    client, content, accounts, _, account, token, _, app = system
+    publisher = content.publisher
+    public = publisher.signing_key.public_key()
+    headers = {"Authorization": "Bearer " + token}
+    latest = "/api/company-content/latest"
+    changes = "/api/company-content/changes?version="
+    path = source / "catalog.json"
+
+    def publish(version, minimum, *, stable=True):
+        doc = json.loads(path.read_bytes())
+        doc.update(version=version, min_app_version=minimum)
+        path.write_bytes(canonical_json(doc))
+        payload, _ = build_release(source, publisher.signing_key)
+        draft = publisher.import_draft(payload)
+        publisher.publish_test(draft["id"], draft["revision"], notes="fixture")
+        if stable:
+            publisher.transition(version, "promote")
+
+    def desktop(app_version):
+        cache = ReleaseCache(
+            tmp_path / app_version,
+            {key_id(public): public},
+            app_version=app_version,
+            capabilities={"python"},
+        )
+        return ContentDownload(
+            SimpleNamespace(
+                url="http://test",
+                transport=httpx.ASGITransport(app=app),
+                binding=lambda *_: {"remote_token": token},
+            ),
+            cache,
+        )
+
+    publish("1.0.8", "1.0.4")
+    publish("1.0.9", "1.0.5")
+    publish("1.0.10", "1.0.6", stable=False)
+    publisher.set_pilot("1.0.10", [account["account_id"]], publisher.overview()["sequence"])
+    old, new = desktop("1.0.5"), desktop("1.0.6")
+    for phase in ("pilot", "stable"):
+        if phase == "stable":
+            publisher.transition("1.0.10", "promote")
+        # An unmodified 1.0.5 binary sends no header. Both requests must select
+        # exactly the same signed head, including during the 1.0.6 pilot.
+        legacy = (await client.get(latest, headers=headers)).json()["release"]
+        assert legacy["signature"] == publisher.stable_release("1.0.9")["signature"]
+        assert (await client.get(changes + "1.0.9", headers=headers)).status_code == 200
+        assert (await client.get(changes + "1.0.10", headers=headers)).status_code == 400
+        for device, expected in ((new, "1.0.10"), (old, "1.0.9")):
+            assert (await device.check(1, "local"))["version"] == expected
+            assert (await device.changes(1, "local", "1.0.8", expected)).to_version == expected
+            assert (await device.download(1, "local", expected)).catalog.version == expected
+
+    # A lower app hint must never bypass this device's anti-rollback checkpoint.
+    new.cache.app_version = "1.0.5"
+    with pytest.raises(ContentError, match="downgrade"):
+        await new.download(1, "local", "1.0.9")
+    publisher.transition("1.0.9", "withdraw")
+    assert (await old.check(1, "local"))["version"] == "1.0.8"
+    publisher.transition("1.0.8", "withdraw")
+    assert await old.check(1, "local") is None
+    assert publisher.latest()["release"]["version"] == "1.0.10"
+    invalid = {**headers, "X-KXCZ-App-Version": "1.invalid"}
+    assert (await client.get(latest, headers=invalid)).status_code == 422
+
+    # Minima are signed catalog data. A changed manifest must fail closed.
+    manifest = publisher.root / "releases/1.0.10/source/catalog.json"
+    doc = json.loads(manifest.read_bytes())
+    doc["min_app_version"] = "1.0.5"
+    manifest.write_bytes(canonical_json(doc))
+    assert (await client.get(latest, headers=headers)).status_code == 400
+    accounts.logout(token)
+    assert (await client.get(latest, headers=headers)).status_code == 401

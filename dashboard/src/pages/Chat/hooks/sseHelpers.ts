@@ -31,12 +31,17 @@ export interface ToolCallData {
 }
 
 export interface HitlActionRequest {
+  requires_confirmation?: boolean;
   name: string;
   args?: Record<string, unknown>;
   description?: string;
 }
 
-export type HitlRequestResolution = "approve" | "allow_tool" | "allow_all";
+export type HitlRequestResolution =
+  | "approve"
+  | "allow_tool"
+  | "allow_all"
+  | "partial";
 
 export interface HitlRequestData {
   action_requests: HitlActionRequest[];
@@ -132,6 +137,7 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   /** Optimistic mid-turn steer that can still be withdrawn. */
   steerPending?: boolean;
+  taskInterrupted?: boolean;
   composerContext?: UserComposerContext;
   toolData?: ToolCallData;
   hitlData?: HitlRequestData;

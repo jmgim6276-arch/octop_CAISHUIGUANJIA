@@ -60,6 +60,10 @@ class CompanyClient:
         from octop.infra.company_accounts.model_client import CompanyModelAccess
 
         self.models = CompanyModelAccess(self)
+        from octop.infra.db.repos.company_usage_queue import UsageQueue
+
+        self.usage_queue = UsageQueue(services.db, self.url)
+        self._usage_monitor: asyncio.Task[None] | None = None
 
     async def request(
         self,
@@ -340,6 +344,24 @@ class CompanyClient:
                 # on behalf of an unreachable or revoked device session.
                 continue
 
+    async def flush_usage(self) -> None:
+        if not self.usage_queue.pending_count():
+            return
+        for _ in range(20):
+            batch = self.usage_queue.take(int(time.time()))
+            if not batch:
+                return
+            try:
+                reply = await self.request(
+                    "model-usage",
+                    token=batch.receipt,
+                    body={"events": batch.events, "final_count": batch.final_count},
+                )
+            except OctopError:
+                continue
+            if reply.get("accepted") is True:
+                self.usage_queue.ack(batch)
+
     def start_activity_monitor(self) -> None:
         if self._activity_monitor is not None and not self._activity_monitor.done():
             return
@@ -351,7 +373,20 @@ class CompanyClient:
 
         self._activity_monitor = asyncio.create_task(monitor(), name="company-device-activity")
 
+        async def sync_usage() -> None:
+            while True:
+                with contextlib.suppress(Exception):
+                    await self.flush_usage()
+                await asyncio.sleep(30)
+
+        self._usage_monitor = asyncio.create_task(sync_usage(), name="company-usage-sync")
+
     async def stop_activity_monitor(self) -> None:
+        sync, self._usage_monitor = self._usage_monitor, None
+        if sync:
+            sync.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sync
         task, self._activity_monitor = self._activity_monitor, None
         if task:
             task.cancel()

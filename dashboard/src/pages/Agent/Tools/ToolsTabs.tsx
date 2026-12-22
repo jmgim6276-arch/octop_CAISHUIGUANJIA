@@ -24,9 +24,10 @@ const TOOL_TABS: TabBarItem<ToolsTab>[] = [
 
 interface ToolsTabsProps {
   agentId: string | null;
+  initialSearch?: string;
 }
 
-export default function ToolsTabs({ agentId }: ToolsTabsProps) {
+export default function ToolsTabs({ agentId, initialSearch }: ToolsTabsProps) {
   const user = useCurrentUser();
   const canAcp = canAccessKeys(user, "admin");
   const [activeTab, setActiveTab] = useState<ToolsTab>("builtin");
@@ -48,9 +49,18 @@ export default function ToolsTabs({ agentId }: ToolsTabsProps) {
         }`}
       >
         {resolvedTab === "builtin" ? (
-          <ToolsPanel agentId={agentId} source="builtin" />
+          <ToolsPanel
+            key={"builtin:" + agentId}
+            agentId={agentId}
+            source="builtin"
+            initialSearch={initialSearch}
+          />
         ) : resolvedTab === "plugin" ? (
-          <ToolsPanel agentId={agentId} source="plugin" />
+          <ToolsPanel
+            key={"plugin:" + agentId}
+            agentId={agentId}
+            source="plugin"
+          />
         ) : (
           <ACPPanel agentId={agentId} />
         )}

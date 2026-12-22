@@ -15,7 +15,7 @@ const DocumentPreview = lazy(
   () => import("../../../components/DocumentPreviewCore"),
 );
 
-interface Entry {
+export interface Entry {
   id: string;
   producer?: string;
   path: string;
@@ -58,8 +58,28 @@ export default function TurnDeliverables({
 }: {
   messages: ChatMessage[];
 }) {
-  const { t } = useTranslation();
   const { agentId, threadId } = useParams();
+  return (
+    <DeliveryFiles
+      agentId={agentId}
+      threadId={threadId}
+      rows={groupDeliverables(messages)}
+    />
+  );
+}
+
+export function DeliveryFiles({
+  agentId,
+  threadId,
+  rows,
+  heading,
+}: {
+  agentId?: string;
+  threadId?: string;
+  rows: Entry[];
+  heading?: React.ReactNode;
+}) {
+  const { t } = useTranslation();
   const base =
     agentId && threadId
       ? `/agents/${encodeURIComponent(agentId)}/threads/${encodeURIComponent(
@@ -75,7 +95,7 @@ export default function TurnDeliverables({
     ) => requestBlob(`${base}/${preview?.id}`, { signal }, onProgress),
     [base, preview?.id],
   );
-  const rows = groupDeliverables(messages);
+
   if (!base || !rows.length) return null;
   const created = rows.filter((entry) => entry.kind === "created").length;
   const error = () =>
@@ -84,11 +104,13 @@ export default function TurnDeliverables({
   return (
     <section className={styles.card}>
       <strong>
-        {t("chat.turnDeliverables", {
-          defaultValue: "本轮生成 {{created}} 个文件，更新 {{updated}} 个文件",
-          created,
-          updated: rows.length - created,
-        })}
+        {heading ??
+          t("chat.turnDeliverables", {
+            defaultValue:
+              "本轮生成 {{created}} 个文件，更新 {{updated}} 个文件",
+            created,
+            updated: rows.length - created,
+          })}
       </strong>
       <ul>
         {rows.map((entry) => {
@@ -97,7 +119,7 @@ export default function TurnDeliverables({
             <li key={entry.id}>
               <span className={styles.name}>
                 {fileTreeIcon(entry.name, 16)}
-                <span title={entry.path}>{entry.name}</span>
+                <span title={entry.name}>{entry.name}</span>
               </span>
               <small>
                 {entry.kind === "created"

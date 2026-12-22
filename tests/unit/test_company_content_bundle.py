@@ -3,8 +3,10 @@
 import asyncio
 import base64
 import json
+import zipfile
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -138,6 +140,39 @@ def test_installed_public_runtime_accepts_only_shell_metadata_in_fresh_profile(t
     prepare_client_profile(bundle, home)
     assert load_config(home / "config.json").company_auth_mode == "client"
     assert not (home / "kxcz.db").exists()
+
+
+def test_profile_validates_signed_archive_once_per_launch(tmp_path, source):
+    bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
+    home = tmp_path / "fresh"
+    for _ in range(2):
+        with patch.object(zipfile, "ZipFile", wraps=zipfile.ZipFile) as opened:
+            prepare_client_profile(bundle, home)
+            opened.assert_called_once()
+
+    before = (home / "config.json").read_bytes()
+    path = bundle / "content.zip"
+    original = path.read_bytes()
+    path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    with patch.object(zipfile, "ZipFile", wraps=zipfile.ZipFile) as opened:
+        with pytest.raises(ContentError, match="corrupted"):
+            prepare_client_profile(bundle, home)
+        opened.assert_not_called()
+    assert (home / "config.json").read_bytes() == before
+
+
+def test_profile_rejects_invalid_signature_before_decompression(tmp_path, source):
+    bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
+    home = tmp_path / "fresh"
+    path = bundle / "release.json"
+    signed = json.loads(path.read_bytes())
+    signed["signature"] = base64.b64encode(bytes(64)).decode()
+    path.write_bytes(canonical_json(signed))
+    with patch.object(zipfile, "ZipFile", wraps=zipfile.ZipFile) as opened:
+        with pytest.raises(ContentError, match="signature"):
+            prepare_client_profile(bundle, home)
+        opened.assert_not_called()
+    assert not home.exists()
 
 
 def test_bundle_rejects_corruption_before_creating_customer_home(tmp_path, source):

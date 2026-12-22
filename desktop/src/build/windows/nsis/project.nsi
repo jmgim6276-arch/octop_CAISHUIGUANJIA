@@ -9,7 +9,7 @@ Unicode true
 !include /nonfatal "version_defines.nsh"
 !include "wails_tools.nsh"
 
-SetCompressor /SOLID lzma
+SetCompressor lzma
 
 # VI*Version must be numeric X.X.X.X. Display strings may be pep440 (e.g. 1.0.2b1).
 !ifndef INFO_FILEVERSION
@@ -59,6 +59,20 @@ OutFile "${INSTALLER_OUTFILE}"
 ShowInstDetails show
 Var UpdateBackup
 
+!macro MoveUpdateFile id source destination failure
+    ; A scanner or the just-exited interpreter may still hold the directory.
+    StrCpy $R6 9
+    retry_${id}:
+    ClearErrors
+    Rename "${source}" "${destination}"
+    IfErrors 0 moved_${id}
+    IntOp $R6 $R6 - 1
+    StrCmp $R6 0 ${failure}
+    Sleep 250
+    Goto retry_${id}
+    moved_${id}:
+!macroend
+
 Function RestoreProgram
     IfFileExists "$INSTDIR\.kxcz-rollback" 0 restore_done
     FileOpen $0 "$INSTDIR\.kxcz-rollback" r
@@ -68,20 +82,36 @@ Function RestoreProgram
     StrCmp $UpdateBackup $1 0 restore_invalid
     StrCpy $2 $UpdateBackup 15
     StrCmp $2 ".kxcz-previous-" 0 restore_invalid
-    IfFileExists "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" 0 restore_done
+    IfFileExists "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" 0 restore_invalid
     SetOutPath "$TEMP"
-    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 +2
-    Rename "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\$UpdateBackup\failed-${PRODUCT_EXECUTABLE}"
+    ; A locked file must not leave an old executable beside the new runtime.
+    StrCpy $R3 0
+    StrCpy $R4 0
+    StrCpy $R5 0
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 restore_runtime
+    !insertmacro MoveUpdateFile save_new_exe "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\$UpdateBackup\failed-${PRODUCT_EXECUTABLE}" restore_invalid
+    StrCpy $R3 1
+    restore_runtime:
     IfFileExists "$INSTDIR\$UpdateBackup\portable\*" 0 restore_exe
-    IfFileExists "$INSTDIR\portable\*" 0 +2
-    Rename "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\failed-portable"
-    Rename "$INSTDIR\$UpdateBackup\portable" "$INSTDIR\portable"
+    IfFileExists "$INSTDIR\portable\*" 0 restore_prior_runtime
+    !insertmacro MoveUpdateFile save_new_runtime "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\failed-portable" restore_current_exe
+    StrCpy $R4 1
+    restore_prior_runtime:
+    !insertmacro MoveUpdateFile restore_old_runtime "$INSTDIR\$UpdateBackup\portable" "$INSTDIR\portable" restore_current_runtime
+    StrCpy $R5 1
     restore_exe:
-    ClearErrors
-    Rename "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    IfErrors restore_invalid
+    !insertmacro MoveUpdateFile restore_old_exe "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}" restore_previous_runtime
     restore_done:
     Return
+    restore_previous_runtime:
+    StrCmp $R5 1 0 restore_current_runtime
+    Rename "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\portable"
+    restore_current_runtime:
+    StrCmp $R4 1 0 restore_current_exe
+    Rename "$INSTDIR\$UpdateBackup\failed-portable" "$INSTDIR\portable"
+    restore_current_exe:
+    StrCmp $R3 1 0 restore_invalid
+    Rename "$INSTDIR\$UpdateBackup\failed-${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     restore_invalid:
     SetErrorLevel 1
     Abort "旧版本恢复失败，请保留安装目录并联系公司管理员。"
@@ -94,27 +124,39 @@ Function BackupProgram
     IntOp $R2 $R2 + 1
     StrCpy $UpdateBackup ".kxcz-previous-$R2"
     IfFileExists "$INSTDIR\$UpdateBackup\*" backup_name
+    ClearErrors
     CreateDirectory "$INSTDIR\$UpdateBackup"
-    FileOpen $0 "$INSTDIR\.kxcz-rollback" w
+    IfErrors backup_failed
+    ; Keep the previous rollback pointer intact until both moves succeed.
+    FileOpen $0 "$INSTDIR\$UpdateBackup\rollback.tmp" w
+    IfErrors backup_cleanup
     FileWrite $0 $UpdateBackup
     FileClose $0
+    IfErrors backup_cleanup
     SetOutPath "$TEMP"
     IfFileExists "$INSTDIR\portable\*" 0 backup_exe
-    ClearErrors
-    Rename "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\portable"
-    IfErrors backup_busy
+    !insertmacro MoveUpdateFile save_previous_runtime "$INSTDIR\portable" "$INSTDIR\$UpdateBackup\portable" backup_cleanup
     backup_exe:
-    ClearErrors
-    Rename "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}"
-    IfErrors backup_restore
+    !insertmacro MoveUpdateFile save_previous_exe "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" backup_restore
+    ; Same-volume replace with MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH.
+    System::Call 'kernel32::MoveFileExW(w "$INSTDIR\$UpdateBackup\rollback.tmp", w "$INSTDIR\.kxcz-rollback", i 0x9) i .r2'
+    StrCmp $2 0 backup_restore_exe
     backup_done:
     Return
+    backup_restore_exe:
+    !insertmacro MoveUpdateFile restore_exe_backup "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}" backup_restore_failed
     backup_restore:
-    IfFileExists "$INSTDIR\$UpdateBackup\portable\*" 0 backup_busy
-    Rename "$INSTDIR\$UpdateBackup\portable" "$INSTDIR\portable"
-    backup_busy:
+    IfFileExists "$INSTDIR\$UpdateBackup\portable\*" 0 backup_cleanup
+    !insertmacro MoveUpdateFile restore_runtime_backup "$INSTDIR\$UpdateBackup\portable" "$INSTDIR\portable" backup_restore_failed
+    backup_cleanup:
+    Delete "$INSTDIR\$UpdateBackup\rollback.tmp"
+    RMDir "$INSTDIR\$UpdateBackup"
+    backup_failed:
     SetErrorLevel 1
-    Abort "请先完全退出财税管家，再重新安装更新。"
+    Abort "请先完全退出财税管家，检查安装目录的写入权限后重试。"
+    backup_restore_failed:
+    SetErrorLevel 1
+    Abort "旧版本恢复失败，请保留安装目录并联系公司管理员。"
 FunctionEnd
 
 Function .onInit
@@ -136,6 +178,39 @@ Section
     Quit
     normal_install:
 
+    ; The release builder supplies the reviewed offline redistributable by absolute path.
+    !ifdef ARG_VC_REDIST_X64
+    !if "${ARCH}" != "amd64"
+        !error "The Visual C++ x64 package is only supported by amd64 installers."
+    !endif
+    !system 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "vc-runtime.ps1" -Mode Verify -PackagePath "${ARG_VC_REDIST_X64}"' = 0
+
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "vc-runtime.ps1"
+    File "/oname=vc_redist.x64.exe" "${ARG_VC_REDIST_X64}"
+    DetailPrint "正在检查 Microsoft Visual C++ x64 运行库…"
+    StrCpy $1 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    IfFileExists "$1" +2 0
+    StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    ClearErrors
+    !if "${WAILS_INSTALL_SCOPE}" == "machine"
+        ExecWait '"$1" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\vc-runtime.ps1" -Mode Ensure' $0
+    !else
+        ExecWait '"$1" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\vc-runtime.ps1" -Mode Check' $0
+    !endif
+    IfErrors vc_failed
+    StrCmp $0 0 vc_ready
+    StrCmp $0 3010 0 vc_failed
+    SetErrorLevel 3010
+    Abort "请重启 Windows 后重新运行财税管家安装程序。"
+    vc_failed:
+    DetailPrint "运行库检查未通过，返回码 $0"
+    SetErrorLevel 1
+    Abort "Microsoft Visual C++ x64 运行库准备失败，请联系管理员。"
+    vc_ready:
+    !endif
+
     !insertmacro wails.webview2runtime
 
     !ifdef ARG_PORTABLE_ZIP
@@ -147,7 +222,10 @@ Section
     !insertmacro wails.files
 
     !ifdef ARG_PORTABLE_ZIP
+    ; The runtime archive is already compressed. Stream it directly to the target directory.
+    SetCompress off
     File /oname=KXCZ-runtime.zip "${ARG_PORTABLE_ZIP}"
+    SetCompress auto
     DetailPrint "正在准备财税管家运行环境，请稍候…"
     ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --prepare-runtime "$INSTDIR\KXCZ-runtime.zip"' $0
     ${If} $0 != 0

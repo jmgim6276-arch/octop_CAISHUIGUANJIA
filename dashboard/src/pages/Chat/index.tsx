@@ -64,8 +64,17 @@ import MessageList from "./components/MessageList";
 import ChatInput, { type ChatInputHandle } from "./components/ChatInput";
 import CustomerSelector from "../Customers/CustomerSelector";
 import { isBridgeAgentId } from "../../utils/remoteExpert";
-import { rememberChatModel } from "../Customers/selection";
-import WelcomeScreen from "./components/WelcomeScreen";
+import {
+  rememberChatModel,
+  selectCustomer,
+  selectedCustomer,
+} from "../Customers/selection";
+import WelcomeScreen, { ExpertShortcuts } from "./components/WelcomeScreen";
+import RecentTasks from "./components/RecentTasks";
+import { WorkbenchShortcuts } from "./components/WorkbenchShortcuts";
+import TaskDetails, { TaskDock } from "./components/TaskDetails";
+import { CommonTasks } from "../Agent/Tools/TaskTools";
+import workStyles from "./components/Workbench.module.less";
 import AgentNotReadyScreen from "./components/AgentNotReadyScreen";
 import ModelConfigEmpty from "./components/ModelConfigEmpty";
 import AgentProfileDrawer from "../../components/AgentProfileDrawer";
@@ -112,7 +121,7 @@ import { useHistoryMigration } from "./hooks/useHistoryMigration";
 import HistoryMigrationBanner from "./components/HistoryMigrationBanner";
 import { apiErrorMessage } from "../../utils/apiError";
 import PwaInstallPrompt from "../../components/PwaInstallPrompt";
-import { promptNeedsUserInput } from "../../utils/quickInputPrefill";
+
 import { OPEN_NAV_RECORDS_EVENT } from "../../layouts/chatHistoryRail";
 import {
   usePluginToolUis,
@@ -175,7 +184,10 @@ function ChatPageInner() {
   // on subsequent visits or page refreshes.
   useEffect(() => {
     if (prefillInputRef.current) {
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: {},
+      });
     }
     // Only run once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -193,9 +205,12 @@ function ChatPageInner() {
     if (val && val !== prefillInputRef.current) {
       prefillInputRef.current = val;
       chatInputRef.current?.setPrefillText(val);
-      navigate(location.pathname, { replace: true, state: {} });
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: {},
+      });
     }
-  }, [location.state, location.pathname, navigate]);
+  }, [location.state, location.pathname, location.search, navigate]);
 
   const activeThreadId = threadId || null;
 
@@ -217,6 +232,28 @@ function ChatPageInner() {
     activeAgent !== null && activeAgent.config?.enable_trajectory !== false;
   const sharedExpertViewer = isSharedExpertViewer(activeAgent ?? {});
   const isTeamChat = isTeamAgent(activeAgent);
+  const customerAgentId =
+    !sharedExpertViewer && resolvedAgentId && !isBridgeAgentId(resolvedAgentId)
+      ? resolvedAgentId
+      : null;
+  const composerCustomerId = customerAgentId
+    ? new URLSearchParams(location.search).get("customer") ??
+      selectedCustomer(customerAgentId, activeThreadId || "__empty__")
+    : null;
+  const [customerLabel, setCustomerLabel] = useState<{
+    id: string;
+    name: string | null;
+  } | null>(null);
+  const onCustomerName = useCallback(
+    (name: string | null) => {
+      setCustomerLabel(
+        composerCustomerId ? { id: composerCustomerId, name } : null,
+      );
+    },
+    [composerCustomerId],
+  );
+  const customerName =
+    customerLabel?.id === composerCustomerId ? customerLabel?.name : null;
   const [agentProfileOpen, setAgentProfileOpen] = useState(false);
   const [profileAgentId, setProfileAgentId] = useState<string | null>(null);
   const profileAgent = useMemo(() => {
@@ -268,7 +305,7 @@ function ChatPageInner() {
 
   const { quickCards: expertQuickCards, welcomeSuffix } =
     useExpertChatWelcome(activeAgent);
-  const { skills: chatSkills } = useSkills(
+  const { skills: chatSkills, loading: loadingChatSkills } = useSkills(
     chatSkillCatalogAgentId(resolvedAgentId, agentChatReady, agentsLoading),
   );
   const chatSubagents = useChatSubagents(
@@ -593,6 +630,8 @@ function ChatPageInner() {
     composerSession?.reasoningEffort,
     composerSession?.conversationMode,
     composerSession?.hitlPolicy,
+    location.state?.taskKnowledge,
+    composerCustomerId,
   );
 
   useEffect(() => {
@@ -652,14 +691,27 @@ function ChatPageInner() {
     decisionSaved: t("chatUsage.decisionSaved"),
   });
 
-  const { resetNavForAgentSwitch, markInitialNavDone } = useChatNavigation({
+  const focusNewChat = useRef(false);
+  useEffect(() => {
+    if (location.state?.newChat) focusNewChat.current = true;
+    if (
+      !focusNewChat.current ||
+      !agentChatReady ||
+      !chatInputRef.current ||
+      activeThreadId
+    )
+      return;
+    focusNewChat.current = false;
+    chatInputRef.current.focusComposer();
+  }, [location.state, agentChatReady, activeThreadId]);
+
+  const { resetNavForAgentSwitch } = useChatNavigation({
     routeAgentId,
     threadId,
     resolvedAgentId,
     activeThreadId,
     sessions,
     sessionsLoading,
-    prefillInputRef,
     loadHistory,
     clearMessages,
     ensureThreadInList,
@@ -694,6 +746,18 @@ function ChatPageInner() {
     }
     return list.map(projectChatAgentOption);
   }, [agents, activeAgent?.bridge, activeAgent?.bridge_connection_id]);
+  const switchableAgents = useMemo(() => {
+    if (activeAgent?.bridge || sharedExpertViewer)
+      return chatAgentOptionsPickable;
+    return sidebarAgents
+      .filter((item) => !item.bridge && !isSharedExpertViewer(item))
+      .map(projectChatAgentOption);
+  }, [
+    activeAgent?.bridge,
+    sharedExpertViewer,
+    chatAgentOptionsPickable,
+    sidebarAgents,
+  ]);
   const teamExpertOptions = useMemo(() => {
     if (!isTeamChat) return chatAgentOptionsPickable;
     const ids = new Set(activeAgent?.member_ids ?? []);
@@ -774,7 +838,7 @@ function ChatPageInner() {
         const trimmed = text.trim();
         if (attachments && attachments.length > 0) {
           antMessage.warning(t("chat.ask.useCardForAttachments"));
-          return;
+          return false;
         }
         if (!trimmed) return;
         resumeHitl(
@@ -791,9 +855,9 @@ function ChatPageInner() {
           : hasPendingHitlPause;
       if (blocked) {
         antMessage.warning(t("chat.hitl.finishPendingFirst"));
-        return;
+        return false;
       }
-      handleSend(text, attachments, overrides);
+      return handleSend(text, attachments, overrides);
     },
     [
       interceptUserMessage,
@@ -928,7 +992,6 @@ function ChatPageInner() {
     deleteSession,
     clearMessages,
     resetNavForAgentSwitch,
-    markInitialNavDone,
   });
 
   const handleNewChat = useCallback(() => {
@@ -950,19 +1013,60 @@ function ChatPageInner() {
     });
   }, [navigateToAgent, handleConversationModeChange]);
 
-  const handlePromptClick = useCallback(
-    (text: string, options?: { prefill?: boolean }) => {
-      const trimmed = text.trim();
-      if (!trimmed) return;
-      if (options?.prefill || promptNeedsUserInput(text)) {
-        prefillInputRef.current = trimmed;
-        chatInputRef.current?.setPrefillText(trimmed);
-        return;
-      }
-      wrappedHandleSend(trimmed);
-    },
-    [wrappedHandleSend],
-  );
+  function applyTaskDraft(text: string, knowledgeBaseId?: string | null) {
+    const input = chatInputRef.current;
+    if (!input || !text.trim()) return;
+    if (knowledgeBaseId) handleKnowledgeBaseIdsChange([knowledgeBaseId]);
+    prefillInputRef.current = text;
+    input.setPrefillText(text);
+  }
+
+  function chooseExpertTask(text: string) {
+    const original = chatInputRef.current?.getDraft();
+    applyTaskDraft(
+      original && original !== text ? original + "\n\n" + text : text,
+    );
+  }
+
+  const pendingTask = useRef<{
+    agent: string;
+    text: string;
+    customer: string | null;
+  } | null>(null);
+  function selectWorkbenchTask(agent: string, text: string) {
+    // Stage only the selected task. ChatInput saves and restores text and
+    // attachments independently for each account, expert and customer.
+    if (agent === resolvedAgentId) {
+      chooseExpertTask(text);
+      if (!routeAgentId)
+        navigate("/chat/" + encodeURIComponent(agent) + location.search);
+      return;
+    }
+    pendingTask.current = { agent, text, customer: composerCustomerId };
+    selectCustomer(agent, "__empty__", composerCustomerId);
+    clearQueued();
+    handleNewChatWithAgent(agent);
+  }
+  useEffect(() => {
+    const task = pendingTask.current;
+    if (!task || !routeAgentId) return;
+    pendingTask.current = null;
+    if (
+      task.agent !== routeAgentId ||
+      task.customer !== composerCustomerId ||
+      activeThreadId ||
+      !agentChatReady
+    )
+      return;
+    const input = chatInputRef.current;
+    if (!input) return;
+    const original = input.getDraft();
+    input.setPrefillText(
+      original && original !== task.text
+        ? original + "\n\n" + task.text
+        : task.text,
+    );
+  }, [routeAgentId, composerCustomerId, activeThreadId, agentChatReady]);
 
   const handleAcpPermissionSelect = useCallback(
     (permissionMessage: string) => {
@@ -1287,7 +1391,27 @@ function ChatPageInner() {
       !historyError &&
       (historyLoading || !historyHydrated),
   );
-  const showWelcome = !hasMessages && !awaitingThreadHistory;
+  const showWelcome = !hasMessages && !awaitingThreadHistory && !historyError;
+  const showWorkbench =
+    showWelcome &&
+    agentChatReady &&
+    !noAgents &&
+    !(modelsReady && !availableModels.length);
+  const genericWorkbench =
+    showWorkbench &&
+    !routeAgentId &&
+    !activeThreadId &&
+    !sharedExpertViewer &&
+    !activeAgent?.bridge &&
+    !isTeamChat;
+  const showTaskTools = Boolean(
+    !genericWorkbench &&
+      !expertQuickCards.length &&
+      customerAgentId &&
+      activeAgent &&
+      !isTeamChat &&
+      userCan(user, "tools"),
+  );
 
   useEffect(() => {
     if (showWelcome || !agentChatReady || noAgents) {
@@ -1318,6 +1442,99 @@ function ChatPageInner() {
     return name;
   }, [activeSession, t]);
 
+  function selectConversation(sessionId: string, agentId: string) {
+    setActiveAgent(agentId);
+    if (agentId && agentId !== resolvedAgentId) {
+      void octopThreadsApi.rebind(agentId, sessionId).catch(() => {});
+      navigate(
+        "/chat/" +
+          encodeURIComponent(agentId) +
+          "/" +
+          encodeURIComponent(sessionId),
+      );
+      if (isMobile) setSidebarOpen(false);
+      return;
+    }
+    handleSelectSession(sessionId);
+  }
+
+  const [taskPosition, setTaskPosition] = useState<
+    "right" | "bottom" | "closed"
+  >("right");
+  const [wide, setWide] = useState(() => window.innerWidth >= 1160);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width:1160px)");
+    const handle = () => setWide(query.matches);
+    handle();
+    query.addEventListener("change", handle);
+    return () => query.removeEventListener("change", handle);
+  }, []);
+  const customerControl = customerAgentId && (
+    <CustomerSelector
+      compact
+      onSelectedNameChange={onCustomerName}
+      disabled={isStreaming || membersStillTalking}
+      agentId={customerAgentId}
+      sessionId={activeThreadId || "__empty__"}
+    />
+  );
+  const detailsProps =
+    activeSession &&
+    !sharedExpertViewer &&
+    resolvedAgentId &&
+    !isBridgeAgentId(resolvedAgentId)
+      ? {
+          messages,
+          lookups: composerLookups,
+          agentName: activeAgent?.name,
+          isTeam: isTeamChat,
+          customerName,
+          pending: hasPendingHitlPause,
+          running: isStreaming || membersStillTalking,
+          mobile: isMobile,
+        }
+      : null;
+  const allowTaskDock =
+    wide && !dockOpen && !agentProfileOpen && !trajectoryDrawerOpen;
+  const taskPanel =
+    allowTaskDock && detailsProps && taskPosition !== "closed" ? (
+      <TaskDock
+        key={activeThreadId}
+        {...detailsProps}
+        position={taskPosition}
+        onPosition={setTaskPosition}
+        customerControl={customerControl}
+        runtimeControls={
+          <>
+            {canTerminal && (
+              <Button
+                type="text"
+                onClick={toggleTerminalPanel}
+                icon={<Terminal size={16} />}
+              >
+                {t("chat.openTerminal", "打开终端")}
+              </Button>
+            )}
+            <Button
+              type="text"
+              onClick={() => void handleToggleBrowserPanel()}
+              icon={<Globe size={16} />}
+            >
+              {t("chat.openBrowser")}
+            </Button>
+          </>
+        }
+      />
+    ) : null;
+  const taskDetails =
+    detailsProps && !taskPanel ? (
+      <TaskDetails
+        key={activeThreadId}
+        {...detailsProps}
+        onDock={allowTaskDock ? () => setTaskPosition("right") : undefined}
+      />
+    ) : null;
+
   const chatSidebarPanel = (
     <ChatSidebarPanel
       isMobile={isMobile}
@@ -1333,16 +1550,7 @@ function ChatPageInner() {
       sessionsLoadingMore={sessionsLoadingMore}
       onLoadMoreSessions={handleLoadMoreSessions}
       onFetchAllSessions={handleFetchAllSessions}
-      onSelectSession={(sessionId, agentId) => {
-        setActiveAgent(agentId);
-        if (agentId && agentId !== resolvedAgentId) {
-          void octopThreadsApi.rebind(agentId, sessionId).catch(() => {});
-          navigate(`/chat/${agentId}/${sessionId}`);
-          if (isMobile) setSidebarOpen(false);
-          return;
-        }
-        handleSelectSession(sessionId);
-      }}
+      onSelectSession={selectConversation}
       onAgentSelect={navigateToAgent}
       onNewChatWithAgent={(agentId) => {
         clearQueued();
@@ -1381,7 +1589,8 @@ function ChatPageInner() {
           className={`${styles.chatPage} ${
             dockIsResizing ? styles.panelResizeActive : ""
           } ${
-            dockOpen && dockMode === "bottom"
+            (dockOpen && dockMode === "bottom") ||
+            (taskPanel && taskPosition === "bottom")
               ? styles.chatPageWithBottomDock
               : ""
           }`}
@@ -1390,13 +1599,14 @@ function ChatPageInner() {
           <div
             className={[
               styles.chatMain,
+              showWorkbench ? styles.workbenchMain : "",
               turnRailVisible ? styles.chatMainWithTurnRail : "",
             ]
               .filter(Boolean)
               .join(" ")}
           >
             {/* Mobile toolbar — session list + optional title + agent profile */}
-            {isMobile && (
+            {isMobile && !showWorkbench && !activeSession && (
               <div className={styles.mobileToolbar}>
                 <button
                   className={styles.menuBtn}
@@ -1425,6 +1635,7 @@ function ChatPageInner() {
                 )}
                 {resolvedAgentId && !sharedExpertViewer && (
                   <div className={styles.mobileToolbarRight}>
+                    {taskDetails}
                     <button
                       className={styles.menuBtn}
                       onClick={() => setAgentProfileOpen(true)}
@@ -1475,9 +1686,10 @@ function ChatPageInner() {
               </div>
             )}
 
-            {!isMobile && activeSession && activeSessionTitle && (
+            {activeSession && activeSessionTitle && (
               <ChatTitleBar
                 session={activeSession}
+                taskDetails={taskDetails}
                 title={activeSessionTitle}
                 onRename={renameSession}
                 onPin={pinSession}
@@ -1536,11 +1748,9 @@ function ChatPageInner() {
                 <ModelConfigEmpty canConfigure={canConfigureModels} />
               ) : showWelcome ? (
                 <WelcomeScreen
-                  agentName={activeAgent?.name ?? null}
-                  welcomeSuffix={welcomeSuffix}
-                  quickCards={expertQuickCards}
-                  onPromptClick={handlePromptClick}
-                  hideMascot={isStreaming || liveSpeakers.length > 0}
+                  agent={genericWorkbench ? null : activeAgent}
+                  customerName={customerName}
+                  welcomeSuffix={genericWorkbench ? null : welcomeSuffix}
                   isTeam={isTeamChat}
                 />
               ) : (
@@ -1832,15 +2042,7 @@ function ChatPageInner() {
                 </div>
               </div>
             ) : null}
-            {!sharedExpertViewer &&
-              resolvedAgentId &&
-              !isBridgeAgentId(resolvedAgentId) && (
-                <CustomerSelector
-                  disabled={isStreaming || membersStillTalking}
-                  agentId={resolvedAgentId}
-                  sessionId={activeThreadId || "__empty__"}
-                />
-              )}
+
             {user?.company_auth_mode === "client" &&
               !sharedExpertViewer &&
               resolvedAgentId &&
@@ -1856,8 +2058,107 @@ function ChatPageInner() {
                   onSelect={setSelectedModel}
                 />
               )}
+            {activeThreadId &&
+              !isStreaming &&
+              !membersStillTalking &&
+              !hasPendingHitlPause &&
+              !historyLoading &&
+              !historyRefreshing &&
+              !isBridgeAgentId(resolvedAgentId || "") &&
+              messages.at(-1)?.taskInterrupted && (
+                <Alert
+                  type="info"
+                  showIcon
+                  message={t("chat.hitl.resumeHint")}
+                  action={
+                    <Button
+                      type="primary"
+                      size="small"
+                      onClick={() =>
+                        wrappedHandleSend(t("chat.hitl.resumeText"))
+                      }
+                    >
+                      {t("chat.hitl.resumeTask")}
+                    </Button>
+                  }
+                />
+              )}
             <ChatInput
               ref={chatInputRef}
+              workbench={showWorkbench}
+              workspaceActions={
+                isMobile &&
+                (showWorkbench || activeSession) &&
+                !sharedExpertViewer && (
+                  <>
+                    {activeSession && panelFilePaths.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.menuBtn}
+                        onClick={() => openFileList()}
+                        aria-label={t("chat.modifiedFiles", {
+                          count: panelFilePaths.length,
+                        })}
+                      >
+                        <FilePen size={18} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.menuBtn}
+                      title={profileOpenLabel}
+                      aria-label={profileOpenLabel}
+                      onClick={() => setAgentProfileOpen(true)}
+                    >
+                      <ProfileIcon size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.menuBtn}
+                      title={t("chat.openWorkspace", "工作区")}
+                      aria-label={t("chat.openWorkspace", "工作区")}
+                      onClick={toggleWorkspacePanel}
+                    >
+                      <FolderOpen size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.menuBtn}
+                      title={t("chat.openBrowser")}
+                      aria-label={t("chat.openBrowser")}
+                      onClick={() => void handleToggleBrowserPanel()}
+                    >
+                      <Globe size={18} />
+                    </button>
+                  </>
+                )
+              }
+              customerId={composerCustomerId}
+              customerControl={taskPanel ? null : customerControl}
+              switchableAgents={switchableAgents}
+              onSwitchAgent={
+                !activeThreadId && !isStreaming && !membersStillTalking
+                  ? (agentId) => {
+                      if (agentId === resolvedAgentId) {
+                        if (!routeAgentId)
+                          navigate(
+                            "/chat/" +
+                              encodeURIComponent(agentId) +
+                              location.search,
+                          );
+                        return;
+                      }
+                      if (customerAgentId)
+                        selectCustomer(
+                          agentId,
+                          "__empty__",
+                          composerCustomerId,
+                        );
+                      clearQueued();
+                      handleNewChatWithAgent(agentId);
+                    }
+                  : undefined
+              }
               onSend={wrappedHandleSend}
               onQueue={enqueueQueued}
               queuedItems={displayQueuedItems}
@@ -1886,6 +2187,16 @@ function ChatPageInner() {
               onHitlPolicyChange={
                 hitlEnabled ? handleComposerHitlPolicyChange : undefined
               }
+              draftOwnerId={user?.id}
+              canRequestConnector={Boolean(
+                activeAgent &&
+                  !sharedExpertViewer &&
+                  !isTeamChat &&
+                  !bridgeConnectionId &&
+                  !isBridgeAgentId(activeAgent.agent_id) &&
+                  !hasPendingHitlPause &&
+                  userCan(user, "connectors"),
+              )}
               availableConnectors={isTeamChat ? undefined : chatConnectors}
               selectedConnectors={isTeamChat ? [] : selectedConnectors}
               onConnectorsChange={
@@ -1914,8 +2225,71 @@ function ChatPageInner() {
               contextMaxTokens={contextMaxTokens}
               decisionSaved={decisionSaved}
             />
+            {showWorkbench &&
+              !isStreaming &&
+              !membersStillTalking &&
+              !memoryMaintBlocking && (
+                <div className={workStyles.below}>
+                  {genericWorkbench && activeAgent && (
+                    <WorkbenchShortcuts
+                      agents={sidebarAgents}
+                      current={activeAgent}
+                      onChoose={selectWorkbenchTask}
+                    />
+                  )}
+                  {showTaskTools && resolvedAgentId && (
+                    <CommonTasks
+                      key={JSON.stringify([
+                        user?.id,
+                        resolvedAgentId,
+                        activeThreadId,
+                        composerCustomerId,
+                      ])}
+                      agentId={resolvedAgentId}
+                      skills={chatSkills}
+                      loadingSkills={loadingChatSkills}
+                      settings={(query) =>
+                        navigate("/personalization/tools", {
+                          state: { taskToolSearch: query },
+                        })
+                      }
+                      composer={{
+                        draft: () => chatInputRef.current?.getDraft() ?? "",
+                        apply: applyTaskDraft,
+                      }}
+                    />
+                  )}
+                  {!genericWorkbench && (
+                    <ExpertShortcuts
+                      key={resolvedAgentId}
+                      cards={expertQuickCards}
+                      onChoose={chooseExpertTask}
+                      canManageTeam={
+                        isTeamChat &&
+                        !sharedExpertViewer &&
+                        !!customerAgentId &&
+                        userCan(user, "experts")
+                      }
+                      compact={false}
+                    />
+                  )}
+                  {!sharedExpertViewer && !activeThreadId && user && (
+                    <RecentTasks
+                      agents={agents}
+                      customer={composerCustomerId}
+                      onOpen={selectConversation}
+                    />
+                  )}
+                  {!isMobile && (
+                    <p className={styles.aiDisclaimer}>
+                      {t("chatWelcome.aiDisclaimer")}
+                    </p>
+                  )}
+                </div>
+              )}
           </div>
 
+          {taskPanel}
           <ChatDockPanels
             isMobile={isMobile}
             dockOpen={dockOpen}

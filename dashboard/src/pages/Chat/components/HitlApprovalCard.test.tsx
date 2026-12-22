@@ -109,3 +109,58 @@ describe("HitlApprovalCard", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });
+
+describe("confirmation for protected operations", () => {
+  it("requires explicit per-item consent and has no session bypass", () => {
+    const onDecision = vi.fn();
+    render(
+      <HitlApprovalCard
+        actions={[
+          {
+            name: "edit_file",
+            args: { file_path: "invoice.xlsx" },
+            description: "Changes invoice.xlsx in place",
+            requires_confirmation: true,
+          },
+          {
+            name: "send",
+            description: "Sends the report externally",
+            requires_confirmation: true,
+          },
+        ]}
+        status="pending"
+        pendingId="confirmed-card"
+        onDecision={onDecision}
+      />,
+    );
+    expect(
+      screen.getByText("Changes invoice.xlsx in place"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Allow" }),
+    ).not.toBeInTheDocument();
+    const run = screen.getByRole("button", {
+      name: "Only run selected actions",
+    });
+    expect(run).toBeDisabled();
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(run);
+    expect(onDecision).toHaveBeenCalledWith(
+      [{ type: "approve" }, { type: "reject", message: "Rejected by user" }],
+      undefined,
+      "confirmed-card",
+    );
+  });
+  it("guards against approval before the live server card arrives", () => {
+    render(
+      <HitlApprovalCard
+        actions={[{ name: "submit", requires_confirmation: true }]}
+        status="pending"
+        onDecision={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirm once and continue" }),
+    ).toBeDisabled();
+  });
+});

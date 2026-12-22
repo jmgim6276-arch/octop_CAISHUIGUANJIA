@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import date, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from openpyxl import load_workbook
 
 from octop.api.deps import current_user, get_server
 from octop.api.routers.customers import router
+from octop.api.routers.taxdesk import router as taxdesk_router
 from octop.config import DatabaseConfig, OctopConfig
 from octop.infra.backup.system_archive import create_system_backup, restore_system_backup
 from octop.infra.customers.history import capture_thread, preview_history
@@ -22,6 +26,7 @@ from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.services import RepoBundle, SharedServices
 from octop.infra.errors import OctopError
+from octop.infra.taxdesk.annual import annual_tool
 from octop.infra.utils.paths import PathLayout
 
 
@@ -40,6 +45,7 @@ def archive(tmp_path):
 def app_for(archive):
     app = FastAPI()
     app.include_router(router, prefix="/api")
+    app.include_router(taxdesk_router, prefix="/api/tax-desk")
 
     def user(request: Request):
         return SimpleNamespace(id=int(request.headers.get("x-test-user", "1")))
@@ -52,6 +58,185 @@ def app_for(archive):
         return JSONResponse({"code": str(exc.code)}, status_code=exc.status)
 
     return app
+
+
+@pytest.fixture
+def annual_input():
+    return {
+        "year": 2026,
+        "gross": 300000,
+        "months": 12,
+        "social": 1000,
+        "fund": 500,
+        "special": 2000,
+        "confirmed": True,
+    }
+
+
+async def test_taxdesk_confirmed_annual_estimate_and_expert_use_the_same_engine(
+    archive, annual_input
+):
+    tool = annual_tool()
+    assert tool.name == "plan_annual_salary"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(archive)), base_url="http://test"
+    ) as client:
+        cid = archive.create_customer(1, {"name": "虚构甲公司"})["id"]
+        url = "/api/tax-desk/annual"
+        reports = "/api/tax-desk/reports"
+        unconfirmed = {**annual_input, "confirmed": False}
+        assert "error" in tool.invoke(unconfirmed)
+        for invalid in (
+            unconfirmed,
+            {**annual_input, "confirmed": "true"},
+            {**annual_input, "months": 13},
+            {**annual_input, "social": 1.001},
+            {k: v for k, v in annual_input.items() if k != "confirmed"},
+        ):
+            assert (await client.post(url, json=invalid)).status_code == 422
+            save = await client.post(reports, json={"customer_id": cid, "plan": invalid})
+            assert save.status_code == 422
+        estimate = await client.post(url, json=annual_input)
+        assert estimate.status_code == 200
+        result = estimate.json()
+        assert result["tax"] == 16560 and result["net"] == 265440
+        assert tool.invoke(annual_input) == {"year": 2026, "result": result}
+        # A calculation (including a tool call) must never save a report by itself.
+        assert (await client.get(reports)).json() == []
+        assert archive.repo.list_records("items", 1) == []
+
+
+async def test_taxdesk_report_is_private_recomputed_and_excluded_from_model(
+    archive, annual_input, monkeypatch
+):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(archive)), base_url="http://test"
+    ) as client:
+        name = "虚构甲公司"
+        cid = archive.create_customer(1, {"name": name})["id"]
+        other = archive.create_customer(2, {"name": name})["id"]
+        reports = "/api/tax-desk/reports"
+        admin = {"x-test-user": "2"}
+        body = {"customer_id": cid, "plan": annual_input}
+        for request in (
+            {**body, "result": {"tax": 0}},
+            {**body, "plan": {**annual_input, "tax": 0}},
+            {**body, "user_id": 2},
+        ):
+            assert (await client.post(reports, json=request)).status_code == 422
+        assert (await client.post(reports, json=body, headers=admin)).status_code == 404
+        assert (await client.post(reports, json={**body, "customer_id": other})).status_code == 404
+        # Direct save without a preview forces a fresh calculation on the server.
+        saved = await client.post(reports, json=body)
+        assert saved.status_code == 201
+        item_id = saved.json()["id"]
+        history = (await client.get(reports, params={"customer_id": cid})).json()
+        assert len(history) == 1
+        row = history[0]
+        assert row["id"] == item_id and row["name"] == name and row["customer_id"] == cid
+        assert row["inputs"] == annual_input
+        assert row["result"]["tax"] == 16560 and row["result"]["savings"] == 6120
+        assert (await client.get(reports, headers=admin)).json() == []
+        assert (
+            await client.get(reports, params={"customer_id": cid}, headers=admin)
+        ).status_code == 404
+        assert (await client.get(reports, params={"customer_id": other})).status_code == 404
+        assert (await client.get(f"/api/customers/{cid}/items")).json() == []
+        assert (await client.get("/api/customer-archive/inbox")).json() == []
+        assert (await client.get(f"/api/customers/{cid}/context")).json()["sources"] == []
+        assert archive.repo.list_records("jobs", 1) == []
+        worker = CustomerWorker(SimpleNamespace(services=archive.services))
+
+        async def no_model(*_):
+            pytest.fail("Private salary plans must not be classified")
+
+        monkeypatch.setattr(worker, "call_model", no_model)
+        await worker.analyze(1)
+        detail = f"/api/customer-archive/items/{item_id}"
+        assert (await client.get(detail, headers=admin)).status_code == 404
+        assert (await client.get(detail)).status_code == 404
+
+
+async def test_taxdesk_report_follows_customer_merge_recycle_and_restore(archive, annual_input):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(archive)), base_url="http://test"
+    ) as client:
+        source = archive.create_customer(1, {"name": "虚构甲公司旧名"})["id"]
+        target = archive.create_customer(1, {"name": "虚构甲公司"})["id"]
+        reports = "/api/tax-desk/reports"
+        saved = await client.post(reports, json={"customer_id": source, "plan": annual_input})
+        assert saved.status_code == 201
+        assert (await client.get(reports, params={"customer_id": target})).json() == []
+        merged = await client.post(f"/api/customers/{source}/merge", json={"target_id": target})
+        assert merged.status_code == 200
+        history = (await client.get(reports)).json()
+        assert len(history) == 1 and history[0]["id"] == saved.json()["id"]
+        assert history[0]["customer_id"] == target and history[0]["name"] == "虚构甲公司"
+        assert (await client.get(f"/api/customers/{target}/items")).json() == []
+        assert (await client.delete(f"/api/customers/{target}")).status_code == 200
+        assert (await client.get(reports)).json() == []
+        assert (await client.get(reports, params={"customer_id": target})).status_code == 404
+        restore = f"/api/customer-archive/customers/{target}/restore"
+        assert (await client.post(restore, headers={"x-test-user": "2"})).status_code == 404
+        assert (await client.post(restore)).status_code == 200
+        assert (await client.get(reports)).json() == history
+
+
+async def test_taxdesk_opportunity_template_authorized_import_and_followup(archive):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app_for(archive)), base_url="http://test"
+    ) as client:
+        name = "虚构甲公司"
+        cid = archive.create_customer(1, {"name": name})["id"]
+        wrong = archive.create_customer(1, {"name": "虚构乙公司"})["id"]
+        admin = {"x-test-user": "2"}
+        url = "/api/tax-desk/opportunities"
+        template = await client.get(url + "/template")
+        assert template.status_code == 200
+        assert "opportunities.xlsx" in template.headers["content-disposition"]
+        book = load_workbook(BytesIO(template.content))
+        assert {"客户", "授权账表", "尽职调查", "专业预警", "产品库", "日历", "跟进"} <= set(
+            book.sheetnames
+        )
+        today = date.today()
+        next_date = (today + timedelta(days=2)).isoformat()
+        book["客户"].append(["A", name, "服务", "江苏", "访谈", today.isoformat()])
+        book["授权账表"].append(
+            ["A", "2026-01", "仅用于测试的授权", next_date, 945673, 20000, -1, -2]
+        )
+        buf = BytesIO()
+        book.save(buf)
+        book.close()
+        files = {"file": ("虚构客户.xlsx", buf.getvalue(), template.headers["content-type"])}
+        params = {"customer_id": cid}
+        allowed = {**params, "authorized": "true"}
+        denied = await client.post(url, params=params, files=files)
+        assert denied.status_code == 200 and denied.json()["items"] == []
+        assert "未确认授权" in denied.json()["issues"][0]
+        mismatch = await client.post(url, params={**allowed, "customer_id": wrong}, files=files)
+        assert mismatch.status_code == 422
+        assert (
+            await client.post(url, params=allowed, files=files, headers=admin)
+        ).status_code == 404
+        scan = await client.post(url, params=allowed, files=files)
+        assert scan.status_code == 200 and scan.json()["scanned"] == 1
+        assert "945673" not in scan.text and "仅用于测试的授权" not in scan.text
+        [item] = scan.json()["items"]
+        assert item["company"] == name and item["title"] == "业财诊断"
+        assert (await client.get(url, params=params, headers=admin)).status_code == 404
+        assert (await client.get(url)).json()["items"] == []
+        assert (await client.get(url, params={"customer_id": wrong})).json()["items"] == []
+        follow = f"{url}/{item['id']}"
+        update = {"status": "已确认", "owner": "顾问甲", "next_date": next_date, "note": "复核账期"}
+        assert (
+            await client.patch(follow, params=params, headers=admin, json=update)
+        ).status_code == 404
+        assert (await client.patch(follow, json=update)).status_code == 404
+        assert (await client.patch(follow, params=params, json=update)).status_code == 200
+        [updated] = (await client.get(url, params=params)).json()["items"]
+        assert all(updated[k] == v for k, v in update.items())
+        assert archive.repo.list_records("items", 1) == []
+        assert archive.repo.list_records("jobs", 1) == []
 
 
 async def test_http_isolation_assignment_recycle_and_invalid_excerpt(archive):

@@ -790,6 +790,17 @@ async function loadThreadHistory(
     ),
     history.hitl_pending,
   );
+  if (
+    offset === 0 &&
+    history.task_interrupted &&
+    !history.hitl_pending &&
+    !history.turn_active &&
+    !history.resume_active &&
+    messages.length
+  ) {
+    const index = messages.length - 1;
+    messages[index] = { ...messages[index], taskInterrupted: true };
+  }
   return {
     messages,
     hasMore: Boolean(history.has_more),
@@ -797,7 +808,9 @@ async function loadThreadHistory(
     nextCursor: history.next_cursor ?? null,
     turnActive: Boolean(history.turn_active),
     artifacts,
-    projectionLoading: Boolean(history.history_loading),
+    projectionLoading: Boolean(
+      history.history_loading || history.resume_active,
+    ),
     retryAfterMs:
       typeof history.history_retry_after_ms === "number"
         ? history.history_retry_after_ms
@@ -1106,12 +1119,18 @@ export function useChat(
       setHistoryRefreshing(true);
 
       try {
-        const {
-          messages: latest,
-          hasMore,
-          nextOffset,
-          nextCursor,
-        } = await loadThreadHistory(agentId, key, { offset: 0 });
+        let page = await loadThreadHistory(agentId, key, { offset: 0 });
+        while (page.projectionLoading && loadGenRef.current === gen) {
+          await new Promise((resolve) =>
+            window.setTimeout(
+              resolve,
+              Math.max(500, Math.min(page.retryAfterMs || 1500, 5000)),
+            ),
+          );
+          if (loadGenRef.current !== gen) return;
+          page = await loadThreadHistory(agentId, key, { offset: 0 });
+        }
+        const { messages: latest, hasMore, nextOffset, nextCursor } = page;
         // Stale after a concurrent loadHistory / newer refresh — drop apply only.
         if (loadGenRef.current !== gen) return;
 

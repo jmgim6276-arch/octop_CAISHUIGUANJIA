@@ -10,9 +10,8 @@ import type { GenerationPhase } from "./generatingGate";
 
 interface GeneratingIndicatorProps {
   phase?: GenerationPhase;
-  /** When set, appends elapsed seconds (useful while waiting for the first token). */
+  /** Start of this stream, retained until the host finishes. */
   startedAt?: number | null;
-  showElapsed?: boolean;
   /**
    * Host turn already settled; only team members (or late peers) are still
    * producing — softer named copy.
@@ -68,23 +67,30 @@ function GeneratingAvatar({ agentId }: { agentId?: string | null }) {
   );
 }
 
+/** Keep clock ticks out of the live region so only stage changes are announced. */
+function TurnClock({ startedAt }: { startedAt: number }) {
+  const { t } = useTranslation();
+  const elapsed = useElapsedSince(startedAt);
+  return (
+    <span
+      className={styles.generatingTimer}
+      role="timer"
+      aria-label={t("chat.generationElapsed", { seconds: elapsed })}
+    >
+      {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+    </span>
+  );
+}
+
 export default function GeneratingIndicator({
   phase,
   startedAt = null,
-  showElapsed = false,
   membersOnly = false,
   speakerNames = [],
   showAvatar = false,
   agentId = null,
 }: GeneratingIndicatorProps) {
   const { t } = useTranslation();
-  const elapsedAnchor =
-    startedAt != null && startedAt > 0 ? startedAt : Date.now();
-  const elapsed = useElapsedSince(elapsedAnchor);
-  const showTimer = Boolean(
-    !membersOnly && showElapsed && startedAt != null && startedAt > 0,
-  );
-
   const named = speakerNames.filter((n) => n.trim());
   let label: string;
   if (membersOnly || (!phase && named.length > 0)) {
@@ -105,17 +111,16 @@ export default function GeneratingIndicator({
     }
   } else if (phase) {
     const labels = {
-      preparing: t("chat.stagePreparing", "已收到，正在准备回答"),
+      preparing: t("chat.stagePreparing", "正在准备回答"),
+      thinking: t("chat.processThinkingLive", "深度思考中"),
       model: t("chat.stageModel", "正在整理回答"),
       tool: t("chat.stageTool", "正在执行工具"),
       file: t("chat.stageFile", "正在生成文件"),
+      read: t("chat.stageRead", "正在读取文件"),
+      task: t("chat.stageTask", "正在处理子任务"),
+      approval: t("chat.stageApproval", "等待你确认"),
     };
-    label = showTimer ? `${labels[phase]} · ${elapsed}s` : labels[phase];
-  } else if (showTimer) {
-    label = t("chat.generatingWithElapsed", {
-      seconds: elapsed,
-      defaultValue: "生成中 · {{seconds}}s",
-    });
+    label = labels[phase];
   } else {
     label = t("chat.generating", "生成中");
   }
@@ -124,15 +129,16 @@ export default function GeneratingIndicator({
     <div className={styles.turnInset}>
       <div className={styles.generatingIndicator}>
         {showAvatar ? <GeneratingAvatar agentId={agentId} /> : null}
-        <div
-          className={styles.generatingStatus}
-          role="status"
-          aria-live="polite"
-        >
+        <div className={styles.generatingStatus}>
           <span className={styles.thinkingDot} />
           <span className={styles.thinkingDot} />
           <span className={styles.thinkingDot} />
-          <span className={styles.generatingText}>{label}</span>
+          <span role="status" className={styles.generatingText}>
+            {label}
+          </span>
+          {!membersOnly && startedAt != null && startedAt > 0 ? (
+            <TurnClock key={startedAt} startedAt={startedAt} />
+          ) : null}
         </div>
       </div>
     </div>

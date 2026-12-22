@@ -114,6 +114,23 @@ class WorkspaceContent:
             else {"version": None, "expert_id": None, "groups": {}, "detached": []}
         )
 
+    def skill_sources(self) -> dict[str, dict[str, str]]:
+        """Project only the committed company bindings, never personal workspace paths."""
+        state = self.state()
+        version = state.get("version")
+        if not isinstance(version, str):
+            return {}
+        detached = set(state["detached"])
+        result = {}
+        for group, files in state["groups"].items():
+            if not group.startswith("skill:") or group in detached:
+                continue
+            for path, digest in files.items():
+                parts = path.split("/")
+                if digest and len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
+                    result[parts[1]] = {"id": group.removeprefix("skill:"), "version": version}
+        return result
+
     async def _recover(self, workspace: BackendWorkspace) -> None:
         from .catalog import parse_json
 
@@ -321,9 +338,24 @@ class WorkspaceContent:
                 before_files = await _read_files(workspace, paths)
                 if any(before_files[path] != before for path, before, _ in batch):
                     raise ContentError("workspace changed while updating")
+                # Large upgrades can retire thousands of shared skill resources.
+                # Journal each path as before, but mask public files once per batch.
+                hidden: set[str] = set()
+                if isinstance(workspace, SharedWorkspace):
+                    retiring = {
+                        path: workspace.system_rel(path)
+                        for path, _, after in batch
+                        if after is None
+                    }
+                    if len(retiring) > 1:
+                        hidden = await asyncio.to_thread(
+                            workspace.resources.hide_shared_files, retiring
+                        )
                 # Backend directory creation need not be concurrency-safe. Serialize
                 # writes while parallelizing the much more expensive read checks.
                 for path, _, after in batch:
+                    if path in hidden:
+                        continue
                     if after is None:
                         await workspace.adelete(path)
                     else:

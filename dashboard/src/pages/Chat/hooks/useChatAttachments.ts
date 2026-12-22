@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ChangeEvent, ClipboardEvent, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { uploadFile } from "../../../api/modules/upload";
@@ -22,7 +29,21 @@ import {
 } from "../utils/droppedFiles";
 import { useServerUploadLimit } from "../../../hooks/useServerUploadLimit";
 
-export function useChatAttachments(agentId: string | null | undefined) {
+export function useChatAttachments(
+  agentId: string | null | undefined,
+  composerKey?: string,
+) {
+  // A late folder drop/upload must never attach to a different customer's message.
+  const scope = useMemo(
+    () => ({ agentId, composerKey }),
+    [agentId, composerKey],
+  );
+  const activeScope = useRef(scope);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    setUploading(false);
+    setDragOver(false);
+  }, [scope]);
   const { t } = useTranslation();
   const { maxUploadBytes, maxUploadMb } = useServerUploadLimit();
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -33,6 +54,7 @@ export function useChatAttachments(agentId: string | null | undefined) {
 
   const processFiles = useCallback(
     async (files: FileList | File[]) => {
+      if (scope !== activeScope.current) return;
       const incoming = Array.from(files);
       const capped =
         incoming.length > MAX_CHAT_UPLOAD_FILES
@@ -92,16 +114,17 @@ export function useChatAttachments(agentId: string | null | undefined) {
             } satisfies ChatAttachment;
           }),
         );
-        setAttachments((prev) => [...prev, ...results]);
+        if (scope === activeScope.current)
+          setAttachments((prev) => [...prev, ...results]);
       } catch (err: unknown) {
         antMessage.error(
           apiErrorMessage(err, t("upload.failed", "Upload failed"), t),
         );
       } finally {
-        setUploading(false);
+        if (scope === activeScope.current) setUploading(false);
       }
     },
-    [agentId, maxUploadBytes, maxUploadMb, t],
+    [agentId, maxUploadBytes, maxUploadMb, t, scope],
   );
 
   const handleFileSelect = useCallback(() => {

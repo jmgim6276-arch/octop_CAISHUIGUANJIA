@@ -34,7 +34,7 @@ describe("shouldShowGenerating", () => {
 });
 
 describe("chatGeneratingPhase", () => {
-  it("shows footer while streaming and elapsed while awaiting first assistant", () => {
+  it("shows the avatar while awaiting the first assistant", () => {
     expect(
       chatGeneratingPhase({
         isStreaming: true,
@@ -43,12 +43,12 @@ describe("chatGeneratingPhase", () => {
       }),
     ).toEqual({
       showFooter: true,
-      showElapsed: true,
+      showAvatar: true,
       membersOnly: false,
     });
   });
 
-  it("hides elapsed once an assistant bubble exists", () => {
+  it("hides the footer avatar once an assistant bubble exists", () => {
     expect(
       chatGeneratingPhase({
         isStreaming: true,
@@ -56,7 +56,7 @@ describe("chatGeneratingPhase", () => {
       }),
     ).toEqual({
       showFooter: true,
-      showElapsed: false,
+      showAvatar: false,
       membersOnly: false,
     });
   });
@@ -70,12 +70,12 @@ describe("chatGeneratingPhase", () => {
       }),
     ).toEqual({
       showFooter: false,
-      showElapsed: false,
+      showAvatar: false,
       membersOnly: false,
     });
   });
 
-  it("keeps the elapsed wait through a decision-only placeholder", () => {
+  it("keeps the avatar through a decision-only placeholder", () => {
     expect(
       chatGeneratingPhase({
         isStreaming: true,
@@ -84,12 +84,12 @@ describe("chatGeneratingPhase", () => {
       }),
     ).toEqual({
       showFooter: true,
-      showElapsed: true,
+      showAvatar: true,
       membersOnly: false,
     });
   });
 
-  it("shows a members-only footer without cancel-phase elapsed", () => {
+  it("shows a members-only footer without a host avatar", () => {
     expect(
       chatGeneratingPhase({
         isStreaming: false,
@@ -98,7 +98,7 @@ describe("chatGeneratingPhase", () => {
       }),
     ).toEqual({
       showFooter: true,
-      showElapsed: false,
+      showAvatar: false,
       membersOnly: true,
     });
   });
@@ -130,27 +130,38 @@ describe("awaitingVisibleAssistantReply", () => {
   });
 });
 
-it("announces receipt before any token and switches labels on real tool events", () => {
-  expect(currentGenerationPhase({ role: "user" })).toBe("preparing");
-  expect(
-    currentGenerationPhase({
-      role: "tool",
-      status: "streaming",
-      toolData: { name: "read_file" },
-    }),
-  ).toBe("tool");
-  expect(
-    currentGenerationPhase({
-      role: "tool",
-      status: "streaming",
-      toolData: { name: "write_file" },
-    }),
-  ).toBe("file");
-  expect(
-    currentGenerationPhase({
-      role: "tool",
-      status: "done",
-      toolData: { name: "write_file" },
-    }),
-  ).toBe("model");
+describe("currentGenerationPhase", () => {
+  const user = { role: "user" };
+  const active = { role: "assistant", status: "streaming" };
+  const reading = { ...active, toolData: { name: "read_file" } };
+  const written = {
+    ...active,
+    status: "done",
+    toolData: { name: "write_file" },
+  };
+
+  it("tracks real tool events and ignores previous turns", () => {
+    expect(currentGenerationPhase([user])).toBe("preparing");
+    expect(currentGenerationPhase([reading])).toBe("read");
+    expect(currentGenerationPhase([{ ...written, status: "streaming" }])).toBe(
+      "file",
+    );
+    expect(currentGenerationPhase([written])).toBe("model");
+    expect(currentGenerationPhase([reading, written])).toBe("read");
+    expect(currentGenerationPhase([reading, user, written])).toBe("model");
+  });
+
+  it("distinguishes thinking, streaming text, and user input", () => {
+    const reasoning = { ...active, contentBlocks: [{ type: "thinking" }] };
+    expect(currentGenerationPhase([reasoning])).toBe("thinking");
+    expect(currentGenerationPhase([{ ...reasoning, content: "Answer" }])).toBe(
+      "model",
+    );
+    expect(
+      currentGenerationPhase([{ ...reading, hitlData: { status: "pending" } }]),
+    ).toBe("approval");
+    expect(
+      currentGenerationPhase([{ ...active, toolData: { name: "execute" } }]),
+    ).toBe("tool");
+  });
 });

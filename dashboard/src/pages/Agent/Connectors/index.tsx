@@ -316,7 +316,8 @@ function isHostCliConnector(kind: string): boolean {
   ].includes(kind);
 }
 
-function ConnectorConfigDrawer({
+export function ConnectorConfigDrawer({
+  fromChat = false,
   open,
   entry,
   instance,
@@ -328,6 +329,7 @@ function ConnectorConfigDrawer({
   instance: ConnectorInstance | null;
   onClose: () => void;
   onSaved: (created?: ConnectorInstance) => void;
+  fromChat?: boolean;
 }) {
   const { t } = useTranslation();
   const user = useCurrentUser();
@@ -365,11 +367,14 @@ function ConnectorConfigDrawer({
   const mailProvider = Form.useWatch("mail_provider", form) ?? "qq";
   const defaultOpen = Form.useWatch("default_open", form) === true;
   const selectedMailProvider = mailProviderById(String(mailProvider));
-  const draftScope = entry
-    ? instance
-      ? `connector:${instance.instance_id}`
-      : `connector:new:${entry.kind}`
-    : "";
+  // Chat keeps only the task draft. Credentials and the connector page’s
+  // sharing preferences must stay out of this one-task authorization.
+  const draftScope =
+    !fromChat && entry
+      ? instance
+        ? `connector:${instance.instance_id}`
+        : `connector:new:${entry.kind}`
+      : "";
   const restoringDraftRef = useRef(false);
 
   const applyConnectorDraft = useCallback(() => {
@@ -846,6 +851,12 @@ function ConnectorConfigDrawer({
     }
   };
 
+  const cancelOAuth = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    setAuthorizing(false);
+    return () => cancelOAuth.current?.();
+  }, [open, entry?.kind, instance?.instance_id]);
+
   const handleOAuth = async () => {
     if (!entry || authorizing) return;
     const popup = tryOpenAuthPopup("", "octop-oauth", "width=520,height=720");
@@ -869,6 +880,16 @@ function ConnectorConfigDrawer({
       if (pollTimer !== undefined) clearInterval(pollTimer);
       if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
       window.removeEventListener("message", onMessage);
+      cancelOAuth.current = null;
+    };
+    cancelOAuth.current = () => {
+      settled = true;
+      cleanup();
+      try {
+        popup?.close();
+      } catch {
+        /* Already closed. */
+      }
     };
 
     const finishWithTokens = async (tokens: Record<string, unknown>) => {
@@ -903,8 +924,10 @@ function ConnectorConfigDrawer({
             display_name: String(values.display_name || entry.name),
             description: String(values.description || entry.description),
             credentials,
-            default_open: values.default_open === true,
-            shared: values.shared === true,
+            ...(!fromChat && {
+              default_open: values.default_open === true,
+              shared: values.shared === true,
+            }),
           });
         } else {
           await connectorsApi.createInstance({
@@ -960,8 +983,9 @@ function ConnectorConfigDrawer({
     try {
       const { authorize_url, state_id } = await connectorsApi.oauthStart(
         { type: "catalog", kind: entry.kind },
-        "/connectors",
+        fromChat ? "/connectors?chat_auth=1" : "/connectors",
       );
+      if (settled) return;
       stateId = state_id;
       window.addEventListener("message", onMessage);
       // Ardot (and some IdPs) set COOP so window.opener is null after redirect;
@@ -1131,8 +1155,10 @@ function ConnectorConfigDrawer({
           display_name: values.display_name as string,
           description: values.description as string,
           credentials: payload,
-          default_open: values.default_open === true,
-          shared: values.shared === true,
+          ...(!fromChat && {
+            default_open: values.default_open === true,
+            shared: values.shared === true,
+          }),
         });
       } else {
         const created = await connectorsApi.createInstance({
@@ -2165,6 +2191,7 @@ function ConnectorConfigDrawer({
           )}
 
           <Form.Item
+            hidden={fromChat}
             name="shared"
             label={t("connectors.shared", "是否共享")}
             valuePropName="checked"
@@ -2177,6 +2204,7 @@ function ConnectorConfigDrawer({
           </Form.Item>
 
           <Form.Item
+            hidden={fromChat}
             name="default_open"
             label={t("connectors.defaultEnabled", "是否默认开启")}
             valuePropName="checked"
@@ -2191,7 +2219,7 @@ function ConnectorConfigDrawer({
           >
             <Switch />
           </Form.Item>
-          {defaultOpen ? (
+          {!fromChat && defaultOpen ? (
             <Alert
               type="warning"
               showIcon
@@ -2264,7 +2292,10 @@ const CONNECTOR_TABS: TabBarItem<ConnectorTab>[] = [
 export default function ConnectorsPage() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<ConnectorTab>("enabled");
+  const managing = searchParams.get("manage") === "1";
+  const [tab, setActiveTab] = useState<ConnectorTab>("enabled");
+  const activeTab = managing ? tab : "builtin";
+  const [filter, setFilter] = useState("");
   const [drawerEntry, setDrawerEntry] = useState<ConnectorCatalogEntry | null>(
     null,
   );
@@ -2275,6 +2306,17 @@ export default function ConnectorsPage() {
   >(null);
   const { catalog, instances, loading, refresh } = useConnectorInstances();
 
+  const filtered = catalog.filter((entry) =>
+    [
+      entry.name,
+      entry.description,
+      entry.kind,
+      t("connectors.category." + entry.category, entry.category),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
+  );
   const configuredCount = useMemo(() => {
     return instances.filter((instance) => instance.has_credentials).length;
   }, [instances]);
@@ -2282,6 +2324,15 @@ export default function ConnectorsPage() {
   useEffect(() => {
     const oauthState = searchParams.get("oauth_state");
     if (!oauthState) return;
+    // Desktop browsers and COOP providers may have no opener. Only the
+    // initiating chat drawer can claim this result; cancellation stops polling.
+    if (searchParams.get("chat_auth") === "1") {
+      searchParams.delete("oauth_state");
+      searchParams.delete("chat_auth");
+      setSearchParams(searchParams, { replace: true });
+      message.info(t("chat.connectTask.returnToChat"));
+      return;
+    }
     void (async () => {
       try {
         const pending = await connectorsApi.oauthPending(oauthState);
@@ -2342,17 +2393,19 @@ export default function ConnectorsPage() {
 
   return (
     <PageShell.Tabbed
+      embedded
       title={t("pageShell.connectors.title")}
-      subtitle={t("pageShell.connectors.subtitle")}
       tabBar={
-        <TabBar
-          tabs={CONNECTOR_TABS}
-          activeKey={activeTab}
-          onChange={(key) => {
-            if (key === "custom") setCustomFocusServerName(null);
-            setActiveTab(key);
-          }}
-        />
+        managing && (
+          <TabBar
+            tabs={CONNECTOR_TABS}
+            activeKey={activeTab}
+            onChange={(key) => {
+              if (key === "custom") setCustomFocusServerName(null);
+              setActiveTab(key);
+            }}
+          />
+        )
       }
     >
       {activeTab === "custom" ? (
@@ -2444,6 +2497,16 @@ export default function ConnectorsPage() {
       ) : (
         <>
           <div className={styles.listToolbar}>
+            <Input
+              allowClear
+              aria-label={t("pageShell.connectors.title")}
+              placeholder={
+                t("workbenchBar.search") + t("pageShell.connectors.title")
+              }
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              style={{ maxWidth: 320 }}
+            />
             <span className={styles.listToolbarMeta}>
               {t("connectors.listSummary", {
                 total: catalog.length,
@@ -2466,8 +2529,14 @@ export default function ConnectorsPage() {
             </div>
           ) : (
             <div className={styles.typeGrid}>
-              {catalog.map((entry) => (
+              {filtered.length === 0 && (
+                <p role="status">{t("experts.searchEmpty")}</p>
+              )}
+              {filtered.map((entry) => (
                 <ConnectorCard
+                  configured={instances.some(
+                    (v) => v.kind === entry.kind && v.has_credentials,
+                  )}
                   key={entry.kind}
                   entry={entry}
                   onConfigure={handleConfigure}

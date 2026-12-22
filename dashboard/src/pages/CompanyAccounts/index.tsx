@@ -34,6 +34,7 @@ import OriginVerification from "./OriginVerification";
 import CompanyContentPanel from "../CompanyContent";
 import CompanyProgramPanel from "../CompanyProgram";
 import CompanyModelsPanel from "../CompanyModels";
+import { CustomerUsage } from "../CompanyModels/CustomerUsage";
 import styles from "./index.module.less";
 
 export default function CompanyAccountsPage() {
@@ -446,6 +447,12 @@ export default function CompanyAccountsPage() {
                             <h2>{loginName(account)}</h2>
                             {badge(account)}
                           </div>
+                          {operator && (
+                            <CustomerUsage
+                              key={account.account_id}
+                              accountId={account.account_id}
+                            />
+                          )}
                           {operator && account.model_restoration_task && (
                             <Alert
                               type="warning"

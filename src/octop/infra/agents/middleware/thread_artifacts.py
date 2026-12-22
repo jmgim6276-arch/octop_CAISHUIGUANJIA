@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -24,13 +25,49 @@ from octop.infra.agents.threads.artifact import (
     is_artifact_tool_name,
 )
 from octop.infra.agents.threads.deliverables import (
+    DocumentLanguageError,
     TurnDeliverables,
     declared_manifest,
     declared_script_outputs,
     output_stamps,
 )
+from octop.infra.agents.threads.document_language import text_issue
 
 logger = logging.getLogger(__name__)
+
+_MAX_VERIFIED_TEXT_BYTES = 256 * 1024
+
+
+def _verified_text_chars(entry: dict[str, str], content: Any) -> int | None:
+    """Count non-whitespace only when the captured bytes match the proposed text."""
+    if (
+        Path(entry["path"]).suffix.lower() not in {".md", ".txt"}
+        or not isinstance(content, str)
+        or not 0 < len(content) <= _MAX_VERIFIED_TEXT_BYTES
+    ):
+        return None
+    try:
+        data = content.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if len(data) > _MAX_VERIFIED_TEXT_BYTES:
+        return None
+    # Compare the existing snapshot digest in memory. Do not strip, add a
+    # trailing newline, or treat standalone CR as a newline conversion.
+    digest = entry["digest"]
+    if hashlib.sha256(data).hexdigest() != digest:
+        lf = data.replace(b"\r\n", b"\n")
+        if b"\r" in lf or b"\n" not in lf:
+            return None
+        crlf = lf.replace(b"\n", b"\r\n")
+        if not any(
+            candidate != data
+            and len(candidate) <= _MAX_VERIFIED_TEXT_BYTES
+            and hashlib.sha256(candidate).hexdigest() == digest
+            for candidate in (lf, crlf)
+        ):
+            return None
+    return sum(not c.isspace() for c in content) or None
 
 
 class ArtifactThreadStore(Protocol):
@@ -61,6 +98,33 @@ def current_thread_id() -> str:
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
     return ""
+
+
+def _check_new_text(request: ToolCallRequest) -> ToolMessage | None:
+    """Catch English drafts before writing, even for remote or shared experts."""
+    call = request.tool_call
+    if call.get("name") != "write_file":
+        return None
+    args = call.get("args") or {}
+    raw = args.get("file_path") or args.get("path")
+    content = args.get("content")
+    if not isinstance(raw, str) or not isinstance(content, str):
+        return None
+    path = raw.replace("\\", "/").lstrip("/")
+    if not path.startswith(("outputs/", "outbound/", "generated/")):
+        return None
+    issue = text_issue(content, Path(path).suffix)
+    if not issue:
+        return None
+    return ToolMessage(
+        name="write_file",
+        tool_call_id=call["id"],
+        status="error",
+        content=(
+            f"尚未写入文件。{issue}含英文。请用简体中文改写面向用户的内容后再保存。"
+            "保留原始凭据、数据及公式，不得更改客户原件。"
+        ),
+    )
 
 
 class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
@@ -96,6 +160,8 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
+        if blocked := _check_new_text(request):
+            return blocked
         scope = self._write_scope(request)
         with self._output_lock if scope else nullcontext():
             before = self._before_write(scope)
@@ -110,6 +176,8 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
+        if blocked := _check_new_text(request):
+            return blocked
         scope = self._write_scope(request)
         if scope:
             # Poll only on contention. Cancellation while waiting cannot orphan the lock.
@@ -182,6 +250,15 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         # Some providers reuse tool_call_id across turns. Stamp this particular result.
         receipt = uuid4().hex
         entries: list[dict[str, str]] = []
+        issues: list[str] = []
+
+        def capture(relative: str, *, created: bool) -> dict[str, str] | None:
+            try:
+                return store.capture(self._workspace_dir, relative, receipt, created=created)
+            except DocumentLanguageError as exc:
+                issues.append(f"{Path(relative).name}的{exc}")
+                return None
+
         try:
             tool = request.tool_call["name"]
             if tool == "reconcile_invoice_ledger":
@@ -206,13 +283,15 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     if stamp != previous.get(relative) and (
                         manifest is None or relative in manifest
                     ):
-                        saved = store.capture(
-                            self._workspace_dir, relative, receipt, created=relative not in previous
-                        )
+                        saved = capture(relative, created=relative not in previous)
                         if saved:
                             entries.append(saved)
                         if saved and tool in {"write_file", "edit_file"}:
                             result.additional_kwargs["kxcz_verified_output"] = relative.lstrip("/")
+                            if tool == "write_file":
+                                content = (request.tool_call.get("args") or {}).get("content")
+                                if count := _verified_text_chars(saved, content):
+                                    result.additional_kwargs["kxcz_verified_chars"] = count
             elif request.tool_call["name"] == "run_tax_calculation":
                 payload = json.loads(result.content) if isinstance(result.content, str) else None
                 if isinstance(payload, dict) and payload.get("status") == "completed":
@@ -222,9 +301,17 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                             and raw.startswith("outputs/tax-calculation/")
                             and self._can_read(raw)
                         ):
-                            saved = store.capture(self._workspace_dir, raw, receipt, created=True)
+                            saved = capture(raw, created=True)
                             if saved:
                                 entries.append(saved)
+            if issues:
+                result.status = "error"
+                result.content = (
+                    "文件已写入工作区，但下列位置仍含英文，相关附件暂未交付。"
+                    + "、".join(issues[:5])
+                    + "。请只更正生成文件中的可见文字并核验后交付，保留原始凭据、公式、数值及引用。"
+                    "不要重复执行原业务操作或修改客户原件。无法修正时用中文说明，不能声称已交付。"
+                )
             if entries and (result.artifact is None or isinstance(result.artifact, dict)):
                 result.artifact = {
                     **(result.artifact or {}),
