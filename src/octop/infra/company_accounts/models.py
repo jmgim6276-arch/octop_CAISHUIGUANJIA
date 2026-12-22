@@ -432,6 +432,10 @@ class CompanyModels:
         api_key: str,
         client: httpx.AsyncClient,
     ) -> None:
+        if not any(m.id == catalog.default_model and "text" in m.input for m in catalog.models):
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_CONFIG_INVALID, "the default model must accept text"
+            )
         checking = ""
         try:
             for model in catalog.models:

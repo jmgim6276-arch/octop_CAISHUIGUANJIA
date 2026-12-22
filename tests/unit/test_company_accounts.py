@@ -808,6 +808,34 @@ async def test_key_reenable_requires_access_to_current_catalog(authority):
     assert all(b'"model":"new-model"' in request.content for request in checked)
 
 
+async def test_image_only_default_rejected_before_catalog_probe(authority):
+    svc, admin, _ = authority
+    models = CompanyModels(svc)
+    models.add_key(
+        admin,
+        key_id="qa",
+        workspace="ws-fiction",
+        region="cn-beijing",
+        description="QA",
+        api_key="sk-fixture",
+    )
+    catalog = CompanyCatalog(
+        version="v1",
+        default_model="image",
+        models=[
+            {"id": "image", "name": "Image", "input": ["image"]},
+            {"id": "text", "name": "Text", "input": ["text"]},
+        ],
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: pytest.fail("no upstream request"))
+    ) as client:
+        with pytest.raises(OctopError) as exc:
+            await models.publish_catalog(admin, catalog, client=client)
+    assert exc.value.code == ErrorCode.COMPANY_MODEL_CONFIG_INVALID
+    assert not models.repo.catalog()
+
+
 async def test_model_catalog_publication_checks_each_key_and_keeps_previous_on_failure(authority):
     svc, admin, server = authority
     models = CompanyModels(svc)

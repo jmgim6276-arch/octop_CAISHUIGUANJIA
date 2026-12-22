@@ -177,33 +177,111 @@ async def test_switch_keeps_member_context_and_tools_and_respects_cooldown(
     assert issue.await_count and all(args == call(73) for args in issue.await_args_list)
 
 
-async def test_same_tier_first_and_three_attempts_total(monkeypatch, clock):
-    same_tier = ["qwen3.7-plus", "qwen3.6-plus", "qwen3.5-plus"]
+async def test_flagship_then_enhanced_then_other_with_three_attempts_total(monkeypatch, clock):
+    models = [PRIMARY, "qwen3.6-plus", "qwen3.8-max", "qwen4-max", "qwen3.7-plus", "qwen3.7-max"]
     model, requests, _ = _adapter(
         monkeypatch,
-        [_entry(PRIMARY), *map(_entry, same_tier)],
+        list(map(_entry, models)),
         lambda *_: _limited("Throttling.ResourceExhausted"),
-        primary=same_tier[0],
+        primary="qwen4-max",
     )
     with pytest.raises(CompanyCallStopped):
         await model.ainvoke("核算")
     names = [body["model"] for body in requests]
-    assert len(names) == 3
-    assert names[0] == same_tier[0]
-    assert set(names) == set(same_tier)
+    assert names == ["qwen4-max", "qwen3.7-plus", PRIMARY]
     assert clock[0] == 100
 
 
-@pytest.mark.parametrize("allowed", ["qwen3.6-flash", "qwen3.5-flash", None])
-async def test_never_uses_personal_flagship_retired_or_incompatible_models(
-    monkeypatch, clock, allowed
+@pytest.mark.parametrize("other", ["kimi-k2.5", "deepseek-v3.2", "qwen3.8-flash"])
+async def test_other_published_bailian_model_can_complete_after_two_busy_tiers(
+    monkeypatch, clock, other
 ):
+    model, requests, _ = _adapter(
+        monkeypatch,
+        [_entry(other), _entry("qwen3.8-max"), _entry("qwen3.6-plus"), _entry("qwen4-max")],
+        lambda n, body: _limited() if n < 3 else _success(body),
+        primary="qwen4-max",
+    )
+    assert (await model.ainvoke("汇总税额")).content == "完成"
+    assert [body["model"] for body in requests] == ["qwen4-max", "qwen3.6-plus", other]
+    assert all(body["messages"] == requests[0]["messages"] for body in requests)
+    assert clock[0] == 100
+
+
+@pytest.mark.parametrize("changed", ["image", "limits", "removed_primary"])
+async def test_refreshed_credential_rechecked_before_attempt_is_metered(
+    monkeypatch, clock, changed
+):
+    from unittest.mock import Mock
+
+    from octop.infra.agents.providers.bailian_limits import ModelLimits
+
+    primary = _entry("qwen4-max")
+    backup = _entry("qwen3.7-plus")
+    primary.input.append("image")
+    backup.input.append("image")
+    meter = Mock()
+    model, requests, issue = _adapter(
+        monkeypatch, [primary, backup], lambda *_: _limited(), primary=primary.id, meter=meter
+    )
+    first = issue.return_value
+    refreshed = SimpleNamespace(**vars(first))
+    if changed == "image":
+        refreshed.catalog = SimpleNamespace(models=[primary, _entry(backup.id)])
+    elif changed == "limits":
+        refreshed.model_limits = {
+            backup.id: ModelLimits(context_window=128, max_input_tokens=80, max_output_tokens=48)
+        }
+    else:
+        refreshed.catalog = SimpleNamespace(models=[backup])
+    issue.side_effect = [first, refreshed]
+    message = HumanMessage(
+        content=[
+            {"type": "text", "text": "发票"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}},
+        ]
+    )
+    with pytest.raises(CompanyCallStopped):
+        await model.ainvoke([message], max_tokens=128)
+    assert [body["model"] for body in requests] == [primary.id]
+    assert meter.start.call_count == 1
+    meter.discard_rejected.assert_called_once()
+    meter.finish.assert_not_called()
+
+
+async def test_explicit_lightweight_selection_first_then_flagship_on_busy(monkeypatch, clock):
+    model, requests, _ = _adapter(
+        monkeypatch,
+        [_entry(PRIMARY), _entry(BACKUP), _entry("qwen3.7-plus"), _entry("qwen3.8-max")],
+        lambda n, body: _limited() if n == 1 else _success(body),
+    )
+    await model.ainvoke("使用选中的型号")
+    await model.ainvoke("冷却中")
+    clock[0] += 65
+    await model.ainvoke("恢复后")
+    assert [body["model"] for body in requests] == [PRIMARY, "qwen3.8-max", "qwen3.8-max", PRIMARY]
+
+
+@pytest.mark.parametrize("other", ["kimi-k2.5", "deepseek-v3.2"])
+async def test_avoid_shorter_context_or_unknown_limits_for_long_tasks(monkeypatch, clock, other):
+    model, requests, _ = _adapter(
+        monkeypatch,
+        [_entry("qwen4-max"), _entry(other), _entry("qwen3.8-max")],
+        lambda n, body: _limited() if n == 1 else _success(body),
+        primary="qwen4-max",
+    )
+    await model.ainvoke("税" * 90_000)
+    assert [body["model"] for body in requests] == ["qwen4-max", "qwen3.8-max"]
+
+
+@pytest.mark.parametrize("allowed", ["qwen3.6-flash", "qwen3.5-flash", None])
+async def test_never_uses_personal_retired_or_incompatible_models(monkeypatch, clock, allowed):
     catalog = [
         _entry(PRIMARY),
         _entry("personal/" + BACKUP),
-        _entry("qwen3.8-max"),
+        _entry("qwen3.8-max", enabled=False),
         _entry(BACKUP, enabled=False),
-        _entry("qwen3.9-flash"),
+        _entry("qwen3.9-flash", enabled=False),
     ]
     if allowed:
         catalog.append(_entry(allowed))
@@ -225,20 +303,22 @@ async def test_never_uses_personal_flagship_retired_or_incompatible_models(
 
 @pytest.mark.parametrize("image", [False, True])
 async def test_mixed_catalog_respects_actual_content_and_output_limit(monkeypatch, clock, image):
-    primary = _entry(PRIMARY)
+    primary = _entry("qwen4-max")
     primary.input.append("image")
-    enhanced = _entry("qwen3.7-plus")
-    enhanced.input.append("image")
+    text_only = _entry("qwen3.7-plus")
+    visual = _entry("qwen3.8-flash")
+    visual.input.append("image")
     model, requests, _ = _adapter(
         monkeypatch,
-        [primary, _entry(BACKUP), _entry("qwen3.6-flash"), enhanced],
+        [primary, text_only, _entry("qwen3.6-flash"), visual],
         lambda n, body: _limited() if n == 1 else _success(body),
+        primary=primary.id,
     )
     parts = [{"type": "text", "text": "核对单据"}]
     if image:
         parts.append({"type": "image_url", "image_url": {"url": "https://example.invalid/1.png"}})
     await model.ainvoke([HumanMessage(content=parts)], max_tokens=70_000)
-    assert [x["model"] for x in requests] == [PRIMARY, enhanced.id if image else BACKUP]
+    assert [x["model"] for x in requests] == [primary.id, visual.id if image else text_only.id]
     assert requests[0]["messages"] == requests[1]["messages"]
 
 
@@ -326,6 +406,62 @@ async def test_switch_at_followup_never_replays_completed_business_tool(monkeypa
     assert [body["model"] for body in requests] == [PRIMARY, PRIMARY, BACKUP]
     assert requests[1]["messages"] == requests[2]["messages"]
     assert requests[2]["messages"][-1]["tool_call_id"] == "operation"
+
+
+@pytest.mark.parametrize("sync", [True, False])
+@pytest.mark.parametrize("busy", [1, 2])
+async def test_stream_usage_after_switch_and_during_cooldown(monkeypatch, clock, sync, busy):
+    """The last SSE frame belongs to the actual dispatch, even with no choices."""
+    from unittest.mock import Mock
+
+    route = ["qwen4-max", "qwen3.7-plus", "qwen3.8-flash"]
+    meter = Mock()
+    meter.start.side_effect = [f"e{i}" for i in range(busy + 2)]
+
+    def reply(n, body):
+        assert body["stream_options"]["include_usage"] is True
+        if n <= busy:
+            return _limited()
+        usage = {"prompt_tokens": 13, "completion_tokens": 6, "total_tokens": 19}
+        end = {
+            "id": "sample",
+            "created": 1,
+            "model": body["model"],
+            "object": "chat.completion.chunk",
+            "choices": [],
+            "usage": usage,
+        }
+        return _stream(
+            _frame(body["model"], {"role": "assistant", "content": "完成"})
+            + "data: "
+            + json.dumps(end)
+            + "\n\ndata: [DONE]\n\n"
+        )
+
+    model, requests, _ = _adapter(
+        monkeypatch, list(map(_entry, reversed(route))), reply, primary=route[0], meter=meter
+    )
+    model.stream_usage = True
+    for _ in range(2):
+        if sync:
+            chunks = await asyncio.to_thread(lambda: list(model.stream("核对")))
+        else:
+            chunks = [chunk async for chunk in model.astream("核对")]
+        assert "".join(chunk.content for chunk in chunks) == "完成"
+
+    expected = [*route[:busy], route[busy], route[busy]]
+    assert [body["model"] for body in requests] == expected
+    assert [row.args[1] for row in meter.start.call_args_list] == expected
+    assert meter.discard_rejected.call_args_list == [call(f"e{i}") for i in range(busy)]
+    assert [row.args[0] for row in meter.finish.call_args_list] == [f"e{busy}", f"e{busy + 1}"]
+    for row in meter.finish.call_args_list:
+        sample = row.args[1]
+        assert (sample["input_tokens"], sample["output_tokens"], sample["total_tokens"]) == (
+            13,
+            6,
+            19,
+        )
+    assert model.model_name == route[0]
 
 
 @pytest.mark.asyncio

@@ -27,7 +27,11 @@ import styles from "./index.module.less";
 import CustomerGrant from "./CustomerGrant";
 import KeyPool from "./KeyPool";
 import ModelQuotas from "./ModelQuotas";
-import { catalogLimit, presetOptions } from "./catalogPresets";
+import { canDefault, catalogLimit, presetOptions } from "./catalogPresets";
+
+function modelOption(model: CatalogModel) {
+  return { value: model.id, label: model.name || model.id };
+}
 
 export default function CompanyModelsPanel({
   onDirty,
@@ -60,19 +64,16 @@ export default function CompanyModelsPanel({
   const [keyForm] = Form.useForm<KeyDraft>();
   const [catalogForm] = Form.useForm<ModelCatalog>();
   const models: CatalogModel[] = Form.useWatch("models", catalogForm) || [];
-  const presets = presetOptions(models);
-  const addPresets = (choices: typeof presets.common) => {
-    catalogForm.setFieldValue("models", presets.append(choices));
+  const defaultModel = Form.useWatch("default_model", catalogForm);
+  const presets = presetOptions(models, defaultModel);
+  const applyPriority = () => {
+    catalogForm.setFieldsValue(presets.values);
     setDirty(true);
   };
   const enabledModels = models
-    .filter(
-      (model: ModelCatalog["models"][number]) => model?.enabled && model.id,
-    )
-    .map((model: ModelCatalog["models"][number]) => ({
-      value: model.id,
-      label: model.name || model.id,
-    }));
+    .filter((model) => model?.enabled && model.id)
+    .map(modelOption);
+  const defaultModels = models.filter(canDefault).map(modelOption);
   const load = useCallback(async () => {
     try {
       setData(await api.overview());
@@ -118,23 +119,11 @@ export default function CompanyModelsPanel({
     setDirty(false);
   };
   const editCatalog = () => {
-    catalogForm.setFieldsValue(
-      data?.catalog
-        ? { ...data.catalog, version: "" }
-        : {
-            version: "",
-            default_model: "",
-            models: [
-              {
-                id: "",
-                name: "",
-                enabled: true,
-                replacement: null,
-                input: ["text"],
-              },
-            ],
-          },
-    );
+    const catalog = data?.catalog;
+    catalogForm.setFieldsValue({
+      ...(catalog?.models.length ? catalog : presetOptions([]).values),
+      version: "",
+    });
     setEditing(true);
   };
   const required = [
@@ -321,48 +310,47 @@ export default function CompanyModelsPanel({
                         <Form.Item
                           name="default_model"
                           label={t("companyModels.default")}
-                          rules={required}
+                          rules={[
+                            {
+                              required: true,
+                              message: t("companyModels.defaultUnavailable"),
+                            },
+                            {
+                              validator: async (_, value) => {
+                                if (
+                                  value &&
+                                  !defaultModels.some((m) => m.value === value)
+                                )
+                                  throw new Error(
+                                    t("companyModels.defaultUnavailable"),
+                                  );
+                              },
+                            },
+                          ]}
                         >
-                          <Select options={enabledModels} />
+                          <Select options={defaultModels} />
                         </Form.Item>
                       </div>
                       <div className={styles.actions}>
                         <Button
                           htmlType="button"
-                          disabled={busy || !presets.common.length}
-                          onClick={() => addPresets(presets.common)}
+                          disabled={busy || !presets.changed}
+                          onClick={applyPriority}
                         >
-                          {t("companyModels.addFallbacks")}
+                          {t("companyModels.applyPriority")}
                         </Button>
                         <span role="status">
                           {!presets.remaining
                             ? t("companyModels.catalogFull")
-                            : presets.common.length
+                            : presets.count
                             ? t("companyModels.availableFallbacks", {
-                                count: presets.common.length,
+                                count: presets.count,
                               })
                             : t("companyModels.fallbacksPresent")}
                         </span>
                       </div>
+                      <p>{t("companyModels.priorityHint")}</p>
                       <p>{t("companyModels.fallbackHint")}</p>
-                      <details className={styles.flagships}>
-                        <summary>{t("companyModels.extraFlagships")}</summary>
-                        <p>{t("companyModels.flagshipHint")}</p>
-                        <div className={styles.actions}>
-                          {presets.flagship.map((choice) => (
-                            <Button
-                              key={choice.id}
-                              htmlType="button"
-                              disabled={busy || !presets.remaining}
-                              onClick={() => addPresets([choice])}
-                            >
-                              {choice.name}
-                            </Button>
-                          ))}
-                          {!presets.flagship.length &&
-                            t("companyModels.flagshipsPresent")}
-                        </div>
-                      </details>
                       <Form.List
                         name="models"
                         rules={[

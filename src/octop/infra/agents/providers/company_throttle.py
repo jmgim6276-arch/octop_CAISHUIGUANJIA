@@ -9,7 +9,7 @@ import random
 import re
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
@@ -18,7 +18,12 @@ from typing import Any
 from langchain_core.exceptions import ModelError
 from openai import APIError
 
-from octop.infra.agents.providers.bailian_limits import COMPANY_BACKUPS, SPECIFICATIONS
+from octop.infra.agents.providers.bailian_limits import (
+    SPECIFICATIONS,
+    ModelLimits,
+    company_priority,
+    company_tier,
+)
 from octop.infra.metrics import METRICS
 
 logger = logging.getLogger(__name__)
@@ -171,12 +176,22 @@ class CompanyCall:
     """One SDK inference step, including retries across compatible account models."""
 
     def __init__(
-        self, model: str, pressure: ModelPressure, *, max_output: int = 0, needs_image: bool = False
+        self,
+        model: str,
+        pressure: ModelPressure,
+        *,
+        max_output: int = 0,
+        needs_image: bool = False,
+        input_bound: Callable[[], int] | None = None,
+        needs_thinking_options: bool = False,
     ) -> None:
         self.model = model
         self.primary = model
         self.max_output = max_output
         self.needs_image = needs_image
+        self._input_bound = input_bound
+        self._needs_thinking_options = needs_thinking_options
+        self._limits: Mapping[str, ModelLimits] = {}
         self._tried: set[str] = set()
         self._catalog: Any = None
         self.pressure = pressure
@@ -184,24 +199,62 @@ class CompanyCall:
         self.retries = 0
         self.emitted = False
 
+    def _remember_catalog(self, credential: Any) -> None:
+        self._catalog = getattr(credential, "catalog", None)
+        self._limits = getattr(credential, "model_limits", {})
+
+    def _fits(self, other: str) -> bool:
+        # A successful catalog probe does not imply equal context windows or
+        # support for Qwen-specific request options on another family.
+        if self._needs_thinking_options and not other.lower().startswith("qwen"):
+            return False
+        limits = self._limits.get(other) or SPECIFICATIONS.get(other)
+        primary = self._limits.get(self.primary) or SPECIFICATIONS.get(self.primary)
+        if limits is None:
+            # Only short plain requests can use an unprofiled, validated model.
+            return not (self.max_output or self.needs_image) and (
+                self._input_bound is None or self._input_bound() <= 8192
+            )
+        if self.max_output > limits.max_output_tokens:
+            return False
+        if self._input_bound and (
+            not primary
+            or limits.max_input_tokens < primary.max_input_tokens
+            or limits.context_window < primary.context_window
+        ):
+            return self._input_bound() <= min(
+                limits.max_input_tokens, limits.context_window - self.max_output
+            )
+        return True
+
+    def _compatible(self, candidate: Any) -> bool:
+        return (
+            candidate.enabled
+            and "text" in candidate.input
+            and (not self.needs_image or "image" in candidate.input)
+            and self._fits(candidate.id)
+        )
+
     def _switch(self) -> bool:
-        if self.primary not in COMPANY_BACKUPS or self.emitted or not self._catalog:
+        if self.emitted or not self._catalog:
             return False
         available = {m.id: m for m in self._catalog.models if m.enabled}
         if self.primary not in available:
             return False
-        required = {"text"}
-        if self.needs_image:
-            required.add("image")
-        tier = self.primary.rsplit("-", 1)[1]
-        for other in sorted(COMPANY_BACKUPS, key=lambda name: not name.endswith("-" + tier)):
+        # Give each tier a chance within the three-attempt budget. With only
+        # one or two tiers available, reuse a tier with a different model.
+        tried_tiers = {company_tier(name) for name in self._tried | {self.primary, self.model}}
+        default = getattr(self._catalog, "default_model", "")
+        for other in sorted(
+            available,
+            key=lambda name: (company_tier(name) in tried_tiers, company_priority(name, default)),
+        ):
             if (
                 other == self.model
                 or other in self._tried
-                or other not in available
-                or not required.issubset(available[other].input)
-                or self.max_output > SPECIFICATIONS[other].max_output_tokens
+                or "/" in other
                 or self.pressure.cooling(other)
+                or not self._compatible(available[other])
             ):
                 continue
             logger.info("Company model switch from=%s to=%s", self.model, other)
@@ -212,7 +265,7 @@ class CompanyCall:
 
     def prefer_ready(self, credential: Any) -> None:
         """Route a new step around a known cooldown, using this member's live catalog."""
-        self._catalog = getattr(credential, "catalog", None)
+        self._remember_catalog(credential)
         if self.pressure.cooling(self.model):
             self._switch()
 
@@ -261,7 +314,17 @@ class CompanyCall:
                 METRICS.inc("company_model_recovered_total")
 
     def options(self, credential: Any) -> dict[str, Any]:
-        self._catalog = getattr(credential, "catalog", None)
+        self._remember_catalog(credential)
+        if self.model != self.primary:
+            # A new credential can change limits or modalities while a retry waits.
+            # Revalidate before creating either an SDK request or a usage event.
+            current = {m.id: m for m in self._catalog.models if m.enabled} if self._catalog else {}
+            if (
+                self.primary not in current
+                or self.model not in current
+                or not self._compatible(current[self.model])
+            ):
+                raise CompanyCallStopped("company model catalog changed before retry")
         self._tried.add(self.model)
         return {
             "api_key": credential.api_key.get_secret_value(),

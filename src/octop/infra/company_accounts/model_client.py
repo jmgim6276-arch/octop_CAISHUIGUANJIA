@@ -12,7 +12,11 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
-from octop.infra.agents.providers.bailian_limits import ModelLimits, catalog_limits
+from octop.infra.agents.providers.bailian_limits import (
+    ModelLimits,
+    catalog_limits,
+    company_priority,
+)
 from octop.infra.company_accounts.models import CompanyCatalog
 from octop.infra.errors import ErrorCode, OctopError
 
@@ -153,9 +157,20 @@ class CompanyModelAccess:
                         "toggle": True,
                         "default_mode": "auto",
                     }
-            # The first model is the fallback only when the user has not selected
-            # a personal/explicit model. Never rewrite existing active-model pins.
-            model_rows.sort(key=lambda model: model["id"] != config.catalog.default_model)
+            # The provider order also feeds the first usable model and vision routes.
+            # Do not rewrite the signed-in member's catalog or explicit user pins.
+            model_rows.sort(
+                key=lambda row: (
+                    not row["enabled"],
+                    "text" not in row["input"],
+                    company_priority(row["id"], config.catalog.default_model),
+                )
+            )
+            if not model_rows[0]["enabled"] or "text" not in model_rows[0]["input"]:
+                raise OctopError(
+                    ErrorCode.COMPANY_MODEL_UNAVAILABLE, "no enabled company text model"
+                )
+            automatic_model = model_rows[0]["id"]
             models_json = json.dumps(model_rows, ensure_ascii=False)
             extra_json = json.dumps({"company_managed": True, "stream_usage": True})
             changed = (
@@ -176,15 +191,13 @@ class CompanyModelAccess:
                     active, _ = self.services.settings_repo.get_active_model()
                     if not active:
                         self.services.settings_repo.set_active_model(
-                            COMPANY_PROVIDER, config.catalog.default_model, automatic=True
+                            COMPANY_PROVIDER, automatic_model, automatic=True
                         )
             elif changed:
                 repo.update(
                     row.id, base_url=config.base_url, models_json=models_json, extra_json=extra_json
                 )
-            self.services.settings_repo.update_automatic_model(
-                COMPANY_PROVIDER, config.catalog.default_model
-            )
+            self.services.settings_repo.update_automatic_model(COMPANY_PROVIDER, automatic_model)
             configuration_key = "company:model:configuration:" + str(user_id)
             configuration_json = config.model_dump_json()
             if self.services.settings_repo.get(configuration_key) != configuration_json:

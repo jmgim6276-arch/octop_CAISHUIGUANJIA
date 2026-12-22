@@ -8,6 +8,7 @@ so parallel compilation workers never exchange their agents' owners.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
@@ -22,7 +23,6 @@ from pydantic import SecretStr
 
 from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.middleware.token_quota import configurable_user_id
-from octop.infra.agents.providers.bailian_limits import COMPANY_BACKUPS
 from octop.infra.agents.providers.company_throttle import (
     CompanyCall,
     ModelPressure,
@@ -170,19 +170,41 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver, expert:
                 )
                 for message in messages
             )
+            # Only estimate when a throttled call would cross to a smaller or
+            # unprofiled model. Keep successful requests on the fast path.
+            size: int | None = None
+
+            def input_bound() -> int:
+                nonlocal size
+                if size is None:
+                    size = len(
+                        json.dumps(
+                            kwargs.get("tools", []), ensure_ascii=False, default=str
+                        ).encode()
+                    )
+                    for message in messages:
+                        size += len(str(message).encode()) + 16
+                return size
+
+            extra = kwargs.get("extra_body") or getattr(self, "extra_body", None) or {}
             return CompanyCall(
-                self.model_name, resolver.pressure, max_output=limit or 0, needs_image=needs_image
+                self.model_name,
+                resolver.pressure,
+                max_output=limit or 0,
+                needs_image=needs_image,
+                input_bound=input_bound,
+                needs_thinking_options="enable_thinking" in extra or "thinking_budget" in extra,
             )
 
         def _sync_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
             call = self._new_call(args, kwargs)
-            if call.model in COMPANY_BACKUPS and call.pressure.cooling(call.model):
+            if call.pressure.cooling(call.model):
                 call.prefer_ready(resolver.resolve_sync(call.model))
             return call
 
         async def _async_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
             call = self._new_call(args, kwargs)
-            if call.model in COMPANY_BACKUPS and call.pressure.cooling(call.model):
+            if call.pressure.cooling(call.model):
                 call.prefer_ready(await resolver.resolve(resolver.user_id(), call.model))
             return call
 

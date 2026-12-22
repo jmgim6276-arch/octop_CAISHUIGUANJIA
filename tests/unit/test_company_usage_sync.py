@@ -247,3 +247,132 @@ async def test_usage_schema_and_operator_summary_are_separate_from_model_login(a
         assert (
             await http.get("/api/company-models/accounts/" + account["account_id"])
         ).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "attempts",
+    [
+        ("qwen4-max", "qwen3.7-plus"),
+        ("qwen4-max", "qwen3.7-plus", "qwen3.8-flash"),
+    ],
+)
+async def test_meter_only_the_successful_company_tier_after_429_and_lost_ack(
+    connected_models,  # noqa: F811
+    monkeypatch,
+    attempts,
+):
+    import asyncio
+    import json
+    import time
+
+    import httpx
+    from langchain_openai import ChatOpenAI
+    from openai import AsyncOpenAI
+
+    from octop.infra.agents.providers import company_runtime
+    from octop.infra.company_accounts.model_client import (
+        COMPANY_CREDENTIAL_MARKER,
+        COMPANY_PROVIDER,
+    )
+    from octop.infra.company_accounts.models import CompanyCatalog
+    from octop.infra.db.repos.company_usage import CompanyUsageRepo
+
+    remote, models, issued = connected_models
+    # Publish out of order with a non-flagship default to exercise automatic selection.
+    names = ["qwen3.8-flash", "qwen3.7-plus", "qwen4-max"]
+    catalog = CompanyCatalog(
+        version="tiers",
+        default_model=names[0],
+        models=[{"id": name, "name": name} for name in names],
+    )
+    models.repo.publish(catalog.version, catalog.model_dump_json(), validated_at=int(time.time()))
+    member, ref = await remote.login("fiction-member", "FictionalSecure617!")
+    other, other_ref = await remote.login("other-owner", "FictionalSecure617!")
+    identity = await remote.verify(ref, member.id)
+    other_identity = await remote.verify(other_ref, other.id)
+    assert identity.account_id != other_identity.account_id
+    provider, selected = remote.services.settings_repo.get_active_model()
+    assert (provider, selected) == (COMPANY_PROVIDER, attempts[0])
+    monkeypatch.setattr(company_runtime, "configurable_user_id", lambda: member.id)
+    seen = []
+
+    def upstream(request):
+        model = json.loads(request.content)["model"]
+        seen.append(model)
+        if len(seen) < len(attempts):
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "1"},
+                json={"error": {"code": "Throttling.RateQuota", "message": "busy"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "id": "usage-test",
+                "object": "chat.completion",
+                "created": 1,
+                "model": model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "OK"},
+                    }
+                ],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
+            },
+        )
+
+    monkeypatch.setattr(
+        company_runtime,
+        "AsyncOpenAI",
+        lambda **kw: AsyncOpenAI(
+            **kw, http_client=httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+        ),
+    )
+    # The acting member, not the agent's owner in another customer account, pays.
+    resolver = company_runtime.CompanyCredentialResolver(
+        remote.services, asyncio.get_running_loop(), other.id
+    )
+    model = company_runtime.credential_model(
+        ChatOpenAI(model=selected, api_key=COMPANY_CREDENTIAL_MARKER), resolver, expert="tax"
+    )
+    assert (await model.ainvoke("ping")).content == "OK"
+    assert tuple(seen) == attempts
+    assert len(issued) == 1
+    key = models.repo.key("one")
+    assert key["account_id"] == identity.account_id
+    ledger = CompanyUsageRepo(models.services.db)
+    assert ledger.summary(identity.account_id)["tokens"] == 0
+    queue = remote.usage_queue
+    batch = queue.take(int(time.time()))
+    assert batch and batch.final_count is None and len(batch.events) == 1
+    event = batch.events[0]
+    assert (event["model"], event["expert"]) == (attempts[-1], "tax")
+    assert (event["input_tokens"], event["output_tokens"]) == (12, 4)
+    # Authority commits, but the device loses the response before acknowledging locally.
+    assert await remote.request(
+        "model-usage", token=batch.receipt, body={"events": batch.events}
+    ) == {"accepted": True}
+    assert ledger.summary(identity.account_id)["tokens"] == 16
+    assert queue.pending_count() == 1
+
+    # Retry the same event after expiry. A leftover rejected placeholder would prevent
+    # the final count from being uploaded and the authority ticket from ever sealing.
+    after_expiry = remote.models.credentials[member.id][1].expires_at + 61
+    with monkeypatch.context() as scoped:
+        scoped.setattr(time, "time", lambda: after_expiry)
+        await remote.flush_usage()
+        await remote.flush_usage()
+    assert queue.pending_count() == 0
+    summary = ledger.summary(identity.account_id)
+    assert (summary["issued"], summary["pending"], summary["untracked"]) == (1, 0, 0)
+    assert summary["tokens"] == 16
+    (row,) = summary["details"]
+    assert (row["member_id"], row["username"]) == (identity.member_id, identity.username)
+    assert (row["key_id"], row["model"], row["expert"]) == ("one", attempts[-1], "tax")
+    assert (row["calls"], row["input_tokens"], row["output_tokens"]) == (1, 12, 4)
+    history = models.services.repos.company_key_lifecycle_repo.history("one")
+    assert [(h["account_id"], h["reported_tokens"]) for h in history] == [(identity.account_id, 16)]
+    assert models.repo.key("two")["account_id"] == other_identity.account_id
+    assert ledger.summary(other_identity.account_id)["tokens"] == 0
