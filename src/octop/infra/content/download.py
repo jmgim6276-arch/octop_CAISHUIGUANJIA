@@ -31,11 +31,10 @@ class ContentDownload:
         body: dict[str, Any] | None = None,
     ) -> bytes:
         binding = self.accounts.binding(session, user_id)
-        headers = {"Authorization": "Bearer " + binding["remote_token"]}
-        if path.partition("?")[0] in {"latest", "changes"}:
-            # The same account can use multiple desktop builds. Older authorities
-            # ignore this hint, so keep verification and rollback checks local too.
-            headers["X-KXCZ-App-Version"] = self.cache.app_version
+        headers = {
+            "Authorization": "Bearer " + binding["remote_token"],
+            "X-KXCZ-App-Version": self.cache.app_version,
+        }
         try:
             async with (
                 httpx.AsyncClient(
@@ -55,6 +54,8 @@ class ContentDownload:
                     raise OctopError(
                         ErrorCode.COMPANY_SESSION_REVOKED, "company content access denied"
                     )
+                if response.status_code == 426:
+                    raise OctopError.localized(ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED)
                 if response.status_code == 400:
                     raise ContentError("content request rejected; refresh available versions")
                 if not response.is_success:

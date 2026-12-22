@@ -35,12 +35,12 @@ func defaultSettings() Settings {
 }
 
 func octopHome() string {
-	if v := os.Getenv("OCTOP_HOME"); v != "" {
+	if v := os.Getenv("OCTOP_HOME"); v != "" && !freshCompanyProfile() {
 		return v
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".kxcz"
+		return companyAccountHome(".")
 	}
 	return companyAccountHome(home)
 }

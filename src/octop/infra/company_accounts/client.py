@@ -15,6 +15,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from octop import __version__
 from octop.infra.company_accounts.access import RESTRICTED_MEMBERSHIP_ACTIONS
 from octop.infra.company_accounts.service import digest
 from octop.infra.db.services import SharedServices
@@ -74,6 +75,11 @@ class CompanyClient:
         method: str = "POST",
         timeout: float = 8,
     ) -> dict[str, Any]:
+        # Registration and login have no bearer token yet, but the new authority
+        # must be able to check the installed build before sending a text message.
+        headers = {"X-KXCZ-App-Version": __version__}
+        if token:
+            headers["Authorization"] = "Bearer " + token
         try:
             async with httpx.AsyncClient(
                 timeout=timeout, follow_redirects=False, trust_env=False, transport=self.transport
@@ -81,7 +87,7 @@ class CompanyClient:
                 response = await client.request(
                     method,
                     self.url + "/api/company-auth/" + path,
-                    headers={"Authorization": "Bearer " + token} if token else {},
+                    headers=headers,
                     json=body or {},
                 )
             if response.status_code in {400, 401, 403, 404, 409, 422, 426, 429, 503}:

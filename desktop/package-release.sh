@@ -114,11 +114,17 @@ if [[ -n "$company_url" && "$plat" != windows-* ]]; then
   exit 1
 fi
 
+profile_generation="${KXCZ_COMPANY_PROFILE_GENERATION:-}"
+if [[ -n "$profile_generation" && ( "$profile_generation" != v2 || -z "$company_url" ) ]]; then
+  echo "profile generation v2 requires a company desktop" >&2
+  exit 1
+fi
+
 echo "[desktop-release] packaging Wails application"
 (
   cd "${REPO_ROOT}/desktop/src"
   wails3 task package "ARCH=${arch}" "PORTABLE_ZIP=${portable_zip}" "VERSION=${ver}" \
-    "COMPANY_ACCOUNT_URL=${company_url}"
+    "COMPANY_ACCOUNT_URL=${company_url}" "COMPANY_PROFILE_GENERATION=${profile_generation}"
 )
 
 output="${REPO_ROOT}/desktop/src/bin/$(desktop_pkg_basename "$plat")"
