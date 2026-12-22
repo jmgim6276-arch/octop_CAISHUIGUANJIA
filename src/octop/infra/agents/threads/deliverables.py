@@ -16,6 +16,23 @@ from typing import Any
 DOCUMENT_TYPES = frozenset(
     {".csv", ".xlsx", ".docx", ".pptx", ".pdf", ".md", ".txt", ".json", ".png", ".jpg", ".jpeg"}
 )
+# The Windows native-open route also uses DOCUMENT_TYPES. Inspect generated
+# web reports without making active content downloadable or directly openable.
+REVIEW_TYPES = frozenset(
+    {
+        ".txt",
+        ".md",
+        ".markdown",
+        ".html",
+        ".htm",
+        ".xhtml",
+        ".csv",
+        ".tsv",
+        ".docx",
+        ".xlsx",
+        ".pptx",
+    }
+)
 
 
 def _key(value: str) -> str:
@@ -34,6 +51,33 @@ _REPORT_NAMES = {
     "vat-implementation": "增值税执行方案",
     "income-statement": "利润表",
     "balance-sheet": "资产负债表",
+    "cash-flow": "现金流量表",
+    "cash-flow-statement": "现金流量表",
+    "profit-and-loss": "利润表",
+    "profit-loss": "利润表",
+    "transaction-detail": "交易明细",
+    "financial-report": "财务报告",
+    "annual-report": "年度报告",
+    "quarterly-report": "季度报告",
+    "monthly-report": "月度报告",
+    "presentation": "演示文稿",
+    "slides": "演示文稿",
+    "dashboard": "分析看板",
+    "report-template": "报告模板",
+    "case-report-template": "案例报告模板",
+    "tax-calculation-template": "税费测算模板",
+    "response": "风险应对台账",
+    "depreciation": "折旧测算表",
+    "onboarding": "客户交接清单",
+    "investment": "投资评价表",
+    "consolidation": "合并报表",
+    "final-accounts": "竣工决算表",
+    "trade-reconciliation": "外贸对账表",
+    "nonprofit": "非营利组织净资产表",
+    "responsibility": "经济责任审计表",
+    "tax-workpapers": "税务工作底稿",
+    "quote": "报价单",
+    "risk-check": "风险排查表",
     "sample": "示例",
 }
 
@@ -46,6 +90,21 @@ def delivery_name(path: Path) -> str:
     key = re.sub(r"[ _-]+", "-", stem.lower())
     if key in _REPORT_NAMES:
         return _REPORT_NAMES[key] + path.suffix
+    # Preserve dates on common, versioned exports. Do not rewrite a workspace
+    # path, including original references in result.json or formulas.
+    dated = re.fullmatch(r"(.+?)-(\d{4}(?:-?\d{2}){0,2})", key)
+    if dated and dated[1] in _REPORT_NAMES:
+        return f"{_REPORT_NAMES[dated[1]]}-{dated[2]}{path.suffix}"
+    # An otherwise Chinese title may contain a business identifier or a
+    # standard technical term. Keep it intact, but not arbitrary English prose.
+    if re.search("[一-鿿]", stem):
+        prose = re.sub(
+            r"(?<![A-Za-z0-9])(?:[A-Z]{1,8}[-_]?\d+|ERP|IFRS|PDF|CSV|API|SKU)(?![A-Za-z0-9])",
+            "",
+            stem,
+        )
+        if not re.search("[a-zA-Z]", prose):
+            return path.name
     # A numeric discriminator keeps otherwise indistinguishable template exports apart.
     label = re.sub(r"[^一-鿿0-9]+", " ", stem).strip()[:72]
     if not re.search("[一-鿿]", label):
@@ -54,7 +113,7 @@ def delivery_name(path: Path) -> str:
     return f"{label}-{number:06d}{path.suffix}"
 
 
-def output_path(workspace: Path, raw: str) -> Path | None:
+def output_path(workspace: Path, raw: str, *, review: bool = False) -> Path | None:
     """Accept only document outputs beneath the local workspace, without links."""
     value = raw.replace("\\", "/")
     host_path = Path(value)
@@ -63,7 +122,9 @@ def output_path(workspace: Path, raw: str) -> Path | None:
     rel = PurePosixPath(value.removeprefix("/"))
     if not rel.parts or rel.parts[0] not in {"outputs", "outbound", "generated"}:
         return None
-    if rel.suffix.lower() not in DOCUMENT_TYPES:
+    if rel.suffix.lower() not in DOCUMENT_TYPES and not (
+        review and rel.suffix.lower() in REVIEW_TYPES
+    ):
         return None
     current = workspace
     for part in rel.parts:
@@ -111,7 +172,7 @@ def output_stamps(
     workspace: Path, target: str, directory: bool, can_read: Callable[[str], bool] = lambda _: True
 ) -> dict[str, str]:
     if not directory:
-        path = output_path(workspace, target)
+        path = output_path(workspace, target, review=True)
         return (
             {target: _document_stamp(path)} if path and path.is_file() and can_read(target) else {}
         )
@@ -129,7 +190,7 @@ def output_stamps(
         ]
         for name in names:
             rel = (Path(parent) / name).relative_to(workspace).as_posix()
-            path = output_path(workspace, rel)
+            path = output_path(workspace, rel, review=True)
             if path is not None and path.is_file() and can_read(rel):
                 found[rel] = _document_stamp(path)
     return found
@@ -185,9 +246,9 @@ class TurnDeliverables:
         self.directory = profile / "chat-deliverables" / _key(thread_id)
 
     def capture(
-        self, workspace: Path, raw: str, call_id: str, *, created: bool
+        self, workspace: Path, raw: str, call_id: str, *, created: bool, review_only: bool = False
     ) -> dict[str, str] | None:
-        path = output_path(workspace, raw)
+        path = output_path(workspace, raw, review=True)
         if not call_id or path is None or not path.is_file():
             return None
         objects = self.directory / "objects"
@@ -195,6 +256,11 @@ class TurnDeliverables:
         with path.open("rb") as source:
             info = os.fstat(source.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return None
+            # No review parser accepts a file above 8 MiB. Avoid staging
+            # an unbounded duplicate when no snapshot will be retained.
+            inspect_only = review_only or path.suffix.lower() not in DOCUMENT_TYPES
+            if inspect_only and info.st_size > 8 * 1024 * 1024:
                 return None
             with NamedTemporaryFile(dir=objects, delete=False) as out:
                 temporary = Path(out.name)
@@ -206,7 +272,7 @@ class TurnDeliverables:
                     if (
                         out.tell() != info.st_size
                         or info.st_mtime_ns != os.fstat(source.fileno()).st_mtime_ns
-                        or output_path(workspace, raw) != path
+                        or output_path(workspace, raw, review=True) != path
                         or not os.path.samestat(path.stat(), info)
                     ):
                         return None
@@ -218,6 +284,8 @@ class TurnDeliverables:
 
                     if issue := document_issue(temporary, path.suffix):
                         raise DocumentLanguageError(issue)
+                    if inspect_only:
+                        return None
                     blob = objects / digest
                     if not blob.exists():
                         temporary.replace(blob)
@@ -285,6 +353,9 @@ class TurnDeliverables:
             blob = objects / entry["digest"]
             details = blob.lstat()
             if stat.S_ISREG(details.st_mode) and details.st_nlink == 1:
+                # Older clients persisted the raw English name. Project only
+                # after validating the stored name, never rewrite the manifest.
+                entry["name"] = delivery_name(Path(entry["name"]))
                 return entry, blob, info.st_mtime
         except (OSError, ValueError, RecursionError):
             return None

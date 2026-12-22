@@ -69,6 +69,10 @@ def build(version: str) -> tuple[bytes, dict]:
             )
         ):
             continue
+        if path == "skills/kxcz-mercury-bookkeeping/scripts/lib/excel-books.js":
+            # The signed 1.0.5 input stays immutable. Use the reviewed localized renderer.
+            add(path, (CONTENT / "skill-overrides" / path.removeprefix("skills/")).read_bytes())
+            continue
         add(path, base_file(path))
     accounting = next(s for s in spec["skills"] if s["id"] == ACCOUNTING)
     accounting["description"] = "按报告主体、期间与交易实质核对确认、计量、分录和披露。"

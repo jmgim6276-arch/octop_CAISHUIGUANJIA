@@ -189,3 +189,13 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
         assert hit == EXPERTS
     finally:
         db.close()
+
+
+def test_finance_expert_ships_chinese_workbook_renderer(taxdesk_content):
+    catalog, files = taxdesk_content
+    assert "kxcz-financial-analysis" in {e.id for e in catalog.experts}
+    renderer = files["skills/kxcz-mercury-bookkeeping/scripts/lib/excel-books.js"].decode()
+    for name in ("利润表", "资产负债表", "现金流量表", "交易明细"):
+        assert f'addWorksheet("{name}")' in renderer
+    assert 's.name === "Revenue"' in renderer
+    assert 'header: "金额", key: "amount"' in renderer

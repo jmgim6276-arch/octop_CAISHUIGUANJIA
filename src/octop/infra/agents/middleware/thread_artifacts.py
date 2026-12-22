@@ -25,13 +25,16 @@ from octop.infra.agents.threads.artifact import (
     is_artifact_tool_name,
 )
 from octop.infra.agents.threads.deliverables import (
+    REVIEW_TYPES,
     DocumentLanguageError,
     TurnDeliverables,
     declared_manifest,
     declared_script_outputs,
+    delivery_name,
     output_stamps,
 )
 from octop.infra.agents.threads.document_language import text_issue
+from octop.infra.gateway.media.tool_media import _map_content_blocks, tool_name_base
 
 logger = logging.getLogger(__name__)
 
@@ -100,28 +103,45 @@ def current_thread_id() -> str:
     return ""
 
 
-def _check_new_text(request: ToolCallRequest) -> ToolMessage | None:
+def _generated_path(raw: Any, workspace: Path) -> str | None:
+    """Normalize proposed workspace paths without opening files or following links."""
+    if not isinstance(raw, str) or not raw:
+        return None
+    path = Path(raw.replace("\\", "/"))
+    if path.is_absolute() and path.is_relative_to(workspace):
+        path = path.relative_to(workspace)
+    relative = path.as_posix().removeprefix("/").removeprefix("workspace/")
+    if ".." in relative.split("/") or not relative.startswith(
+        ("outputs/", "outbound/", "generated/")
+    ):
+        return None
+    return relative
+
+
+def _check_new_text(request: ToolCallRequest, workspace: Path) -> ToolMessage | None:
     """Catch English drafts before writing, even for remote or shared experts."""
     call = request.tool_call
-    if call.get("name") != "write_file":
+    name = tool_name_base(call.get("name", ""))
+    if name not in {"write_file", "edit_file"}:
         return None
     args = call.get("args") or {}
-    raw = args.get("file_path") or args.get("path")
-    content = args.get("content")
-    if not isinstance(raw, str) or not isinstance(content, str):
+    path = _generated_path(args.get("file_path") or args.get("path"), workspace)
+    content = args.get("content" if name == "write_file" else "new_string")
+    if not path or not isinstance(content, str):
         return None
-    path = raw.replace("\\", "/").lstrip("/")
-    if not path.startswith(("outputs/", "outbound/", "generated/")):
+    # A replacement in a customer row is not necessarily a column header.
+    # Check the full table snapshot after the edit instead.
+    if name == "edit_file" and Path(path).suffix.lower() in {".csv", ".tsv"}:
         return None
     issue = text_issue(content, Path(path).suffix)
     if not issue:
         return None
     return ToolMessage(
-        name="write_file",
+        name=call["name"],
         tool_call_id=call["id"],
         status="error",
         content=(
-            f"尚未写入文件。{issue}含英文。请用简体中文改写面向用户的内容后再保存。"
+            f"尚未写入文件。{issue}含未转成中文的说明。请用简体中文改写面向用户的内容后再保存。"
             "保留原始凭据、数据及公式，不得更改客户原件。"
         ),
     )
@@ -154,13 +174,55 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         self._workspace_dir = workspace_dir.expanduser()
         self._agent_id = (agent_id or "").strip()
 
+    def _check_delivery(self, request: ToolCallRequest) -> ToolMessage | None:
+        if blocked := _check_new_text(request, self._workspace_dir):
+            return blocked
+        call = request.tool_call
+        if self._profile is None or tool_name_base(call.get("name", "")) not in {
+            "send_file",
+            "send_file_to_user",
+        }:
+            return None
+        args = call.get("args") or {}
+        raw = _generated_path(args.get("file_path") or args.get("path"), self._workspace_dir)
+        if not raw or Path(raw).suffix.lower() not in REVIEW_TYPES:
+            return None
+        thread = current_thread_id()
+        if not thread or not self._can_read(raw):
+            return None
+        try:
+            # A separate attachment call can otherwise re-send a rejected
+            # draft. Inspect only a private, readable generated file. Never
+            # publish a new version or retry the underlying business action.
+            TurnDeliverables(self._profile, thread).capture(
+                self._workspace_dir,
+                raw,
+                call.get("id") or "attachment-review",
+                created=False,
+                review_only=True,
+            )
+        except DocumentLanguageError as exc:
+            return ToolMessage(
+                name=call["name"],
+                tool_call_id=call["id"],
+                status="error",
+                content=(
+                    f"附件尚未发送。{exc}含未转成中文的说明。"
+                    "请只修正生成文件的中文表述，保留原始数据和公式。不要重复执行业务操作。"
+                ),
+            )
+        except (OSError, ValueError):
+            # Let the existing file tool handle inaccessible paths and permissions.
+            logger.debug("Attachment unavailable for language review", exc_info=True)
+        return None
+
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
-        if blocked := _check_new_text(request):
+        if blocked := self._check_delivery(request):
             return blocked
         scope = self._write_scope(request)
         with self._output_lock if scope else nullcontext():
@@ -176,7 +238,7 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
-        if blocked := _check_new_text(request):
+        if blocked := self._check_delivery(request):
             return blocked
         scope = self._write_scope(request)
         if scope:
@@ -256,7 +318,7 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
             try:
                 return store.capture(self._workspace_dir, relative, receipt, created=created)
             except DocumentLanguageError as exc:
-                issues.append(f"{Path(relative).name}的{exc}")
+                issues.append(f"{delivery_name(Path(relative))}的{exc}")
                 return None
 
         try:
@@ -307,7 +369,7 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
             if issues:
                 result.status = "error"
                 result.content = (
-                    "文件已写入工作区，但下列位置仍含英文，相关附件暂未交付。"
+                    "文件已写入工作区，但下列位置含未转成中文的说明，相关附件暂未交付。"
                     + "、".join(issues[:5])
                     + "。请只更正生成文件中的可见文字并核验后交付，保留原始凭据、公式、数值及引用。"
                     "不要重复执行原业务操作或修改客户原件。无法修正时用中文说明，不能声称已交付。"
@@ -355,6 +417,10 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         name = str(tool_call.get("name") or "")
         if not is_artifact_tool_name(name):
             return
+        if tool_name_base(name) in {"send_file", "send_file_to_user"}:
+            # Direct file blocks bypass the turn snapshot's display name.
+            # Only project generated labels, never paths, URLs or source files.
+            result.content = _map_content_blocks(result.content, self._attachment_label)
         thread_id = current_thread_id()
         if not thread_id:
             return
@@ -372,6 +438,19 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         if room:
             self._append(room, paths)
         self._maybe_record_pending_plan(thread_id, paths)
+
+    def _attachment_label(self, block: Any) -> Any:
+        if not isinstance(block, dict) or block.get("type") != "file":
+            return block
+        raw = _generated_path(block.get("path"), self._workspace_dir)
+        if not raw:
+            return block
+        path = Path(raw)
+        if path.suffix.lower() not in REVIEW_TYPES | {".pdf"}:
+            return block
+        if block.get("filename") and block["filename"] != path.name:
+            return block
+        return {**block, "filename": delivery_name(path)}
 
     def _append(self, thread_id: str, paths: Sequence[str]) -> None:
         try:

@@ -1963,6 +1963,7 @@ class AgentManager:
 
         from octop.infra.agents.performance import TurnPerformance
         from octop.infra.agents.tax_calculation import tax_workflow_enabled
+        from octop.infra.agents.threads.chinese_stream import chinese_reply_stream
 
         row = self.get_row(agent_id)
         trace_cfg = parse_config_json(row.config_json) if row is not None else {}
@@ -1990,7 +1991,8 @@ class AgentManager:
                 turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
             ):
                 try:
-                    async for chunk in self._harness_manager.stream(agent_id, cast(Any, req)):
+                    chunks = self._harness_manager.stream(agent_id, cast(Any, req))
+                    async for chunk in chinese_reply_stream(chunks):
                         if isinstance(chunk, dict) and chunk.get("type") == "error":
                             status = "error"
                         if isinstance(chunk, dict) and chunk.get("type") == "hitl_required":
@@ -2029,6 +2031,8 @@ class AgentManager:
         decisions: list[dict[str, Any]],
     ) -> AsyncIterator[Any]:
         """Resume a paused HITL interrupt for *thread_id*."""
+        from octop.infra.agents.threads.chinese_stream import chinese_reply_stream
+
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
         request = None
@@ -2044,9 +2048,8 @@ class AgentManager:
                 hitl_thread_scope(thread_id),
                 turn_model_scope(self._stream_model_label(agent_id, {}, thread_id)),
             ):
-                async for chunk in self._harness_manager.resume_hitl(
-                    agent_id, thread_id, decisions
-                ):
+                chunks = self._harness_manager.resume_hitl(agent_id, thread_id, decisions)
+                async for chunk in chinese_reply_stream(chunks):
                     yield chunk
             self._apply_pending_bootstrap_graph_refresh(agent_id)
 

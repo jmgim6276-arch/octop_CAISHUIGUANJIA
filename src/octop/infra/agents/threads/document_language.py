@@ -6,72 +6,251 @@ import csv
 import io
 import re
 import zlib
+from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
-_TEXT = {".txt", ".md", ".csv"}
+_HTML = {".html", ".htm", ".xhtml"}
+_TEXT = _HTML | {".txt", ".md", ".markdown", ".csv", ".tsv"}
 _MIB = 1024 * 1024
 _LABEL = re.compile(
     r"\b(?:amount|analysis|appendix|assets|audit|balance|budget|checklist|conclusions?|costs?|credit|currency|"
     r"customers?|date|debit|description|expenses?|findings?|forecast|income|invoice|liabilities|"
     r"introduction|loss|name|notes?|overview|payments?|price|profit|quantity|recommendations?|reports?|results?|"
-    r"revenue|review|risks?|sales|status|summary|tax|total|transactions?)\b|\b(?:action plan|cash flow|due diligence|next steps)\b",
-    re.I,
+    r"actions?|approach|benefits?|breakdown|clients?|comments?|completed|contact|dashboard|details?|download|executive|"
+    r"guidance|highlights?|impact|important|insights?|instructions?|objectives?|pending|performance|priorities|progress|proposal|revenue|review|risks?|sales|status|summary|tax|total|transactions?)\b|\b(?:action plan|cash flow|due diligence|next steps)\b",
+    re.I | re.ASCII,
 )
 _PROSE = re.compile(
-    r"\b(?:the|this|these|our|your|we|you|are|was|were|is|should|must|will|has|have|for|from|to|with|and|of)\b",
-    re.I,
+    r"\b(?:the|this|these|that|your|our|we|you|are|was|were|is|should|must|will|has|have|"
+    r"for|from|to|with|and|of|as|been|can|cannot|could|do|not|if|please|check|ensure|"
+    r"provide|here|let|need|based|hello|thank|prepare|prepared|generated|attached|created|"
+    r"ready|successfully|recommended|verify|fix|submit|adjust|upload|update|improve)\b",
+    re.I | re.ASCII,
 )
 _LITERAL = re.compile(
-    r"(?:https?://|www\.)\S+|(?<![\w.+-])[\w.+-]+@[\w.-]+"
-    r"|(?<![a-z0-9_./-])[a-z0-9_./-]+\.[a-z]{2,}\b"
-    r"|(?<![a-z0-9_-])[a-z0-9]+(?:[-_][a-z0-9]+)+|`[^`]*`",
-    re.I,
+    r"(?:https?://|www\.)[^\s<>\u3400-\u9fff，。！？]+|\x60[^\x60\n]*\x60"
+    r"|(?<![a-z0-9_.+-])[\w.+-]{1,128}@[\w.-]{1,255}"
+    r"|(?<![a-z0-9_.-])[a-z0-9_./-]{1,256}\.[a-z]{2,12}\b"
+    r"|(?<![a-z0-9_-])[a-z0-9]+(?:[-_][a-z0-9]+)+"
+    r"|\b(?-i:(?:[A-Z][A-Za-z.&'-]*[ ,]+){1,8})(?:Ltd|LLC|Inc|Corp|GmbH|PLC|LLP)\b",
+    re.I | re.ASCII,
+)
+_SOURCE_COLUMN = re.compile(
+    r"原(?:始|文|件)|来稿|引文|客户(?:名(?:称)?|原话|意见|备注)?$|^备注$|公司名称|姓名|"
+    r"户名|单位名称|地址|人名|产品名称|型号|标识|编号|单号|备注原文|证据原文"
+)
+_LATIN_RUN = re.compile(r"[a-zA-ZÀ-ÖØ-öø-ÿ]+(?:[\s,;:'’/&().!?*-]+[a-zA-ZÀ-ÖØ-öø-ÿ]+)*")
+_WORD = re.compile(r"[a-zA-ZÀ-ÖØ-öø-ÿ]+")
+_NON_LATIN = re.compile(r"[\u0370-\u052f\u0590-\u06ff\u0900-\u097f\uac00-\ud7a3]+")
+_KANA = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
+_SOURCE_LINE = re.compile(r"^(?:客户(?:原文|原话)|引文|原文|原始(?:数据|凭据|记录))\s*[:：]")
+_CODE_LINE = re.compile(
+    r"^(?:[a-z_][a-z_0-9.]*\s*(?:=|\()|(?:def|class|import|from\s+\S+\s+import|const|var|let|function)\s+[\w.]+[ =(;:]|(?:SELECT|INSERT|UPDATE|CREATE)\s+\S.*\s+(?:FROM|INTO|SET|TABLE)\s)",
+    re.ASCII,
 )
 
 
-def _english(text: str, *, header: bool = False) -> bool:
-    text = text[:4096].strip()
-    if text.startswith("=") or not re.search(r"[A-Za-z]{2}", text):
+def _foreign_run(fragment: str, *, header: bool) -> bool:
+    words = _WORD.findall(fragment)
+    if not words or max(map(len, words)) < 2:
         return False
-    text = _LITERAL.sub(" ", text)
-    if re.search(r"\b(?:Ltd|LLC|Inc|Corp|GmbH)\b", text, re.I):
-        return False
-    words = re.findall(r"[a-zA-Z]{2,}", text)
-    if _LABEL.search(text) and (len(words) >= 2 or header):
+    if _LABEL.search(fragment) and (header or len(words) >= 2):
         return True
-    return len(words) >= 4 and bool(_PROSE.search(text))
+    if len(words) >= 2 and _PROSE.search(fragment):
+        return True
+    meaningful = [w for w in words if len(w) > 1 and not w.isupper()]
+    return (len(meaningful) >= 3 and any(w.islower() for w in meaningful)) or len(meaningful) >= 5
 
 
-def text_issue(text: str, suffix: str) -> str | None:
-    """Inspect authored text and column headers, not customer rows or code blocks."""
-    suffix = suffix.lower()
-    if suffix not in _TEXT or len(text) > 2 * _MIB or "\x00" in text:
+def _foreign(text: str, *, header: bool = False) -> bool:
+    text = text.strip()
+    if (
+        not text
+        or text.startswith("=")
+        or _SOURCE_LINE.match(text)
+        or _CODE_LINE.match(text, 0, 256)
+    ):
+        return False
+    for offset in range(0, len(text), 4096):
+        sample = _LITERAL.sub(" ", text[offset : offset + 4352])
+        if any(_foreign_run(m[0], header=header) for m in _LATIN_RUN.finditer(sample)):
+            return True
+        if len(_KANA.findall(sample)) >= 5:
+            return True
+        words = _NON_LATIN.findall(sample)
+        if len(words) >= 2 and sum(map(len, words)) >= 10:
+            return True
+    return False
+
+
+class _VisibleHTML(HTMLParser):
+    """Read visible prose and interface labels without loading linked resources."""
+
+    _skip = {"script", "style", "code", "pre", "kbd", "samp", "template", "noscript"}
+    _void = {
+        "br",
+        "hr",
+        "img",
+        "input",
+        "meta",
+        "link",
+        "source",
+        "area",
+        "base",
+        "col",
+        "wbr",
+        "embed",
+        "track",
+        "param",
+    }
+    _blocks = {
+        "html",
+        "title",
+        "body",
+        "div",
+        "p",
+        "li",
+        "dt",
+        "dd",
+        "tr",
+        "td",
+        "th",
+        "caption",
+        "figcaption",
+        "section",
+        "article",
+        "button",
+        "label",
+        "header",
+        "footer",
+        "aside",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "br",
+        "hr",
+        "text",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.hidden = ""
+        self.depth = 0
+        self.buffer: list[str] = []
+        self.issue: str | None = None
+
+    def flush(self) -> None:
+        if self.buffer and not self.issue and _foreign("".join(self.buffer), header=True):
+            self.issue = f"网页正文第{self.getpos()[0]}行"
+        self.buffer.clear()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.hidden:
+            if tag == self.hidden:
+                self.depth += 1
+            return
+        if tag in self._blocks:
+            self.flush()
+        values = dict(attrs)
+        style = re.sub(r"\s+", "", values.get("style") or "").lower()
+        if (
+            tag in self._skip
+            or "hidden" in values
+            or values.get("aria-hidden") == "true"
+            or "display:none" in style
+            or "visibility:hidden" in style
+        ):
+            if tag not in self._void:
+                self.hidden, self.depth = tag, 1
+            return
+        if not self.issue and any(
+            _foreign(values.get(key) or "", header=True)
+            for key in ("alt", "placeholder", "title", "aria-label")
+        ):
+            self.issue = f"网页说明第{self.getpos()[0]}行"
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.hidden:
+            if tag == self.hidden:
+                self.depth -= 1
+                if not self.depth:
+                    self.hidden = ""
+        elif tag in self._blocks:
+            self.flush()
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden and not self.issue:
+            self.buffer.append(data)
+
+
+def _table_issue(text: str, delimiter: str) -> str | None:
+    source: set[int] = set()
+    first = True
+    try:
+        for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+            if not any(cell.strip() for cell in row):
+                continue
+            if first:
+                if any(_foreign(cell, header=True) for cell in row):
+                    return "表格首行表头"
+                source = {i for i, cell in enumerate(row) if _SOURCE_COLUMN.search(cell.strip())}
+                first = False
+                continue
+            for i, value in enumerate(row):
+                if i not in source and _foreign(value):
+                    return "表格正文"
+    except csv.Error:
         return None
-    if suffix == ".csv":
-        try:
-            for row in csv.reader(io.StringIO(text)):
-                if any(field.strip() for field in row):
-                    return "表格首行表头" if any(_english(c, header=True) for c in row) else None
-        except csv.Error:
-            return None
-        return None
+    return None
+
+
+def prose_issue(text: str) -> str | None:
+    """Check authored Markdown and chat paragraphs. Return only a location, never content."""
     fence = ""
     for n, line in enumerate(io.StringIO(text), 1):
         line = line.strip()
-        if suffix == ".md":
-            if line.startswith(("```", "~~~")):
-                if not fence:
-                    fence = line[:3]
-                elif line.startswith(fence):
-                    fence = ""
-                continue
-            if fence or line.startswith(">"):
-                continue
-        if _english(line, header=line.startswith(("#", "|"))):
+        if line.startswith(("~~~", "```")):
+            if not fence:
+                fence = line[:3]
+            elif line.startswith(fence):
+                fence = ""
+            continue
+        if fence or line.startswith(">"):
+            continue
+        # A short chat status is prose. A raw cell can instead be a source-system value.
+        if re.fullmatch(
+            r"(?:hello|ready|done|confirmed|finished|processing|thanks|welcome|completed|approved|rejected|failed|success|pending|generating|loading|sorry|yes|no)[.?!…]*",
+            line.rsplit("：", 1)[-1].strip(),
+            re.I,
+        ):
+            return f"正文第{n}行"
+        if _foreign(line, header=line.startswith(("#", "|", "**"))):
             return f"正文第{n}行"
     return None
+
+
+def text_issue(text: str, suffix: str) -> str | None:
+    """Inspect an output document, excluding code, source columns and literal values."""
+    suffix = suffix.lower()
+    if suffix not in _TEXT or len(text) > 2 * _MIB or "\x00" in text:
+        return None
+    if suffix in {".csv", ".tsv"}:
+        return _table_issue(text, "," if suffix == ".csv" else "\t")
+    if suffix in _HTML:
+        parser = _VisibleHTML()
+        try:
+            parser.feed(text)
+            parser.close()
+            parser.flush()
+        except (AssertionError, ValueError):
+            return parser.issue
+        return parser.issue
+    return prose_issue(text)
 
 
 def _xml(book: ZipFile, name: str) -> ET.Element:
@@ -81,7 +260,19 @@ def _xml(book: ZipFile, name: str) -> ET.Element:
     raw = book.read(part)
     if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw or b"\0" in raw:
         raise ValueError
-    return ET.fromstring(raw.decode("utf-8-sig"))
+    # Bound traversal of attacker-controlled nesting and node counts as well as ZIP bytes.
+    parser = ET.iterparse(io.StringIO(raw.decode("utf-8-sig")), events=("start", "end"))
+    depth = 0
+    root: ET.Element | None = None
+    for count, (event, node) in enumerate(parser, 1):
+        if root is None:
+            root = node
+        depth += 1 if event == "start" else -1
+        if depth > 128 or count > 500_000:
+            raise ValueError
+    if root is None:
+        raise ValueError
+    return root
 
 
 def _runs(element: ET.Element) -> str:
@@ -97,10 +288,11 @@ def _workbook_issue(book: ZipFile) -> str | None:
     if rels in book.namelist():
         targets = {rel.get("Id"): rel.get("Target", "") for rel in _xml(book, rels)}
     seen: set[str] = set()
+    checked: set[tuple[int, bool]] = set()
     for index, sheet in enumerate(_xml(book, "xl/workbook.xml").iterfind(".//{*}sheet"), 1):
         if sheet.get("state", "visible") != "visible":
             continue
-        if _english(sheet.get("name", ""), header=True):
+        if _foreign(sheet.get("name", ""), header=True):
             return f"第{index}张工作表名称"
         ref = next((v for k, v in sheet.attrib.items() if k.endswith("}id")), None)
         name = targets.get(ref, f"worksheets/sheet{index}.xml")
@@ -108,29 +300,41 @@ def _workbook_issue(book: ZipFile) -> str | None:
             continue
         key = name.lstrip("/") if name.startswith("/") else "xl/" + name
         if key in seen:
-            return None
+            continue
         seen.add(key)
         root = _xml(book, key)
+        source: set[str] = set()
+        first = True
         for n, row in enumerate(root.iterfind(".//{*}row"), 1):
-            if n > 5:
-                break
             if row.get("hidden") in {"1", "true"}:
                 continue
             for col, cell in enumerate(row.iterfind("{*}c"), 1):
-                if col > 256:
-                    break
                 if cell.find("{*}f") is not None:
                     continue
                 value = cell.findtext("{*}v", "") or ""
+                column = cell.get("r", "").rstrip("0123456789") or str(col)
+                if not first and column in source:
+                    continue
                 if cell.get("t") == "s":
                     pos = int(value)
-                    value = shared[pos] if 0 <= pos < len(shared) else ""
+                    if not 0 <= pos < len(shared):
+                        continue
+                    value = shared[pos]
+                    if first and _SOURCE_COLUMN.search(value[:256].strip()):
+                        source.add(column)
+                    # Repeated references must not multiply the scan cost of a long string.
+                    if (pos, first) in checked:
+                        continue
+                    checked.add((pos, first))
                 elif cell.get("t") == "inlineStr":
                     value = _runs(cell)
                 elif cell.get("t") != "str":
                     continue
-                if _english(value, header=n == 1):
+                if first and cell.get("t") != "s" and _SOURCE_COLUMN.search(value.strip()):
+                    source.add(column)
+                if _foreign(value, header=first):
                     return f"第{index}张工作表第{n}行"
+            first = False
     return None
 
 
@@ -142,23 +346,45 @@ def _office_issue(book: ZipFile, suffix: str) -> str | None:
         or sum(p.file_size for p in parts) > 16 * _MIB
     ):
         return None
-    if suffix == ".xlsx":
-        return _workbook_issue(book)
+    if suffix == ".xlsx" and (issue := _workbook_issue(book)):
+        return issue
     for part in parts:
         name = part.filename
-        if suffix == ".docx" and re.fullmatch(r"word/(?:document|header\d+|footer\d+)\.xml", name):
+        if suffix == ".docx" and re.fullmatch(
+            r"word/(?:document|header\d+|footer\d+|footnotes|endnotes)\.xml", name
+        ):
             section = "页眉" if "header" in name else "页脚" if "footer" in name else "正文"
         elif suffix == ".pptx" and (
             match := re.fullmatch(r"ppt/slides/slide([0-9]{1,4})\.xml", name)
         ):
             section = f"幻灯片第{match[1]}页"
+        elif suffix == ".pptx" and re.fullmatch(r"ppt/notesSlides/notesSlide\d+\.xml", name):
+            section = "演讲者备注"
+        elif re.fullmatch(r"(?:word|ppt|xl)/charts/chart\d+\.xml", name):
+            section = "图表"
+        elif re.fullmatch(
+            r"(?:word|ppt|xl)/(?:comments/|threadedComments/)?(?:comments?|threadedComment)\d*\.xml",
+            name,
+        ):
+            section = "批注"
+        elif suffix == ".xlsx" and re.fullmatch(r"xl/drawings/drawing\d+\.xml", name):
+            section = "文本框"
         else:
             continue
         root = _xml(book, name)
+        if section == "图表":
+            # Read series/title labels, never the underlying cached customer categories.
+            for tx in root.iterfind(".//{*}tx"):
+                if any(_foreign(v.text or "", header=True) for v in tx.iterfind(".//{*}v")):
+                    return section
+        if section == "批注":
+            for entry in root.iterfind(".//{*}text"):
+                if _foreign("".join(entry.itertext()), header=True):
+                    return section
         if root.get("show") in {"0", "false"}:
             continue
         for n, p in enumerate(root.iterfind(".//{*}p"), 1):
-            if p.find(".//{*}vanish") is None and _english(_runs(p), header=True):
+            if p.find(".//{*}vanish") is None and _foreign(_runs(p), header=True):
                 return f"{section}第{n}段"
     return None
 
@@ -180,6 +406,15 @@ def document_issue(path: Path, suffix: str) -> str | None:
         if suffix in {".docx", ".xlsx", ".pptx"} and path.stat().st_size <= 8 * _MIB:
             with ZipFile(path) as book:
                 return _office_issue(book, suffix)
-    except (OSError, ValueError, LookupError, RuntimeError, BadZipFile, ET.ParseError, zlib.error):
+    except (
+        OSError,
+        ValueError,
+        LookupError,
+        RuntimeError,
+        BadZipFile,
+        ET.ParseError,
+        zlib.error,
+        EOFError,
+    ):
         return None
     return None
