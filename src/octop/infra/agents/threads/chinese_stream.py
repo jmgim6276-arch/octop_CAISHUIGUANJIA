@@ -6,7 +6,7 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
-from octop.infra.agents.threads.document_language import prose_issue
+from octop.infra.agents.threads.document_language import localize_comparisons, prose_issue
 
 # Detect even a single letter: providers routinely split a word across many deltas.
 # This is only a buffering decision; the full prose policy preserves literal data.
@@ -79,7 +79,7 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
         if event is None:
             return None
         held = "".join(pending)
-        text = final if final is not None else sent + held
+        text = localize_comparisons(final if final is not None else sent + held)
         pending.clear()
         # A broken connection can cut off an English word before it forms a
         # detectable sentence. Never release that incomplete draft as a reply.

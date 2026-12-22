@@ -217,6 +217,7 @@ function ChatPageInner() {
   const {
     activeAgentId,
     agents,
+    archivedAgents,
     setActiveAgent,
     refresh: refreshAgents,
     loading: agentsLoading,
@@ -224,8 +225,11 @@ function ChatPageInner() {
   const resolvedAgentId = routeAgentId || activeAgentId;
   const hitlEnabled = useHitlEnabled(resolvedAgentId);
   const activeAgent = useMemo(
-    () => agents.find((a) => a.agent_id === resolvedAgentId) ?? null,
-    [agents, resolvedAgentId],
+    () =>
+      agents.find((a) => a.agent_id === resolvedAgentId) ??
+      archivedAgents?.find((a) => a.agent_id === routeAgentId) ??
+      null,
+    [agents, archivedAgents, routeAgentId, resolvedAgentId],
   );
   const agentChatReady = isAgentChatReady(activeAgent?.state, activeAgent);
   const trajectoryEnabled =
@@ -276,7 +280,7 @@ function ChatPageInner() {
     ? t("chat.agentProfile.openTeam")
     : t("chat.agentProfile.open");
   const ProfileIcon = isTeamChat ? Users : GraduationCap;
-  const noAgents = !agentsLoading && agents.length === 0;
+  const noAgents = !agentsLoading && agents.length === 0 && !activeAgent;
 
   // Sidebar only lists "enabled" experts (harness running). Stopped / failed
   // experts are hidden so the nav stays focused on agents that can actually
@@ -337,10 +341,10 @@ function ChatPageInner() {
   }, [fetchAllSessions, activeThreadId]);
 
   useEffect(() => {
-    if (routeAgentId && routeAgentId !== activeAgentId) {
+    if (!agentsLoading && routeAgentId && routeAgentId !== activeAgentId) {
       setActiveAgent(routeAgentId);
     }
-  }, [routeAgentId, activeAgentId, setActiveAgent]);
+  }, [agentsLoading, routeAgentId, activeAgentId, setActiveAgent]);
 
   // Agent profile is agent-scoped — close when switching between two agents.
   const prevProfileAgentRef = useRef(resolvedAgentId);

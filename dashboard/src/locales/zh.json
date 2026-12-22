@@ -1131,6 +1131,10 @@
       "proactive": "主动推送"
     },
     "myExperts": "我的专家",
+    "history": "历史专家",
+    "historyHint": "这些专家已退出公司预置名单。原有对话和文件仍可查看。查看工作区文件前，请先启用相应专家。",
+    "historyThreads": "查看原对话",
+    "historyFiles": "工作区文件",
     "expertLibrary": "内置专家",
     "expertMarket": "专家市场",
     "viewCard": "卡片",

@@ -307,12 +307,16 @@ class WorkspaceContent:
             detached.update(personal.keys())
             transaction = uuid.uuid4().hex
             entries = []
+            # The backup key is the digest within this transaction. Keep a journal
+            # entry for each mount, but durably write identical bytes only once.
+            backed_up: set[str] = set()
             for path, before, after in changes:
                 before_hash = digest_optional(before)
-                if before is not None:
+                if before is not None and before_hash is not None and before_hash not in backed_up:
                     await asyncio.to_thread(
-                        atomic_bytes, self.root / "backups" / transaction / str(before_hash), before
+                        atomic_bytes, self.root / "backups" / transaction / before_hash, before
                     )
+                    backed_up.add(before_hash)
                 entries.append(
                     {"path": path, "before": before_hash, "after": digest_optional(after)}
                 )
@@ -333,11 +337,17 @@ class WorkspaceContent:
                 assert shared_source is not None
                 await asyncio.to_thread(workspace.resources.prepare, shared_source, shared_files)
 
-            async def change_batch(batch: list[tuple[str, bytes | None, bytes | None]]) -> None:
-                paths = [path for path, _, _ in batch]
-                before_files = await _read_files(workspace, paths)
-                if any(before_files[path] != before for path, before, _ in batch):
+            async def check_batch(
+                batch: list[tuple[str, bytes | None, bytes | None]], *, after: bool
+            ) -> None:
+                files = await _read_files(workspace, [path for path, _, _ in batch])
+                if any(files[path] != (new if after else old) for path, old, new in batch):
+                    if after:
+                        raise ContentError("workspace content write failed")
                     raise ContentError("workspace changed while updating")
+
+            async def change_batch(batch: list[tuple[str, bytes | None, bytes | None]]) -> None:
+                await check_batch(batch, after=False)
                 # Large upgrades can retire thousands of shared skill resources.
                 # Journal each path as before, but mask public files once per batch.
                 hidden: set[str] = set()
@@ -360,13 +370,43 @@ class WorkspaceContent:
                         await workspace.adelete(path)
                     else:
                         await workspace.aupload_bytes(path, after)
-                after_files = await _read_files(workspace, paths)
-                if any(after_files[path] != after for path, _, after in batch):
-                    raise ContentError("workspace content write failed")
+                await check_batch(batch, after=True)
+
+            async def retire_shared(shared: SharedWorkspace, start: int, stop: int) -> bool:
+                resources = shared.resources
+                keys = [shared.system_rel(path) for path, _, _ in changes[start:stop]]
+                (snapshot,) = await _complete_batch(
+                    [asyncio.to_thread(resources.retirement_snapshot, keys)]
+                )
+                if snapshot is None:
+                    return False
+                for index in range(start, stop, 8):
+                    await check_batch(changes[index : index + 8], after=False)
+                await _complete_batch(
+                    [asyncio.to_thread(resources.retire_shared_files, keys, snapshot)]
+                )
+                for index in range(start, stop, 8):
+                    await check_batch(changes[index : index + 8], after=True)
+                return True
 
             try:
-                for offset in range(0, len(changes), 8):
-                    await _complete_batch([change_batch(changes[offset : offset + 8])])
+                offset = 0
+                while offset < len(changes):
+                    # Coalesce only contiguous, deletion-only batches. Keep all file IO
+                    # at eight paths; only the atomic overlay metadata write is shared.
+                    stop = offset
+                    if isinstance(workspace, SharedWorkspace):
+                        while stop < min(len(changes), offset + 128) and all(
+                            new is None for _, _, new in changes[stop : stop + 8]
+                        ):
+                            stop += 8
+                        if stop > offset + 8 and await retire_shared(workspace, offset, stop):
+                            offset = stop
+                            continue
+                    stop = max(offset + 8, stop)
+                    for start in range(offset, stop, 8):
+                        await _complete_batch([change_batch(changes[start : start + 8])])
+                    offset = stop
                 if not defer_commit:
                     await self._commit(workspace)
             except BaseException:

@@ -257,8 +257,11 @@ export default function WorkspaceDrawer({
   const { modal, message } = App.useApp();
   const isMobile = useIsMobile();
   const timeZone = useServerTimezone();
-  const { agents } = useAgent();
-  const activeAgent = agents.find((a) => a.agent_id === agentId) ?? null;
+  const { agents, archivedAgents } = useAgent();
+  const activeAgent =
+    agents.find((a) => a.agent_id === agentId) ??
+    archivedAgents?.find((a) => a.agent_id === agentId) ??
+    null;
   const workspaceReady = isAgentChatReady(activeAgent?.state);
 
   const [treeData, setTreeData] = useState<TreeDataNode[]>([]);

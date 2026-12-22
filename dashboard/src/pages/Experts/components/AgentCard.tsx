@@ -316,6 +316,7 @@ export const AgentCard = memo(function AgentCard({
   const isOwner = agent.is_owner !== false;
   const user = useCurrentUser();
   const canUseTasks =
+    !agent.company_archived &&
     userCan(user, "experts") &&
     chatReady &&
     !isRemoteShadowAgent(agent) &&
@@ -477,7 +478,18 @@ export const AgentCard = memo(function AgentCard({
 
         {/* Footer actions */}
         <div className={styles.agentCard2Footer}>
-          {isOwner && (
+          {agent.company_archived && isOwner && (
+            <button
+              type="button"
+              className={styles.personalize}
+              disabled={!chatReady}
+              title={!chatReady ? t("workspace.requiresRunning") : undefined}
+              onClick={() => setWorkspaceDrawerOpen(true)}
+            >
+              {t("experts.historyFiles")}
+            </button>
+          )}
+          {!agent.company_archived && isOwner && (
             <>
               <AgentMoreActions
                 buttonClassName={styles.personalize}
@@ -597,7 +609,20 @@ export const AgentCard = memo(function AgentCard({
             </>
           )}
 
-          {chatReady ? (
+          {agent.company_archived ? (
+            <button
+              type="button"
+              className={styles.agentCard2ChatBtn}
+              style={{ color: accent, borderColor: `${accent}55` }}
+              onClick={() =>
+                navigate(
+                  "/conversations?agent=" + encodeURIComponent(agent.agent_id),
+                )
+              }
+            >
+              {t("experts.historyThreads")}
+            </button>
+          ) : chatReady ? (
             <button
               className={styles.agentCard2ChatBtn}
               style={{ color: accent, borderColor: `${accent}55` }}

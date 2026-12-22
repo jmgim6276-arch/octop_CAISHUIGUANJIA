@@ -24,6 +24,7 @@ import { Input, Spin, Tabs, Segmented, Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import {
+  Archive,
   BookOpen,
   GraduationCap,
   LayoutGrid,
@@ -68,7 +69,7 @@ import { isOwnedExpert, ownedExperts } from "../../utils/sharedExpert";
 import { apiErrorMessage } from "../../utils/apiError";
 import styles from "./index.module.less";
 
-type TabKey = "my" | "teams" | "library" | "market";
+type TabKey = "my" | "teams" | "library" | "market" | "history";
 type ViewMode = "card" | "table";
 const VIEW_STORAGE_KEY = "octop:experts-view";
 
@@ -115,7 +116,7 @@ export default function ExpertsPage() {
   const { t, i18n } = useTranslation();
   const lang: "zh" | "en" = i18n.language?.startsWith("zh") ? "zh" : "en";
   const isMobile = useIsMobile();
-  const { agents, refresh: refreshAgents } = useAgent();
+  const { agents, archivedAgents = [], refresh: refreshAgents } = useAgent();
   const currentUser = useCurrentUser();
 
   const canManagePublished = useCallback(
@@ -139,6 +140,10 @@ export default function ExpertsPage() {
     }
     return "my";
   });
+  useEffect(() => {
+    if (activeTab === "history" && archivedAgents.length === 0)
+      setActiveTab("my");
+  }, [activeTab, archivedAgents.length]);
   const { viewMode, setViewMode, showCardView } = useCardTableView(
     loadViewMode(),
   );
@@ -875,6 +880,37 @@ export default function ExpertsPage() {
             ),
             children: marketContent,
           },
+          ...(archivedAgents.length
+            ? [
+                {
+                  key: "history",
+                  label: (
+                    <TabLabel icon={Archive}>{t("experts.history")}</TabLabel>
+                  ),
+                  children: (
+                    <>
+                      <p className={styles.gridCount}>
+                        {t("experts.historyHint")}
+                      </p>
+                      <div className={styles.cardGrid}>
+                        {archivedAgents.map((agent) => (
+                          <AgentCard
+                            key={agent.agent_id}
+                            agent={agent}
+                            iconName={agent.icon_name}
+                            iconUrl={agent.icon_url}
+                            accentColor={agent.color}
+                            onEdit={() => setEditAgent(agent)}
+                            onDeleted={handleDeleted}
+                            onStateChange={handleStateChange}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
 

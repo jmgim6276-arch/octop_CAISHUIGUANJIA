@@ -181,3 +181,78 @@ async def test_stale_comparison_discarded_after_concurrent_install(installer, mo
     monkeypatch.setattr(updates, "download_service", AsyncMock())
     with pytest.raises(ContentError, match="installed version changed"):
         await updates.changes(1, "binding", "1.0.2")
+
+
+async def test_signed_roster_archives_only_retired_bindings_and_keeps_access(desktop, source):
+    from octop.api.routers.agents import router as agents_router
+
+    http, app, server, publisher, requests = desktop
+    app.include_router(agents_router, prefix="/api/agents")
+    metadata = source / "catalog.json"
+    original = parse_json(metadata.read_bytes())
+    old = ["kxcz-audit", "kxcz-cross-border-tax"]
+    common = [f"current-{n}" for n in range(6)]
+    new = [f"added-{n}" for n in range(6)]
+
+    def issue(ids, version):
+        template = original["experts"][0]
+        records = [dict(template, id=k, name=k) for k in ids]
+        metadata.write_bytes(canonical_json(dict(original, experts=records)))
+        publish(publisher, source, version)
+
+    issue(old + common, "1.0.1")
+    login_result = (await login(http)).json()
+    headers = {"Authorization": "Bearer " + login_result["access_token"]}
+    uid = login_result["user"]["id"]
+    installer = updates_for(server).installer
+    registry = installer.manager
+
+    async def listing(query=""):
+        result = await http.get("/api/agents" + query, headers=headers)
+        assert result.status_code == 200, result.text
+        return {item["name"]: item for item in result.json()}
+
+    previous = await listing()
+    assert set(previous) == set(old + common)
+    aid = previous[old[0]]["agent_id"]
+    workspace = registry.workspace_for_agent(aid)
+    await workspace.aupload_bytes("inbound/retain.txt", b"preserved")
+    issue(common + new, "1.0.2")
+    assert await listing() == previous  # server head alone is not the local roster
+    result = await http.post(
+        "/api/content-updates/install", json={"version": "1.0.2"}, headers=headers
+    )
+    assert result.status_code == 200, result.text
+    bindings = installer.state()
+    requests.clear()
+    assert set(await listing()) == set(common + new)
+    history = await listing("?include_archived=true")
+    assert len(history) == 14
+    assert {k for k, v in history.items() if v.get("company_archived")} == set(old)
+    assert history[old[0]]["agent_id"] == aid and registry.get_row(aid).enabled
+    assert (await http.get(f"/api/agents/{aid}", headers=headers)).status_code == 200
+    assert await workspace.adownload_bytes("inbound/retain.txt") == b"preserved"
+    assert installer.state() == bindings and requests == []
+
+    # A personal expert using the same template must not become archived.
+    server.services.agent_repo.create(
+        agent_id="PRIVATE", user_id=uid, name="personal", template_name=old[0]
+    )
+    assert set(await listing()) == {*common, *new, "personal"}
+    assert (await http.get("/api/agents?include_archived=true")).status_code == 401
+    # Missing or damaged evidence must not silently hide user work.
+    manifest = installer.root / "cache/releases/1.0.2/source/catalog.json"
+    signed = manifest.read_bytes()
+    manifest.write_bytes(canonical_json(dict(original, experts=[])))
+    assert len(await listing()) == 15
+    manifest.write_bytes(signed)
+    # A restore both reactivates the original IDs and retains newer personal copies.
+    restored = await http.post(
+        "/api/content-updates/restore",
+        json={"version": "1.0.1", "expected_current_version": "1.0.2"},
+        headers=headers,
+    )
+    assert restored.status_code == 200, restored.text
+    after = await listing()
+    assert len(after) == 15 and after[old[0]]["agent_id"] == aid
+    assert installer.state()["users"][str(uid)]["experts"][new[0]]["personal_copy"]

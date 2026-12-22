@@ -1,10 +1,15 @@
 """Shared company bytes, private writes and normal shell execution use real IO."""
 
+import asyncio
+import os
+import threading
+from pathlib import Path
+
 import pytest
 from octop_harness.backends import resolve_backend
 
 from octop.infra.backend.windows_paths import install_windows_long_paths
-from octop.infra.content.catalog import sha256
+from octop.infra.content.catalog import ContentError, sha256
 from octop.infra.content.shared_workspace import shared_workspace
 from tests.unit.test_company_content_client import cache_fixture, release  # noqa: F401
 from tests.unit.test_company_content_install import installer_fixture  # noqa: F401
@@ -48,6 +53,42 @@ async def test_reads_and_listing_do_not_copy_public_files(view):
     assert any(row["path"].endswith("example") for row in listing.entries or [])
     assert not (workspace.workspace_dir / ".kxcz/skills/example/SKILL.md").exists()
     assert source.joinpath("instructions.md").read_text("utf-8") == "company instructions"
+
+
+async def test_each_shared_read_uses_only_the_bytes_it_verified(view, monkeypatch):
+    workspace, source = view
+    original = source / "instructions.md"
+    path = "skills/example/SKILL.md"
+    key = workspace.system_rel(path)
+    stamp = original.stat()
+    raw_read = Path.read_bytes
+    reads = []
+
+    def observe(file):
+        if file.name == original.name:
+            reads.append(file)
+        return raw_read(file)
+
+    monkeypatch.setattr(Path, "read_bytes", observe)
+    assert await workspace.adownload_bytes(path) == b"company instructions"
+    assert len(reads) == 1
+    assert workspace.backend.download_files([key])[0].content == b"company instructions"
+    assert len(reads) == 2
+    # Equal length and file timestamps must never bypass digest verification.
+    original.write_bytes(b"altered instructions")
+    os.utime(original, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    for action in (
+        lambda: workspace.download_bytes(path),
+        lambda: workspace.backend.download_files([key]),
+        lambda: workspace.resources.materialize(key),
+    ):
+        with pytest.raises(ContentError, match="shared company resource changed"):
+            action()
+    assert not (workspace.workspace_dir / key).exists()
+    original.write_bytes(b"company instructions")
+    workspace.resources.materialize(key)
+    assert len(reads) == 6
+    assert (workspace.workspace_dir / key).read_bytes() == b"company instructions"
 
 
 async def test_personal_edit_and_delete_never_change_shared_source(view):
@@ -114,6 +155,120 @@ async def test_retired_shared_resources_recover_from_interrupted_batch(view, tmp
     assert not (store.root / "pending.json").exists()
     assert await workspace.adownload_bytes(inputs[0]) == (source / "instructions.md").read_bytes()
     assert await workspace.adownload_bytes(inputs[1]) == (source / "run.py").read_bytes()
+
+
+@pytest.fixture
+async def retiring(view, tmp_path, source, cache):
+    from octop.infra.content.workspace_update import WorkspaceContent
+
+    workspace, _ = view
+    key, cached = cache
+    names = [f"old-{i:02}.md" for i in range(24)]
+    skill = source / "skills/test-skill"
+    for name in names:
+        (skill / name).write_bytes(name.encode())
+    old = release(source, key, cached)
+    store = WorkspaceContent(tmp_path / "control")
+    await store.apply(
+        workspace,
+        old,
+        "tax-expert",
+        shared_source=cached.release_root(old.catalog.version) / "source",
+    )
+    for name in names:
+        (skill / name).unlink()
+    new = release(source, key, cached, "1.0.1")
+    return workspace, store, new, [f"skills/测试技能/{name}" for name in names]
+
+
+async def test_contiguous_shared_retirements_publish_once_and_recover_every_path(
+    retiring, monkeypatch
+):
+    from octop.infra.content import shared_workspace as shared
+
+    workspace, store, new, paths = retiring
+    writes = []
+    write = shared.atomic_json
+
+    def observe(path, value):
+        writes.append(path)
+        write(path, value)
+
+    monkeypatch.setattr(shared, "atomic_json", observe)
+    await store.apply(workspace, new, "tax-expert", defer_commit=True)
+    assert writes == [workspace.resources.path]
+    for path in paths:
+        assert await workspace.adownload_bytes(path) is None
+    await store.recover(workspace)
+    for path in paths:
+        assert await workspace.adownload_bytes(path) == Path(path).name.encode()
+
+
+async def test_late_private_copy_in_prior_batch_aborts_shared_retirement(retiring, monkeypatch):
+    workspace, store, new, paths = retiring
+    read = workspace.adownload_bytes
+    visits = 0
+
+    async def add_private_copy(path):
+        nonlocal visits
+        data = await read(path)
+        if path == paths[8]:
+            visits += 1
+            if visits == 2:
+                # Same bytes as the old source. A digest check alone cannot see this copy.
+                await workspace.aupload_bytes(paths[0], b"old-00.md")
+        return data
+
+    monkeypatch.setattr(workspace, "adownload_bytes", add_private_copy)
+    with pytest.raises(ContentError, match="workspace changed while updating"):
+        await store.apply(workspace, new, "tax-expert", defer_commit=True)
+    assert (workspace.workspace_dir / workspace.system_rel(paths[0])).read_bytes() == b"old-00.md"
+    assert not workspace.resources.data()["deleted"]
+    assert not (store.root / "pending.json").exists()
+
+
+async def test_cancelled_shared_retirement_drains_write_then_recovers(retiring, monkeypatch):
+    workspace, store, new, paths = retiring
+    resources = workspace.resources
+    before = store.state()
+    original = resources.retire_shared_files
+    started, resume = threading.Event(), threading.Event()
+
+    def pause(keys, snapshot):
+        started.set()
+        assert resume.wait(10)
+        original(keys, snapshot)
+
+    monkeypatch.setattr(resources, "retire_shared_files", pause)
+    operation = asyncio.create_task(store.apply(workspace, new, "tax-expert"))
+    try:
+        assert await asyncio.to_thread(started.wait, 10)
+        operation.cancel()
+        await asyncio.sleep(0)
+        assert not operation.done()
+    finally:
+        resume.set()
+        await asyncio.gather(operation, return_exceptions=True)
+    assert operation.cancelled()
+    assert store.state() == before
+    assert not (store.root / "pending.json").exists()
+    for path in paths:
+        assert await workspace.adownload_bytes(path) == Path(path).name.encode()
+
+
+def test_shared_retirement_rechecks_mapping_even_with_unchanged_timestamp(view):
+    from octop.infra.content.storage import atomic_json
+
+    workspace, _ = view
+    resources = workspace.resources
+    keys = [workspace.system_rel("skills/example/run.py")]
+    snapshot = resources.retirement_snapshot(keys)
+    assert snapshot is not None
+    stamp = resources.path.stat()
+    atomic_json(resources.path, {**snapshot, "deleted": [keys[0]]})
+    os.utime(resources.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    with pytest.raises(ContentError, match="workspace changed while updating"):
+        resources.retire_shared_files(keys, snapshot)
 
 
 async def test_initial_expert_skills_are_references_and_survive_updates(installer, source, cache):

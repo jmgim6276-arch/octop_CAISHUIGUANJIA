@@ -15,7 +15,7 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
-from octop.infra.agents.threads.document_language import prose_issue
+from octop.infra.agents.threads.document_language import localize_comparisons, prose_issue
 
 _RULE = (
     "统一交付规则：所有专家和子任务面向用户的内容只用简体中文。"
@@ -25,6 +25,11 @@ _RULE = (
     "新建文件名用中文，保留真实扩展名。文档正文、目录、页眉页脚、工作表名、表头、图表、图例和批注均用中文。"
     "引用外文时用中文转述，不得篡改原始数据、专有标识、链接目标或来源。"
     "工具参数、代码、格式、公式和机器字段保持有效。"
+    "比较数字时用“比”“高于”“低于”等中文表达。"
+    "交付的文件必须独立完整，不能只在聊天里给出结论。核对两边的单位、金额、正负号和差额方向。"
+    "有汇总或比较要求的表格须在表内列明总体合计、整体比例或方案差额等所求结果，标注计算口径。"
+    "核对多项明细与一项总数时，先合计同口径明细，再与对应总数比较。不得将每个分项逐一减去总数。"
+    "写入新文本或表格时优先直接使用文件写入工具，不为创建输出目录或写入普通文本而运行命令。"
     "遵守权限和审批，交付前用可用工具核验成品并修正残留外文，可复用本轮有效核验结果。"
     "不能核验时如实说明，不得谎称通过。"
 )
@@ -79,14 +84,20 @@ _DATA = re.compile(
 )
 
 
-def _candidate(request: ModelRequest[Any], response: ModelResponse[Any]) -> AIMessage | None:
+def _prepare_reply(
+    request: ModelRequest[Any], response: ModelResponse[Any]
+) -> tuple[ModelResponse[Any], AIMessage | None]:
     # Do not translate agent state, machine schemas or tool parameters.
     if request.response_format is not None or response.structured_response is not None:
-        return None
+        return response, None
     if len(response.result) != 1 or not isinstance(response.result[0], AIMessage):
-        return None
+        return response, None
     reply = response.result[0]
-    return reply if reply.text and prose_issue(reply.text) else None
+    text = localize_comparisons(reply.text)
+    if text != reply.text:
+        reply = _replace_text(reply, text)
+        response = replace(response, result=[reply])
+    return response, reply if text and prose_issue(text) else None
 
 
 def _replace_text(reply: AIMessage, text: str) -> AIMessage:
@@ -125,15 +136,16 @@ def _finish(
     text = "正在处理。" if reply.tool_calls else _UNAVAILABLE
     if rewrite and len(rewrite.result) == 1 and isinstance(rewrite.result[0], AIMessage):
         other = rewrite.result[0]
+        revised = localize_comparisons(other.text)
         if (
-            other.text.strip()
+            revised.strip()
             and not other.tool_calls
             and not other.invalid_tool_calls
-            and not prose_issue(other.text)
-            and re.search(r"[\u3400-\u9fff]", other.text)
-            and Counter(_DATA.findall(reply.text)) == Counter(_DATA.findall(other.text))
+            and not prose_issue(revised)
+            and re.search(r"[\u3400-\u9fff]", revised)
+            and Counter(_DATA.findall(reply.text)) == Counter(_DATA.findall(revised))
         ):
-            text = other.text
+            text = revised
         # The company queue keeps separate per-call receipts, including after
         # fallback. Keep both calls in local message totals as well.
         if other.usage_metadata:
@@ -152,8 +164,7 @@ class ChineseOutputMiddleware(AgentMiddleware[Any, Any]):
         self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
     ) -> ModelResponse[Any]:
         request = _with_rule(request)
-        response = handler(request)
-        reply = _candidate(request, response)
+        response, reply = _prepare_reply(request, handler(request))
         if reply is None:
             return response
         rewrite = None
@@ -173,8 +184,7 @@ class ChineseOutputMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
         request = _with_rule(request)
-        response = await handler(request)
-        reply = _candidate(request, response)
+        response, reply = _prepare_reply(request, await handler(request))
         if reply is None:
             return response
         rewrite = None

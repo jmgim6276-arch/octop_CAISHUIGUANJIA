@@ -60,7 +60,7 @@ function parseFilters(params: URLSearchParams) {
 
 export default function Conversations() {
   const { t } = useTranslation();
-  const { agents } = useAgent();
+  const { agents, archivedAgents } = useAgent();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const filters = parseFilters(params);
@@ -76,7 +76,10 @@ export default function Conversations() {
     () => new Map(agents.map((a) => [a.agent_id, a])),
     [agents],
   );
-  const selectedAgent = filters.agent ? byAgent.get(filters.agent) : undefined;
+  const selectedAgent = filters.agent
+    ? byAgent.get(filters.agent) ??
+      archivedAgents?.find((a) => a.agent_id === filters.agent)
+    : undefined;
   const customerName =
     filters.customer &&
     rows[0]?.customer_names[rows[0].customer_ids.indexOf(filters.customer)];

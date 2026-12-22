@@ -6,6 +6,7 @@ import csv
 import io
 import re
 import zlib
+from collections.abc import Iterator
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -50,6 +51,33 @@ _CODE_LINE = re.compile(
     r"^(?:[a-z_][a-z_0-9.]*\s*(?:=|\()|(?:def|class|import|from\s+\S+\s+import|const|var|let|function)\s+[\w.]+[ =(;:]|(?:SELECT|INSERT|UPDATE|CREATE)\s+\S.*\s+(?:FROM|INTO|SET|TABLE)\s)",
     re.ASCII,
 )
+_GAP = r"[ \t\u00a0\u3000]"
+_VALUE = (
+    r"(?>[+−-]?[0-9]{1,18}(?:,[0-9]{3}){0,6}(?:\.[0-9]{1,12})?"
+    rf"(?:{_GAP}*(?:[%％]|[万亿]?元))?)"
+)
+# Consume literals before looking for a connector. Refuse embedded identifiers
+# such as A50VS20 and 50VS20, and leave both numbers and their spacing untouched.
+_COMPARISON = re.compile(
+    _LITERAL.pattern
+    + rf"|(?<![0-9],)(?<![a-z0-9_./+-])({_VALUE}{_GAP}*)(?<![0-9])vs\.?"
+    + rf"(?={_GAP}*{_VALUE}(?![a-z0-9_%％/+-]|\.[a-z0-9]))",
+    re.I | re.ASCII,
+)
+
+
+def _comparison_line(line: str) -> str:
+    if "vs" not in line.lower():
+        return line
+    text = line.strip()
+    if (
+        text.startswith(("=", "{"))
+        or _SOURCE_LINE.match(text)
+        or _CODE_LINE.match(text, 0, 256)
+        or re.match(r"^(?:原始输入|原始文本|用户原话|用户原文|客户提供)\s*[:：]", text)
+    ):
+        return line
+    return _COMPARISON.sub(lambda m: m[0] if m[1] is None else m[1] + "对比", line)
 
 
 def _foreign_run(fragment: str, *, header: bool) -> bool:
@@ -73,6 +101,8 @@ def _foreign(text: str, *, header: bool = False) -> bool:
         or _CODE_LINE.match(text, 0, 256)
     ):
         return False
+    if _comparison_line(text) != text:
+        return True
     for offset in range(0, len(text), 4096):
         sample = _LITERAL.sub(" ", text[offset : offset + 4352])
         if any(_foreign_run(m[0], header=header) for m in _LATIN_RUN.finditer(sample)):
@@ -209,19 +239,33 @@ def _table_issue(text: str, delimiter: str) -> str | None:
     return None
 
 
-def prose_issue(text: str) -> str | None:
-    """Check authored Markdown and chat paragraphs. Return only a location, never content."""
+def _prose_lines(text: str) -> Iterator[tuple[str, bool]]:
     fence = ""
-    for n, line in enumerate(io.StringIO(text), 1):
-        line = line.strip()
+    for raw in io.StringIO(text):
+        line = raw.strip()
         if line.startswith(("~~~", "```")):
             if not fence:
                 fence = line[:3]
             elif line.startswith(fence):
                 fence = ""
+            yield raw, False
+        else:
+            yield raw, not fence and not line.startswith(">")
+
+
+def localize_comparisons(text: str) -> str:
+    """Normalize an authored reply locally, without translating customer files or quotes."""
+    if "vs" not in text.lower():
+        return text
+    return "".join(_comparison_line(line) if prose else line for line, prose in _prose_lines(text))
+
+
+def prose_issue(text: str) -> str | None:
+    """Check authored Markdown and chat paragraphs. Return only a location, never content."""
+    for n, (line, prose) in enumerate(_prose_lines(text), 1):
+        if not prose:
             continue
-        if fence or line.startswith(">"):
-            continue
+        line = line.strip()
         # A short chat status is prose. A raw cell can instead be a source-system value.
         if re.fullmatch(
             r"(?:hello|ready|done|confirmed|finished|processing|thanks|welcome|completed|approved|rejected|failed|success|pending|generating|loading|sorry|yes|no)[.?!…]*",

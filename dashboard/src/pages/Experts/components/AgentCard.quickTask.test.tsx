@@ -34,7 +34,8 @@ vi.mock("../../Chat/hooks/useExpertQuickCards", () => ({
 }));
 vi.mock("./iconForName", () => ({ ExpertIcon: () => null }));
 vi.mock("../../Agent/Workspace/components/WorkspaceDrawer", () => ({
-  default: () => null,
+  default: ({ agentId, open }: { agentId: string; open: boolean }) =>
+    open ? "workspace-" + agentId : null,
 }));
 vi.mock("../../../components/MbtiPersonaTag", () => ({ default: () => null }));
 vi.mock("../../Chat/components/RemoteExpertHint", () => ({
@@ -80,6 +81,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("opens original conversations and workspace without offering new task shortcuts in history", () => {
+  show({ company_archived: true });
+  expect(screen.queryByText("Check")).toBeNull();
+  fireEvent.click(screen.getByText("experts.historyFiles"));
+  expect(screen.getByText("workspace-target")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("experts.historyThreads"));
+  expect(mocks.navigate).toHaveBeenCalledWith("/conversations?agent=target");
+  expect(mocks.select).not.toHaveBeenCalled();
+});
 describe("expert shortcut draft protection", () => {
   it("cancels without selecting a new agent or overwriting a customer's existing draft", () => {
     show();

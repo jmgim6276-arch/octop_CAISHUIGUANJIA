@@ -1131,6 +1131,10 @@
       "proactive": "Proactive Push"
     },
     "myExperts": "My Experts",
+    "history": "Archived experts",
+    "historyHint": "These experts are no longer part of the company catalog. Their conversations and files are still available. Start an expert to access its workspace files.",
+    "historyThreads": "View conversations",
+    "historyFiles": "Workspace files",
     "expertLibrary": "Built-in Experts",
     "expertMarket": "Expert Market",
     "viewCard": "Cards",

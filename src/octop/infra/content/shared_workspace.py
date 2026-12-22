@@ -43,6 +43,11 @@ class SharedResources:
         return content_path(raw.lstrip("/"))
 
     def source(self, key: str) -> Path | None:
+        verified = self.verified_source(key)
+        return verified[0] if verified is not None else None
+
+    def verified_source(self, key: str) -> tuple[Path, bytes] | None:
+        """Return exactly the bytes checked on this access. Never cache verified content."""
         try:
             relative = self.relative(key)
         except ContentError:
@@ -58,9 +63,10 @@ class SharedResources:
         path = root / content_path(entry["path"])
         if path.is_symlink() or path.is_junction() or not path.resolve().is_relative_to(root):
             raise ContentError("shared resource escaped its verified source")
-        if sha256(path.read_bytes()) != entry["sha256"]:
+        data = path.read_bytes()
+        if sha256(data) != entry["sha256"]:
             raise ContentError("shared company resource changed")
-        return path
+        return path, data
 
     def private_path(self, key: str) -> Path:
         path = self.workspace / self.relative(key)
@@ -107,6 +113,34 @@ class SharedResources:
                 self._stamp = None
             return set(hidden)
 
+    def retirement_snapshot(self, keys: list[str]) -> dict[str, Any] | None:
+        """Only coalesce masks when every path belongs exclusively to the public overlay."""
+        with self._lock:
+            state = self.data()
+            files = state.get("files", {})
+            deleted = set(state.get("deleted", []))
+            if any(
+                key not in files or key in deleted or self.private_path(key).exists()
+                for key in keys
+            ):
+                return None
+            return state
+
+    def retire_shared_files(self, keys: list[str], snapshot: dict[str, Any]) -> None:
+        """Publish one mask or fail closed. Never fall back to deleting a private copy."""
+        with self._lock:
+            # The preflight may span several read batches. Check the persisted mapping
+            # independently of the metadata cache, then check every private path again.
+            if (
+                parse_json(self.path.read_bytes()) != snapshot
+                or self.retirement_snapshot(keys) != snapshot
+            ):
+                raise ContentError("workspace changed while updating")
+            deleted = set(snapshot.get("deleted", []))
+            deleted.update(keys)
+            atomic_json(self.path, {**snapshot, "deleted": sorted(deleted)})
+            self._stamp = None
+
     def materialize(self, key: str | None = None) -> None:
         """Copy only the requested subtree; private edits always take precedence."""
         with self._lock:
@@ -118,14 +152,14 @@ class SharedResources:
                     and not relative.startswith(prefix.rstrip("/") + "/")
                 ):
                     continue
-                source = self.source(relative)
-                if source is not None:
+                verified = self.verified_source(relative)
+                if verified is not None:
                     target = self.private_path(relative)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     # Exclusive create protects an external edit that raced preparation.
                     try:
                         with target.open("xb") as output:
-                            output.write(source.read_bytes())
+                            output.write(verified[1])
                     except FileExistsError:
                         pass
 
@@ -163,11 +197,11 @@ class SharedBackend(BackendProtocol):
 
         result = []
         for path in paths:
-            source = self.resources.source(path)
-            if source is None:
+            verified = self.resources.verified_source(path)
+            if verified is None:
                 result.extend(self.inner.download_files([path]))
             else:
-                result.append(FileDownloadResponse(path=path, content=source.read_bytes()))
+                result.append(FileDownloadResponse(path=path, content=verified[1]))
         return result
 
     async def adownload_files(self, paths: list[str]) -> Any:
@@ -310,6 +344,14 @@ class SharedWorkspace(BackendWorkspace):
     @property
     def resources(self) -> SharedResources:
         return cast(SharedBackend, self.backend).resources
+
+    def download_bytes(self, path: str) -> bytes | None:
+        # Match the harness's first choice exactly. Leave private files and legacy
+        # fallback order to the harness instead of reopening a verified public path.
+        verified = self.resources.verified_source(self._read_fragments(path)[0])
+        if verified is not None:
+            return verified[1]
+        return super().download_bytes(path)
 
     def exists(self, path: str) -> bool:
         key = self.system_rel(path).strip("/")

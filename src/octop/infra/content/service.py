@@ -14,12 +14,12 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
 
 from .bundle import read_bounded
-from .catalog import ContentError, parse_json
+from .catalog import ContentError, parse_json, sha256
 from .changes import ContentChanges
 from .client import ReleaseCache
 from .download import ContentDownload
 from .install import ContentInstaller
-from .release import MAX_ARCHIVE_BYTES, verify_descriptor, version_tuple
+from .release import MAX_ARCHIVE_BYTES, MAX_MANIFEST_BYTES, verify_descriptor, version_tuple
 from .runtime import bundle_capabilities, capabilities, trusted_keys
 
 logger = logging.getLogger(__name__)
@@ -92,30 +92,66 @@ class ContentUpdates:
             await self.flush_receipt(download, user.id, session)
             return user, session
 
-    async def download_service(self) -> ContentDownload:
-        accounts = self.services.company_client
-        trust = self.services.config.company_content_trust_file
-        if accounts is None or not trust:
-            raise OctopError(ErrorCode.COMPANY_CONTENT_INVALID, "content updates not configured")
+    def _release_cache(self, trust: str, supported: set[str]) -> ReleaseCache:
         path = Path(trust)
         if not path.is_absolute():
             path = self.services.paths.root / path
-        keys = await asyncio.to_thread(trusted_keys, path)
-        bundle = self.services.config.company_content_bundle_dir
-        supported = (
-            await asyncio.to_thread(bundle_capabilities, Path(bundle), capabilities)
-            if bundle
-            else await asyncio.to_thread(capabilities)
-        )
-        cache = ReleaseCache(
+        return ReleaseCache(
             self.installer.root / "cache",
-            keys,
+            trusted_keys(path),
             app_version=__version__,
             capabilities=supported,
             public_root=(
                 self.installer.public_root / "cache" if self.installer.public_root else None
             ),
         )
+
+    def archived_experts(self) -> set[tuple[int, str]]:
+        """Read-only projection. Never retire by display name, template or local files."""
+        trust = self.services.config.company_content_trust_file
+        if not trust:
+            return set()
+        try:
+            active = self.installer.packages.version()
+            if not active:
+                return set()
+            # Trust only the installed signed roster, not a newer download or server head.
+            # Listing agents must not probe runtimes, re-stage a ZIP or touch workspaces.
+            cache = self._release_cache(trust, set())
+            root = cache.release_root(active)
+            signed = verify_descriptor(
+                read_bounded(root / "release.json", 16_384), cache.trusted_keys
+            ).release
+            raw = read_bounded(root / "source" / "catalog.json", MAX_MANIFEST_BYTES)
+            if signed.version != active or sha256(raw) != signed.catalog_sha256:
+                return set()
+            current = {e["id"] for e in parse_json(raw)["experts"]}
+            return {
+                (int(uid), binding["agent_id"])
+                for uid, owner in self.installer.state()["users"].items()
+                if owner.get("version") == active
+                for expert_id, binding in owner["experts"].items()
+                if expert_id not in current
+                and binding.get("installed") is True
+                and not binding.get("personal_copy")
+            }
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # An unavailable cache must not hide previously accessible work.
+            logger.warning("Company expert archive status unavailable")
+            return set()
+
+    async def download_service(self) -> ContentDownload:
+        accounts = self.services.company_client
+        trust = self.services.config.company_content_trust_file
+        if accounts is None or not trust:
+            raise OctopError(ErrorCode.COMPANY_CONTENT_INVALID, "content updates not configured")
+        bundle = self.services.config.company_content_bundle_dir
+        supported = (
+            await asyncio.to_thread(bundle_capabilities, Path(bundle), capabilities)
+            if bundle
+            else await asyncio.to_thread(capabilities)
+        )
+        cache = await asyncio.to_thread(self._release_cache, trust, supported)
         return ContentDownload(accounts, cache)
 
     async def flush_receipt(self, download: ContentDownload, user_id: int, session: str) -> bool:
