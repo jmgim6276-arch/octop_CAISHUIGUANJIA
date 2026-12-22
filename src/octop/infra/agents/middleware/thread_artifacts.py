@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -31,6 +32,40 @@ from octop.infra.agents.threads.deliverables import (
 )
 
 logger = logging.getLogger(__name__)
+
+_MAX_VERIFIED_TEXT_BYTES = 256 * 1024
+
+
+def _verified_text_chars(entry: dict[str, str], content: Any) -> int | None:
+    """Count non-whitespace only when the captured bytes match the proposed text."""
+    if (
+        Path(entry["path"]).suffix.lower() not in {".md", ".txt"}
+        or not isinstance(content, str)
+        or not 0 < len(content) <= _MAX_VERIFIED_TEXT_BYTES
+    ):
+        return None
+    try:
+        data = content.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if len(data) > _MAX_VERIFIED_TEXT_BYTES:
+        return None
+    # Compare the existing snapshot digest in memory. Do not strip, add a
+    # trailing newline, or treat standalone CR as a newline conversion.
+    digest = entry["digest"]
+    if hashlib.sha256(data).hexdigest() != digest:
+        lf = data.replace(b"\r\n", b"\n")
+        if b"\r" in lf or b"\n" not in lf:
+            return None
+        crlf = lf.replace(b"\n", b"\r\n")
+        if not any(
+            candidate != data
+            and len(candidate) <= _MAX_VERIFIED_TEXT_BYTES
+            and hashlib.sha256(candidate).hexdigest() == digest
+            for candidate in (lf, crlf)
+        ):
+            return None
+    return sum(not c.isspace() for c in content) or None
 
 
 class ArtifactThreadStore(Protocol):
@@ -213,6 +248,10 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                             entries.append(saved)
                         if saved and tool in {"write_file", "edit_file"}:
                             result.additional_kwargs["kxcz_verified_output"] = relative.lstrip("/")
+                            if tool == "write_file":
+                                content = (request.tool_call.get("args") or {}).get("content")
+                                if count := _verified_text_chars(saved, content):
+                                    result.additional_kwargs["kxcz_verified_chars"] = count
             elif request.tool_call["name"] == "run_tax_calculation":
                 payload = json.loads(result.content) if isinstance(result.content, str) else None
                 if isinstance(payload, dict) and payload.get("status") == "completed":

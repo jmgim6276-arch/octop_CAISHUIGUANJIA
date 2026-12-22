@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
@@ -50,6 +51,60 @@ def _request(name: str, args: dict[str, Any] | None = None) -> MagicMock:
     req = MagicMock()
     req.tool_call = {"name": name, "args": args or {}, "id": "tc1"}
     return req
+
+
+@pytest.mark.parametrize(
+    ("tool", "suffix", "requested", "written", "status", "chars"),
+    [
+        ("write_file", ".md", "# 毛利率\n **28%**。\t", "# 毛利率\n **28%**。\t", "success", 12),
+        ("write_file", ".TXT", "甲\n乙　丙", "甲\r\n乙　丙", "success", 3),
+        ("write_file", ".txt", "a\r\nb", "a\nb", "success", 2),
+        ("write_file", ".txt", "a\rb", "a\nb", "success", None),
+        ("write_file", ".md", "x", "x\n", "success", None),
+        ("write_file", ".md", "a b", "ab", "success", None),
+        ("write_file", ".md", "A", "B", "success", None),
+        ("write_file", ".md", "a", "a", "error", None),
+        ("write_file", ".md", None, "a", "success", None),
+        ("write_file", ".md", " \t\n", " \t\n", "success", None),
+        ("write_file", ".csv", "a", "a", "success", None),
+        ("edit_file", ".md", "a", "a", "success", None),
+        pytest.param(
+            "write_file", ".md", "汉" * 90000, "汉" * 90000, "success", None, id="utf8-over-budget"
+        ),
+    ],
+)
+def test_verified_character_count_uses_snapshot(
+    tmp_path: Path, tool, suffix, requested, written, status, chars
+):
+    ws = _ws(tmp_path)
+    path = f"outputs/报告{suffix}"
+    (ws / "outputs").mkdir(parents=True)
+    mw = ThreadArtifactsMiddleware(thread_repo=_FakeThreads(), workspace_dir=ws, profile=tmp_path)
+    req = _request(tool, {"file_path": path, "content": requested})
+
+    def save(_):
+        (ws / path).write_bytes(written.encode("utf-8"))
+        return ToolMessage(content="done", tool_call_id="tc1", status=status)
+
+    with patch(
+        "octop.infra.agents.middleware.thread_artifacts.current_thread_id", return_value="one"
+    ):
+        saved = mw.wrap_tool_call(req, save)
+    assert isinstance(saved, ToolMessage)
+    assert saved.additional_kwargs.get("kxcz_verified_chars") == chars
+    if status == "success":
+        assert saved.additional_kwargs["kxcz_verified_output"] == path
+        assert saved.artifact["kxcz_deliverables"][0]["path"] == path
+    else:
+        assert "kxcz_verified_output" not in saved.additional_kwargs
+    if chars is None:
+        assert "kxcz_verified_chars" not in saved.additional_kwargs
+    else:
+        assert type(saved.additional_kwargs["kxcz_verified_chars"]) is int
+        assert saved.additional_kwargs == {
+            "kxcz_verified_output": path,
+            "kxcz_verified_chars": chars,
+        }
 
 
 def test_is_artifact_tool_name() -> None:

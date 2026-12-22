@@ -3932,20 +3932,23 @@ class AgentManager:
         if agent is None:
             return req
         from octop.infra.agents.middleware.fiscal_context import install_protection, work_budget
+        from octop.infra.agents.middleware.turn_policy import configure_turn
 
         ref = self._stream_model_label(agent_id, req, str(req.get("thread_id") or ""))
         if not ref:
             ref = self.resolve_fallback_model_ref() or ""
         model_id = ref.rsplit("/", 1)[-1]
         messages = req.get("messages") or []
-        task = ""
+        content: Any = None
         for message in reversed(messages):
             if isinstance(message, dict) and message.get("role") == "user":
-                task = str(message.get("content") or "")
+                content = message.get("content")
                 break
             if getattr(message, "type", "") == "human":
-                task = str(message.content)
+                content = message.content
                 break
+        task = str(content or "")
+        configure_turn(req, ref, content)
         from octop.infra.agents.settings.runtime_limits import agent_max_input_tokens
 
         output = agent_model_settings(agent_cfg).get("max_tokens", 0)
@@ -4212,9 +4215,6 @@ class AgentManager:
         )
         if financial_expert:
             from octop.infra.agents.invoice_reconciliation import build_invoice_tool
-            from octop.infra.agents.middleware.financial_report import FinancialReportMiddleware
-
-            agent_middleware.append(FinancialReportMiddleware())
 
             merged_tools.append(build_invoice_tool(ws, document_policy))
 
@@ -4242,21 +4242,24 @@ class AgentManager:
 
         system_prompt = row.system_prompt
         memory: tuple[str, ...] | None = None
-        if not team_host and not bootstrap_marker_exists(ws):
+        bootstrapped = not team_host and bootstrap_marker_exists(ws)
+        if not team_host and not bootstrapped:
             system_prompt = None
             memory = ()
         elif not team_host and fixed_vat:
             system_prompt = (system_prompt or "") + (
                 "\nFixed VAT pilot workflow: honor the expert's business-guide requirements first. "
-                "Read COMMON.md and 资料清单.md once, then tools/wuwen/税费计算-wuwen/SKILL.md "
-                "with read_file using these exact relative paths. Do not use glob/ls to rediscover them unless a read fails. "
+                "Reuse this turn's successful guide reads. Read missing COMMON.md and 资料清单.md, "
+                "then tools/wuwen/税费计算-wuwen/SKILL.md via read_file using those exact relative paths. "
+                "Do not use glob/ls to rediscover them unless a read fails. "
                 "No separate todo list is needed for a single calculation. "
                 "For fully specified standard domestic general VAT goods/services calculations, then use "
                 "run_tax_calculation. It validates the calculation-resource versions, computes, saves and "
                 "rereads the files in one call; this satisfies the output-file readback requirement. "
                 "After a completed result do not duplicate calculation, shell/help calls or file readbacks; "
                 "the gateway delivers its files as download attachments, so do not call send_file_to_user again. "
-                "Answer directly with the returned figures and files. Supply only established "
+                "Answer concisely from the receipt with key figures, warnings and the policy verification boundary. "
+                "Include full paths and other details only when requested. Supply only established "
                 "taxpayer identity, method, period, tax-inclusive status, category, amount and applicable rate; "
                 "ask once for missing facts. Do not invent user facts or apply this path to relief, exemptions "
                 "or other special schemes. Resource hashes verify the installed version, not current legal "
@@ -4265,7 +4268,7 @@ class AgentManager:
                 "For unsupported scope use the existing full skill."
             )
 
-        if not team_host and bootstrap_marker_exists(ws) and financial_expert:
+        if bootstrapped and financial_expert:
             system_prompt = (system_prompt or "") + (
                 "\n对于已上传发票台账的逐行价税核对和逐期汇总，优先用 reconcile_invoice_ledger，"
                 "传入用户上传路径和要求的 outputs Markdown 路径。成功回执已核对金额且已回读终版，"
@@ -4275,6 +4278,20 @@ class AgentManager:
                 "无新疑点无需反复读回文件、扫描目录、调用浏览器或发起联网检索。"
                 "任务要求外部依据、时效核验或提供的数据有缺口时，继续按业务要求核实。"
             )
+
+        if (
+            bootstrapped
+            and manifest_id.startswith("kxcz-")
+            and not row.is_shared
+            and isinstance(backend, dict)
+            and backend.get("virtual_mode") is True
+        ):
+            from octop.infra.agents.middleware.expert_guides import guide_middleware
+            from octop.infra.agents.middleware.financial_report import FinancialReportMiddleware
+
+            agent_middleware.append(FinancialReportMiddleware(restrict_tools=financial_expert))
+            if guide := guide_middleware(manifest_id, system_prompt or ""):
+                agent_middleware.append(guide)
 
         mcp_server_configs: dict[str, Any] = {}
         if not team_host:
@@ -4420,6 +4437,20 @@ class AgentManager:
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
         applied = self._apply_team_host_config(applied, row)
+        if not team_host:
+            from octop.infra.agents.middleware.turn_policy import TurnPolicyMiddleware, reader_spec
+            from octop.infra.company_accounts.model_client import COMPANY_PROVIDER
+
+            reader_model = ""
+            if (applied.default_model or "").startswith(COMPANY_PROVIDER + "/") and "task" not in (
+                applied.tools_disabled or ()
+            ):
+                reader_model = str(applied.default_model)
+                applied = replace(applied, subagents=[*(applied.subagents or []), reader_spec()])
+            applied = replace(
+                applied,
+                middleware=[*(applied.middleware or []), TurnPolicyMiddleware(reader_model)],
+            )
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None
         )

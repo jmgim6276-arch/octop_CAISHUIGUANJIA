@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from octop.api.deps import current_user, get_server
 from octop.api.routers.company_accounts import bearer, service
+from octop.infra.company_accounts.model_quotas import QuotaResult, lookup_quota
 from octop.infra.company_accounts.models import CompanyCatalog, CompanyModels
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.errors import ErrorCode, OctopError
@@ -360,6 +361,27 @@ async def overview(
     include_keys: bool = True,
 ) -> Any:
     return svc.overview(actor, include_keys=include_keys)
+
+
+@router.get(
+    "/company-models/quotas",
+    response_model=QuotaResult,
+    summary="Read Beijing Model Studio rate limits for a published model (operator only)",
+    description=(
+        "Authority administrators only. Uses a dedicated server credential on demand. "
+        "The status reports lookup failures without forwarding provider errors. "
+        "Returns configured limits, not consumption, balances or remaining tokens."
+    ),
+)
+async def quotas(
+    response: Response,
+    model: str = Query(min_length=1, max_length=160, description="Exact published model ID"),
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> QuotaResult:
+    response.headers["Cache-Control"] = "no-store"
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        return await lookup_quota(svc, actor, model, client=client)
 
 
 @router.post(

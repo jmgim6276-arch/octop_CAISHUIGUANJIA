@@ -8,16 +8,20 @@ so parallel compilation workers never exchange their agents' owners.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Iterator
 from contextvars import ContextVar
-from typing import Any
+from dataclasses import replace
+from typing import Any, ClassVar
 
 from octop_harness import HarnessAgentManager
 from octop_harness.llm.factory import ChatModelFactory
 from openai import AsyncOpenAI, OpenAI
 from pydantic import SecretStr
 
+from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.middleware.token_quota import configurable_user_id
+from octop.infra.agents.providers.company_throttle import CompanyCall, ModelPressure
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, ModelCredential
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -25,11 +29,16 @@ from octop.infra.errors import ErrorCode, OctopError
 
 class CompanyCredentialResolver:
     def __init__(
-        self, services: SharedServices, loop: asyncio.AbstractEventLoop, owner_id: int | None
+        self,
+        services: SharedServices,
+        loop: asyncio.AbstractEventLoop,
+        owner_id: int | None,
+        pressure: ModelPressure | None = None,
     ) -> None:
         self.services = services
         self.loop = loop
         self.owner_id = owner_id
+        self.pressure = pressure or ModelPressure()
 
     def user_id(self) -> int:
         user_id = configurable_user_id()
@@ -78,12 +87,70 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
     base = type(original)
 
     class CredentialModel(base):  # type: ignore[misc, valid-type]
+        # The SDK boundary owns a single retry budget and keeps the approved provider.
+        _company_managed_call: ClassVar[bool] = True
+
+        def _new_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
+            limit = (
+                kwargs.get("max_completion_tokens")
+                or kwargs.get("max_tokens")
+                or getattr(self, "max_tokens", None)
+            )
+            messages = args[0] if args else kwargs.get("messages", ())
+            needs_image = any(
+                isinstance(getattr(message, "content", None), list)
+                and any(
+                    isinstance(block, dict)
+                    and block.get("type") in {"image_url", "image", "input_image"}
+                    for block in message.content
+                )
+                for message in messages
+            )
+            # Only estimate when a throttled call would cross to a smaller or
+            # unprofiled model. Keep successful requests on the fast path.
+            size: int | None = None
+
+            def input_bound() -> int:
+                nonlocal size
+                if size is None:
+                    size = len(
+                        json.dumps(
+                            kwargs.get("tools", []), ensure_ascii=False, default=str
+                        ).encode()
+                    )
+                    for message in messages:
+                        size += len(str(message).encode()) + 16
+                return size
+
+            extra = kwargs.get("extra_body") or getattr(self, "extra_body", None) or {}
+            return CompanyCall(
+                self.model_name,
+                resolver.pressure,
+                max_output=limit or 0,
+                needs_image=needs_image,
+                input_bound=input_bound,
+                needs_thinking_options="enable_thinking" in extra or "thinking_budget" in extra,
+            )
+
+        def _sync_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
+            call = self._new_call(args, kwargs)
+            if call.pressure.cooling(call.model):
+                call.prefer_ready(resolver.resolve_sync(call.model))
+            return call
+
+        async def _async_call(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CompanyCall:
+            call = self._new_call(args, kwargs)
+            if call.pressure.cooling(call.model):
+                call.prefer_ready(await resolver.resolve(resolver.user_id(), call.model))
+            return call
+
         def _resolved(
-            self, credential: ModelCredential, upstream: Any, *, asynchronous: bool
+            self, credential: ModelCredential, upstream: Any, *, model: str, asynchronous: bool
         ) -> Any:
             prefix = "async_" if asynchronous else ""
             return self.model_copy(
                 update={
+                    "model_name": model,
                     "openai_api_key": credential.api_key,
                     "openai_api_base": credential.base_url,
                     f"root_{prefix}client": upstream,
@@ -92,45 +159,58 @@ def credential_model(original: Any, resolver: CompanyCredentialResolver) -> Any:
             )
 
         def _generate(self, *args: Any, **kwargs: Any) -> Any:
-            credential = resolver.resolve_sync(self.model_name)
-            with OpenAI(
-                api_key=credential.api_key.get_secret_value(),
-                base_url=credential.base_url,
-                max_retries=0,
-            ) as upstream:
-                resolved = self._resolved(credential, upstream, asynchronous=False)
-                return super(CredentialModel, resolved)._generate(*args, **kwargs)
+            call = self._sync_call(args, kwargs)
+            while True:
+                call.wait()
+                credential = resolver.resolve_sync(call.model)
+                with call.attempt(), OpenAI(**call.options(credential)) as upstream:
+                    resolved = self._resolved(
+                        credential, upstream, model=call.model, asynchronous=False
+                    )
+                    return super(CredentialModel, resolved)._generate(*args, **kwargs)
 
         def _stream(self, *args: Any, **kwargs: Any) -> Iterator[Any]:
-            credential = resolver.resolve_sync(self.model_name)
-            with OpenAI(
-                api_key=credential.api_key.get_secret_value(),
-                base_url=credential.base_url,
-                max_retries=0,
-            ) as upstream:
-                resolved = self._resolved(credential, upstream, asynchronous=False)
-                yield from super(CredentialModel, resolved)._stream(*args, **kwargs)
+            call = self._sync_call(args, kwargs)
+            while True:
+                call.wait()
+                credential = resolver.resolve_sync(call.model)
+                with call.attempt(), OpenAI(**call.options(credential)) as upstream:
+                    resolved = self._resolved(
+                        credential, upstream, model=call.model, asynchronous=False
+                    )
+                    for chunk in super(CredentialModel, resolved)._stream(*args, **kwargs):
+                        call.emitted = True
+                        yield chunk
+                    return
 
         async def _agenerate(self, *args: Any, **kwargs: Any) -> Any:
-            credential = await resolver.resolve(resolver.user_id(), self.model_name)
-            async with AsyncOpenAI(
-                api_key=credential.api_key.get_secret_value(),
-                base_url=credential.base_url,
-                max_retries=0,
-            ) as upstream:
-                resolved = self._resolved(credential, upstream, asynchronous=True)
-                return await super(CredentialModel, resolved)._agenerate(*args, **kwargs)
+            call = await self._async_call(args, kwargs)
+            while True:
+                await call.await_slot()
+                credential = await resolver.resolve(resolver.user_id(), call.model)
+                with call.attempt():
+                    async with AsyncOpenAI(**call.options(credential)) as upstream:
+                        resolved = self._resolved(
+                            credential, upstream, model=call.model, asynchronous=True
+                        )
+                        return await super(CredentialModel, resolved)._agenerate(*args, **kwargs)
 
         async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-            credential = await resolver.resolve(resolver.user_id(), self.model_name)
-            async with AsyncOpenAI(
-                api_key=credential.api_key.get_secret_value(),
-                base_url=credential.base_url,
-                max_retries=0,
-            ) as upstream:
-                resolved = self._resolved(credential, upstream, asynchronous=True)
-                async for chunk in super(CredentialModel, resolved)._astream(*args, **kwargs):
-                    yield chunk
+            call = await self._async_call(args, kwargs)
+            while True:
+                await call.await_slot()
+                credential = await resolver.resolve(resolver.user_id(), call.model)
+                with call.attempt():
+                    async with AsyncOpenAI(**call.options(credential)) as upstream:
+                        resolved = self._resolved(
+                            credential, upstream, model=call.model, asynchronous=True
+                        )
+                        async for chunk in super(CredentialModel, resolved)._astream(
+                            *args, **kwargs
+                        ):
+                            call.emitted = True
+                            yield chunk
+                        return
 
     # model_construct avoids rebuilding SDK clients. No credential is stored here.
     instance = CredentialModel.model_construct(
@@ -178,6 +258,7 @@ class CompanyHarnessManager(HarnessAgentManager):
         self._company_parent_factory: ChatModelFactory | None = None
         super().__init__(**kwargs)
         self.company_services = services
+        self.company_pressure = ModelPressure()
         self.company_loop = asyncio.get_running_loop()
 
     @property
@@ -194,11 +275,23 @@ class CompanyHarnessManager(HarnessAgentManager):
             return super()._register_agent(config, **kwargs)
         metadata = kwargs.get("metadata") or {}
         resolver = CompanyCredentialResolver(
-            self.company_services, self.company_loop, metadata.get("user_id")
+            self.company_services, self.company_loop, metadata.get("user_id"), self.company_pressure
         )
         scoped = CompanyChatModelFactory(parent, resolver, agent_config=config)
         token = self._company_factory_scope.set(scoped)
         try:
+            # The runtime initially builds AUTO routing before it knows this
+            # registration's owner. Backups need the same resolver as the primary.
+            if getattr(config, "middleware", None):
+                config = replace(
+                    config,
+                    middleware=[
+                        item.with_model_factory(scoped.get_chat_model)
+                        if isinstance(item, SafeModelFailoverMiddleware)
+                        else item
+                        for item in config.middleware
+                    ],
+                )
             entry = super()._register_agent(config, **kwargs)
             entry.agent._owns_model_factory = True
             return entry

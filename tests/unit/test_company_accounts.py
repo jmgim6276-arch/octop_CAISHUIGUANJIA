@@ -475,6 +475,35 @@ async def test_members_can_exceed_four_and_reenable_without_seat_collision(autho
     assert all(m["enabled"] for m in members)
 
 
+async def test_company_model_quotas_require_authority_operator_and_catalog(authority, monkeypatch):
+    svc, admin, server = authority
+    monkeypatch.delenv("KXCZ_BAILIAN_QUOTA_FILE", raising=False)
+    ready_registration(svc)
+    account = await provision(svc, admin)
+    owner = svc.users.get_by_id(svc.repo.members(account["account_id"])[0]["user_id"])
+    app = app_for(server)
+    endpoint = "/api/company-models/quotas"
+    schema = app.openapi()["paths"][endpoint]
+    assert set(schema) == {"get"}
+    assert schema["get"]["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/QuotaResult"
+    }
+
+    def headers(user):
+        token = sign_token(b"a" * 32, sub=user.id, uname=user.username, role=user.role)
+        return {"Authorization": "Bearer " + token}
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://qa") as c:
+        target = endpoint + "?model=qa"
+        assert (await c.get(target)).status_code == 401
+        assert (await c.get(target, headers=headers(owner))).status_code == 403
+        assert (await c.get(endpoint + "?model=other", headers=headers(admin))).status_code == 404
+        result = await c.get(target, headers=headers(admin))
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json() == {"status": "unconfigured", "snapshot": None, "checked_at": None}
+
+
 async def test_company_models_encrypt_mother_key_and_issue_only_temporary_token(authority):
     svc, admin, server = authority
     account = await provision(svc, admin)
@@ -820,6 +849,7 @@ async def test_model_catalog_publication_checks_each_key_and_keeps_previous_on_f
             await models.publish_catalog(admin, candidate, client=client)
     assert checked == ["Bearer st-first"] * 3 + ["Bearer st-second"]
     assert "sk-private" not in str(captured.value)
+    assert captured.value.details == {"validation_model": "new"}
     assert models.catalog().version == "v1"
 
 
