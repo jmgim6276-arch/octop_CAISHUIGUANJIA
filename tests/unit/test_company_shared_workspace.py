@@ -222,12 +222,13 @@ async def test_retired_shared_resources_recover_from_interrupted_batch(view, tmp
 
 
 @pytest.fixture
-async def retiring(view, tmp_path, source, cache):
+async def retiring(view, tmp_path, source, cache, request):
     from octop.infra.content.workspace_update import WorkspaceContent
 
     workspace, _ = view
     key, cached = cache
-    names = [f"old-{i:02}.md" for i in range(24)]
+    count, mixed = getattr(request, "param", (24, False))
+    names = [f"old-{i:02}.md" for i in range(count)]
     skill = source / "skills/test-skill"
     for name in names:
         (skill / name).write_bytes(name.encode())
@@ -241,8 +242,58 @@ async def retiring(view, tmp_path, source, cache):
     )
     for name in names:
         (skill / name).unlink()
+    if mixed:
+        (skill / "replacement.md").write_bytes(b"replacement")
     new = release(source, key, cached, "1.0.1")
     return workspace, store, new, [f"skills/测试技能/{name}" for name in names]
+
+
+@pytest.mark.parametrize("retiring", [(1, False), (2, False), (8, False), (2, True)], indirect=True)
+@pytest.mark.parametrize("private", [b"personal edit", b"old-00.md"])
+async def test_late_copy_survives_small_and_mixed_shared_retirements(
+    retiring, private, monkeypatch
+):
+    workspace, store, new, paths = retiring
+    original = workspace.adownload_bytes
+    before = store.state()
+    visits = 0
+
+    async def edit_after_check(path):
+        nonlocal visits
+        data = await original(path)
+        if path == paths[0]:
+            visits += 1
+            if visits == 2:
+                # The batch still sees the verified original, even for a different edit.
+                await workspace.aupload_bytes(path, private)
+        return data
+
+    monkeypatch.setattr(workspace, "adownload_bytes", edit_after_check)
+    with pytest.raises(ContentError, match="workspace changed|newer personal edits"):
+        await store.apply(workspace, new, "tax-expert")
+    assert visits >= 2
+    assert (workspace.workspace_dir / workspace.system_rel(paths[0])).read_bytes() == private
+    assert not workspace.resources.data()["deleted"]
+    assert store.state() == before
+
+
+@pytest.mark.parametrize("retiring", [(1, False), (2, True)], indirect=True)
+async def test_small_shared_retirement_preserves_existing_private_file(retiring):
+    workspace, store, new, paths = retiring
+    await workspace.aupload_bytes(paths[0], b"existing personal edit")
+    result = await store.apply(workspace, new, "tax-expert")
+    assert "skill:test-skill" in result["personal_copies"]
+    assert await workspace.adownload_bytes(paths[0]) == b"existing personal edit"
+
+
+@pytest.mark.parametrize("retiring", [(1, False), (2, True)], indirect=True)
+async def test_small_shared_retirement_masks_only_the_requested_files(retiring):
+    workspace, store, new, paths = retiring
+    await store.apply(workspace, new, "tax-expert")
+    for path in paths:
+        assert await workspace.adownload_bytes(path) is None
+    if len(paths) == 2:
+        assert await workspace.adownload_bytes("skills/测试技能/replacement.md") == b"replacement"
 
 
 async def test_contiguous_shared_retirements_publish_once_and_recover_every_path(

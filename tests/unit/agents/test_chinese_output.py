@@ -164,3 +164,54 @@ async def test_real_graph_child_and_followup_receive_rule_without_rewriting_hist
     assert "简体中文" in seen[1][-1].text
     assert completed["messages"][1].tool_calls[0]["args"]["description"] == "核对"
     assert completed["messages"][-1].text == "已完成"
+
+
+@pytest.mark.parametrize(
+    ("source", "changed"),
+    [
+        ("收入 12 万元，支出 3 万元", "收入 3 万元，支出 12 万元"),
+        ("收入 12 万元，支出 3 万元", "收入 12 元，支出 3 万元"),
+        ("收入 12 亿元", "收入 12 万元"),
+        ("余额人民币 12.50 元", "余额美元 12.50 元"),
+        ("净额 −1,200.50 元", "净额 1,200.50 元"),
+        ("净额 - 18.25 元", "净额 + 18.25 元"),
+        ("净额 负18.25 元", "净额 18.25 元"),
+        ("净额 (1,200.00 元)", "净额 1,200.00 元"),
+        ("账面余额 USD12 万元", "账面余额 USD12 元"),
+        ("差额 .05 元", "差额 05 元"),
+        ("金额 12,300.00 元", "金额 12300.00 元"),
+        ("毛利率 9.5％", "毛利率 9.5"),
+        ("毛利率 9.5%", "毛利率 9.5‰"),
+        ("增长 4 个百分点", "增长 4%"),
+        ("公式 '=SUM(A1:A2)'", "公式 '=AVG(A1:A2)'"),
+        ("凭证 `金额 18 万元`", "凭证 `金额 18 元`"),
+        ("~~~\nrate = 3\n~~~", "~~~\nfee = 3\n~~~"),
+        ("> 收款 18 元", "> 付款 18 元"),
+        ("客户原文：收款 18 元", "客户原文：付款 18 元"),
+        ("- **客户原文：** 收款 18 元", "- **客户原文：** 付款 18 元"),
+    ],
+)
+async def test_language_repair_rejects_changed_financial_literals(source, changed):
+    from tests.unit.agents.test_chinese_reply_guard import answered, request_for
+
+    draft = answered("Please review the following report.\n" + source)
+    revision = answered("请核对以下报告。\n" + changed)
+    handler = AsyncMock(side_effect=[draft, revision])
+    result = await ChineseOutputMiddleware().awrap_model_call(request_for(), handler)
+    assert "未能完整转换为简体中文" in result.result[0].text
+    assert handler.await_count == 2
+
+
+def test_chinese_financial_literals_pass_without_an_extra_call():
+    from tests.unit.agents.test_chinese_reply_guard import answered, request_for
+
+    data = "实际收入 12 万元，实际支出 3 万元，差额 −1,200.50 元，调整 .05%。\n> 收款 18 元"
+    clean = answered("请核对以下报告。\n" + data)
+    handler = Mock(return_value=clean)
+    middleware = ChineseOutputMiddleware()
+    assert middleware.wrap_model_call(request_for(), handler) is clean
+    handler.assert_called_once()
+    retry = Mock(side_effect=[answered("Please review the following report.\n" + data), clean])
+    repaired = middleware.wrap_model_call(request_for(), retry)
+    assert repaired.result[0].text == clean.result[0].text
+    assert retry.call_count == 2

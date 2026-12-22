@@ -23,6 +23,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import WorkspaceDrawer from "../../Agent/Workspace/components/WorkspaceDrawer";
+import ArchiveViewer from "../../Conversations/ArchiveViewer";
 import SubagentCatalogDrawer from "./SubagentCatalogDrawer";
 import SkillCatalogDrawer from "./SkillCatalogDrawer";
 import ChannelCatalogDrawer from "./ChannelCatalogDrawer";
@@ -104,6 +105,7 @@ export const AgentCard = memo(function AgentCard({
   const [localError, setLocalError] = useState(agent.last_error);
   const [actionLoading, setActionLoading] = useState(false);
   const [workspaceDrawerOpen, setWorkspaceDrawerOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [subagentCatalogOpen, setSubagentCatalogOpen] = useState(false);
   const [skillCatalogOpen, setSkillCatalogOpen] = useState(false);
   const [toolSettingsOpen, setToolSettingsOpen] = useState(false);
@@ -315,6 +317,8 @@ export const AgentCard = memo(function AgentCard({
   const sharedViewer = isSharedExpertViewer(agent);
   const isOwner = agent.is_owner !== false;
   const user = useCurrentUser();
+  const canViewArchiveFiles =
+    agent.is_owner === true && userCan(user, "experts");
   const canUseTasks =
     !agent.company_archived &&
     userCan(user, "experts") &&
@@ -410,12 +414,16 @@ export const AgentCard = memo(function AgentCard({
               )}
               <MbtiPersonaTag
                 value={agent.persona_mbti}
-                onClick={isOwner ? () => setMbtiCatalogOpen(true) : undefined}
+                onClick={
+                  isOwner && !agent.company_archived
+                    ? () => setMbtiCatalogOpen(true)
+                    : undefined
+                }
               />
             </div>
           </div>
 
-          {isOwner && (
+          {isOwner && !agent.company_archived && (
             <div className={styles.agentCard2HeaderActions}>
               <Switch
                 size="small"
@@ -450,43 +458,46 @@ export const AgentCard = memo(function AgentCard({
           </div>
         )}
         {/* Error */}
-        {localState === "failed" && friendlyError && (
-          <div className={styles.agentCardErrorWrap}>
-            <Tooltip
-              title={friendlyError}
-              mouseEnterDelay={0.3}
-              overlayStyle={{ maxWidth: 360 }}
-            >
-              <div className={styles.agentCardError}>
-                <AlertCircle size={13} className={styles.agentCardErrorIcon} />
-                <span className={styles.agentCardErrorText}>
-                  {friendlyError}
-                </span>
-              </div>
-            </Tooltip>
-            {isAgentModelConfigError(localError) && (
-              <button
-                type="button"
-                className={styles.agentCardErrorAction}
-                onClick={() => navigate("/admin/models")}
+        {!agent.company_archived &&
+          localState === "failed" &&
+          friendlyError && (
+            <div className={styles.agentCardErrorWrap}>
+              <Tooltip
+                title={friendlyError}
+                mouseEnterDelay={0.3}
+                overlayStyle={{ maxWidth: 360 }}
               >
-                {t("modelConfig.configureButton")}
-              </button>
-            )}
-          </div>
-        )}
+                <div className={styles.agentCardError}>
+                  <AlertCircle
+                    size={13}
+                    className={styles.agentCardErrorIcon}
+                  />
+                  <span className={styles.agentCardErrorText}>
+                    {friendlyError}
+                  </span>
+                </div>
+              </Tooltip>
+              {isAgentModelConfigError(localError) && (
+                <button
+                  type="button"
+                  className={styles.agentCardErrorAction}
+                  onClick={() => navigate("/admin/models")}
+                >
+                  {t("modelConfig.configureButton")}
+                </button>
+              )}
+            </div>
+          )}
 
         {/* Footer actions */}
         <div className={styles.agentCard2Footer}>
-          {agent.company_archived && isOwner && (
+          {agent.company_archived && canViewArchiveFiles && (
             <button
               type="button"
               className={styles.personalize}
-              disabled={!chatReady}
-              title={!chatReady ? t("workspace.requiresRunning") : undefined}
-              onClick={() => setWorkspaceDrawerOpen(true)}
+              onClick={() => setArchiveOpen(true)}
             >
-              {t("experts.historyFiles")}
+              {t("experts.historyAttachments", "对话附件")}
             </button>
           )}
           {!agent.company_archived && isOwner && (
@@ -662,11 +673,22 @@ export const AgentCard = memo(function AgentCard({
           {t("toolSettings.tasks.appendHint")}
         </Modal>
       )}
-      <WorkspaceDrawer
-        agentId={agent.agent_id}
-        open={workspaceDrawerOpen}
-        onClose={() => setWorkspaceDrawerOpen(false)}
-      />
+      {agent.company_archived ? (
+        canViewArchiveFiles &&
+        archiveOpen && (
+          <ArchiveViewer
+            key={user?.id + ":" + agent.agent_id}
+            agentId={agent.agent_id}
+            onClose={() => setArchiveOpen(false)}
+          />
+        )
+      ) : (
+        <WorkspaceDrawer
+          agentId={agent.agent_id}
+          open={workspaceDrawerOpen}
+          onClose={() => setWorkspaceDrawerOpen(false)}
+        />
+      )}
       <SubagentCatalogDrawer
         agentId={agent.agent_id}
         agentState={localState}

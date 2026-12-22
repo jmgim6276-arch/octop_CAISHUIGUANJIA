@@ -13,6 +13,8 @@ import type {
   Conversation,
   ConversationQuery,
 } from "../../api/modules/conversations";
+import { MemoryRouter } from "react-router-dom";
+import Conversations from "./index";
 import TaskTabs from "./TaskTabs";
 import { useConversations } from "./useConversations";
 
@@ -22,22 +24,38 @@ const mock = vi.hoisted(() => ({
   user: 1,
   agents: [] as { agent_id: string; name: string; bridge?: boolean }[],
   onStream: vi.fn(),
+  history: vi.fn(),
+  rebind: vi.fn(),
+}));
+vi.mock("../../api/request", () => ({ request: mock.history }));
+vi.mock("../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: vi.fn() }));
+vi.mock("../Chat/components/ExpertAgentAvatar", () => ({
+  default: () => null,
+}));
+vi.mock("../Chat/utils/deleteConversation", () => ({
+  confirmDeleteConversation: vi.fn(),
+  deleteConversation: vi.fn(),
 }));
 vi.mock("../../api/modules/conversations", () => ({
   conversationsApi: { list: mock.list },
 }));
 vi.mock("../../api/modules/octopThreads", () => ({
-  octopThreadsApi: { list: mock.remote },
+  octopThreadsApi: { list: mock.remote, rebind: mock.rebind },
 }));
 vi.mock("../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ id: mock.user }),
 }));
 vi.mock("../../context/AgentContext", () => ({
-  useAgent: () => ({ agents: mock.agents }),
+  useAgent: () => ({
+    agents: mock.agents,
+    archivedAgents: [
+      { agent_id: "old", name: "旧专家", company_archived: true },
+    ],
+  }),
 }));
 vi.mock("../Chat/hooks/chatStore", () => ({ onStreamEvent: mock.onStream }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "zh" } }),
 }));
 
 const row: Conversation = {
@@ -69,6 +87,43 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("conversation history", () => {
+  it("reads retired experts without binding, editing, or exposing internal messages", async () => {
+    mock.list.mockResolvedValue({
+      ...page,
+      rows: [{ ...row, agent_id: "old" }],
+    });
+    mock.history.mockResolvedValue({
+      messages: [
+        { type: "human", data: { content: "原问题" } },
+        { type: "tool", data: { content: "隐藏工具" } },
+        {
+          type: "ai",
+          data: {
+            content: [
+              { type: "thinking", thinking: "隐藏分析" },
+              { type: "text", text: "原答复" },
+            ],
+          },
+        },
+      ],
+    });
+    render(
+      <MemoryRouter initialEntries={["/conversations?agent=old"]}>
+        <Conversations />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("Review"));
+    expect(await screen.findByText("原答复")).toBeInTheDocument();
+    expect(screen.getByText("原问题")).toBeInTheDocument();
+    expect(screen.queryByText(/隐藏/)).toBeNull();
+    expect(screen.queryByText("conversations.new")).toBeNull();
+    expect(screen.queryByLabelText("conversations.menu")).toBeNull();
+    expect(mock.history).toHaveBeenCalledWith(
+      "/agents/old/threads/mine/history/export",
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(mock.rebind).not.toHaveBeenCalled();
+  });
   it("marks the active filter and clears it via All", () => {
     const change = vi.fn();
     render(

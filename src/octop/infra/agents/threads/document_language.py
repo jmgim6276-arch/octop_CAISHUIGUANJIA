@@ -46,21 +46,27 @@ _LATIN_RUN = re.compile(r"[a-zA-ZÀ-ÖØ-öø-ÿ]+(?:[\s,;:'’/&().!?*-]+[a-zA-
 _WORD = re.compile(r"[a-zA-ZÀ-ÖØ-öø-ÿ]+")
 _NON_LATIN = re.compile(r"[\u0370-\u052f\u0590-\u06ff\u0900-\u097f\uac00-\ud7a3]+")
 _KANA = re.compile(r"[\u3041-\u3096\u30a1-\u30fa]")
-_SOURCE_LINE = re.compile(r"^(?:客户(?:原文|原话)|引文|原文|原始(?:数据|凭据|记录))\s*[:：]")
+SOURCE_LABEL = (
+    r"(?:(?:[-*+]|\d{1,4}[.)、]|#{1,6})\s+)?(?:\*\*|__)?"
+    r"(?:客户(?:原文|原话|提供)|用户(?:原文|原话)|引文|原文|原始(?:数据|凭据|记录|输入|文本))"
+    r"(?:\*\*|__)?\s*[:：]"
+)
+_SOURCE_LINE = re.compile(SOURCE_LABEL)
 _CODE_LINE = re.compile(
     r"^(?:[a-z_][a-z_0-9.]*\s*(?:=|\()|(?:def|class|import|from\s+\S+\s+import|const|var|let|function)\s+[\w.]+[ =(;:]|(?:SELECT|INSERT|UPDATE|CREATE)\s+\S.*\s+(?:FROM|INTO|SET|TABLE)\s)",
     re.ASCII,
 )
 _GAP = r"[ \t\u00a0\u3000]"
 _VALUE = (
-    r"(?>[+−-]?[0-9]{1,18}(?:,[0-9]{3}){0,6}(?:\.[0-9]{1,12})?"
-    rf"(?:{_GAP}*(?:[%％]|[万亿]?元))?)"
+    r"(?>[+−-]?(?:[0-9]{1,18}(?:,[0-9]{3}){0,6}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})"
+    rf"(?:{_GAP}*(?:[%％]|(?:万亿|[千万亿])元?|元))?)"
 )
 # Consume literals before looking for a connector. Refuse embedded identifiers
 # such as A50VS20 and 50VS20, and leave both numbers and their spacing untouched.
 _COMPARISON = re.compile(
     _LITERAL.pattern
-    + rf"|(?<![0-9],)(?<![a-z0-9_./+-])({_VALUE}{_GAP}*)(?<![0-9])vs\.?"
+    # A dot before a digit can be a decimal point. Never consume it as punctuation.
+    + rf"|(?<![0-9],)(?<![a-z0-9_./+-])({_VALUE}{_GAP}*)(?<![0-9])vs(?:\.(?![0-9]))?"
     + rf"(?={_GAP}*{_VALUE}(?![a-z0-9_%％/+-]|\.[a-z0-9]))",
     re.I | re.ASCII,
 )
@@ -70,12 +76,7 @@ def _comparison_line(line: str) -> str:
     if "vs" not in line.lower():
         return line
     text = line.strip()
-    if (
-        text.startswith(("=", "{"))
-        or _SOURCE_LINE.match(text)
-        or _CODE_LINE.match(text, 0, 256)
-        or re.match(r"^(?:原始输入|原始文本|用户原话|用户原文|客户提供)\s*[:：]", text)
-    ):
+    if text.startswith(("=", "{")) or _SOURCE_LINE.match(text) or _CODE_LINE.match(text, 0, 256):
         return line
     return _COMPARISON.sub(lambda m: m[0] if m[1] is None else m[1] + "对比", line)
 

@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   read: vi.fn(),
   customer: vi.fn(),
+  get: vi.fn(),
+  blob: vi.fn(),
+  save: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (k: string) => k, i18n: { language: "zh" } }),
@@ -20,7 +23,13 @@ vi.mock("../../../context/AgentContext", () => ({
 vi.mock("../../../hooks/useCurrentUser", () => ({
   useCurrentUser: () => mocks.user,
 }));
-vi.mock("../../../api/request", () => ({ request: async () => ({}) }));
+vi.mock("../../../api/request", () => ({
+  request: mocks.get,
+  requestBlob: mocks.blob,
+}));
+vi.mock("../../../utils/saveBlobAsFile", () => ({
+  saveBlobAsFile: mocks.save,
+}));
 vi.mock("../../Customers/selection", () => ({
   selectedCustomer: mocks.customer,
 }));
@@ -75,20 +84,64 @@ beforeEach(() => {
   mocks.user.permissions = ["experts"];
   mocks.customer.mockReturnValue("customer-A");
   mocks.read.mockReturnValue("Original draft");
+  mocks.get.mockResolvedValue({});
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-it("opens original conversations and workspace without offering new task shortcuts in history", () => {
-  show({ company_archived: true });
-  expect(screen.queryByText("Check")).toBeNull();
-  fireEvent.click(screen.getByText("experts.historyFiles"));
-  expect(screen.getByText("workspace-target")).toBeInTheDocument();
-  fireEvent.click(screen.getByText("experts.historyThreads"));
-  expect(mocks.navigate).toHaveBeenCalledWith("/conversations?agent=target");
-  expect(mocks.select).not.toHaveBeenCalled();
+it.each(["running", "stopped"] as const)(
+  "offers read-only conversation files for %s retired experts",
+  async (state) => {
+    mocks.get.mockResolvedValue([
+      {
+        title: "旧业务",
+        artifact_refs: [
+          { path: "outputs/原件.pdf", agent_id: "target" },
+          { path: "outputs/其他.pdf", agent_id: "other" },
+          { path: "../越界.txt" },
+          { path: "file:///outside.txt" },
+          { path: "C:\\private.txt" },
+        ],
+      },
+    ]);
+    const blob = new Blob(["file"]);
+    mocks.blob.mockResolvedValue(blob);
+    show({ company_archived: true, state });
+    expect(screen.queryByText("Check")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByText("experts.historyAttachments"));
+    expect(await screen.findByText("outputs/原件.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("workspace-target")).toBeNull();
+    fireEvent.click(screen.getByText("common.download"));
+    expect(mocks.blob).toHaveBeenCalledWith(
+      "/agents/target/workspace/download?from_workspace=true&path=" +
+        encodeURIComponent("outputs/原件.pdf"),
+    );
+    await vi.waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(blob, "原件.pdf"),
+    );
+    fireEvent.click(screen.getByText("experts.historyThreads"));
+    expect(mocks.navigate).toHaveBeenCalledWith("/conversations?agent=target");
+    expect(mocks.select).not.toHaveBeenCalled();
+  },
+);
+it("keeps archived workspace files private", () => {
+  show({
+    company_archived: true,
+    is_owner: false,
+    is_shared: true,
+    state: "stopped",
+  });
+  expect(screen.queryByText("experts.historyAttachments")).toBeNull();
+  expect(screen.getByText("experts.historyThreads")).toBeEnabled();
+});
+it("does not request archive attachments without the expert permission", () => {
+  mocks.user.permissions = [];
+  show({ company_archived: true, state: "stopped" });
+  expect(screen.queryByText("experts.historyAttachments")).toBeNull();
+  expect(mocks.get).not.toHaveBeenCalled();
 });
 describe("expert shortcut draft protection", () => {
   it("cancels without selecting a new agent or overwriting a customer's existing draft", () => {

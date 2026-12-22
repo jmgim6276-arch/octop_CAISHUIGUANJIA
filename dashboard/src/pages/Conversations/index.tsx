@@ -30,6 +30,7 @@ import { useAgent } from "../../context/AgentContext";
 import { modal } from "../../utils/antdModal";
 import { message } from "../../utils/antdMessage";
 import ConversationButton from "./ConversationButton";
+import ArchiveViewer from "./ArchiveViewer";
 import { removeSession } from "../Chat/hooks/chatStore";
 import {
   confirmDeleteConversation,
@@ -60,7 +61,7 @@ function parseFilters(params: URLSearchParams) {
 
 export default function Conversations() {
   const { t } = useTranslation();
-  const { agents, archivedAgents } = useAgent();
+  const { agents, archivedAgents, loading: agentsLoading } = useAgent();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const filters = parseFilters(params);
@@ -70,16 +71,20 @@ export default function Conversations() {
   const { rows, counts, loading, total, error, refresh, cloudFailed } =
     useConversations({ ...filters, limit });
   const [editing, setEditing] = useState<Conversation>();
+  const [historyId, setHistoryId] = useState<string>();
+  const history = historyId
+    ? rows.find((row) => row.thread_id === historyId)
+    : undefined;
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const byAgent = useMemo(
-    () => new Map(agents.map((a) => [a.agent_id, a])),
-    [agents],
+    () =>
+      new Map(
+        [...agents, ...(archivedAgents ?? [])].map((a) => [a.agent_id, a]),
+      ),
+    [agents, archivedAgents],
   );
-  const selectedAgent = filters.agent
-    ? byAgent.get(filters.agent) ??
-      archivedAgents?.find((a) => a.agent_id === filters.agent)
-    : undefined;
+  const selectedAgent = filters.agent ? byAgent.get(filters.agent) : undefined;
   const customerName =
     filters.customer &&
     rows[0]?.customer_names[rows[0].customer_ids.indexOf(filters.customer)];
@@ -180,27 +185,30 @@ export default function Conversations() {
       <div className={styles.content}>
         <header>
           <h1>{t("conversations.title")}</h1>
-          <Button
-            className={filters.customer ? undefined : styles.mobileNew}
-            type="primary"
-            icon={<Plus size={16} />}
-            onClick={() =>
-              navigate(
-                `/chat${
-                  selectedAgent
-                    ? "/" + encodeURIComponent(selectedAgent.agent_id)
-                    : ""
-                }${
-                  filters.customer
-                    ? "?customer=" + encodeURIComponent(filters.customer)
-                    : ""
-                }`,
-                { state: { newChat: true } },
-              )
-            }
-          >
-            {t("conversations.new")}
-          </Button>
+          {(!filters.agent ||
+            (selectedAgent && !selectedAgent.company_archived)) && (
+            <Button
+              className={filters.customer ? undefined : styles.mobileNew}
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={() =>
+                navigate(
+                  `/chat${
+                    selectedAgent
+                      ? "/" + encodeURIComponent(selectedAgent.agent_id)
+                      : ""
+                  }${
+                    filters.customer
+                      ? "?customer=" + encodeURIComponent(filters.customer)
+                      : ""
+                  }`,
+                  { state: { newChat: true } },
+                )
+              }
+            >
+              {t("conversations.new")}
+            </Button>
+          )}
         </header>
         <div className={styles.panel}>
           <TaskTabs
@@ -303,9 +311,13 @@ export default function Conversations() {
                   <ConversationButton
                     row={row}
                     agent={a}
-                    onClick={() => open(row.agent_id, row.thread_id)}
+                    onClick={() => {
+                      if (!a && agentsLoading) return;
+                      if (a?.company_archived) setHistoryId(row.thread_id);
+                      else open(row.agent_id, row.thread_id);
+                    }}
                   />
-                  {row.source !== "cloud" && (
+                  {row.source !== "cloud" && a && !a.company_archived && (
                     <Dropdown
                       trigger={["click"]}
                       placement="bottomRight"
@@ -373,6 +385,14 @@ export default function Conversations() {
                 {t("conversations.more")}
               </Button>
             </div>
+          )}
+          {history && byAgent.get(history.agent_id)?.company_archived && (
+            <ArchiveViewer
+              key={history.agent_id + ":" + history.thread_id}
+              agentId={history.agent_id}
+              thread={history}
+              onClose={() => setHistoryId(undefined)}
+            />
           )}
           <Modal
             open={!!editing}

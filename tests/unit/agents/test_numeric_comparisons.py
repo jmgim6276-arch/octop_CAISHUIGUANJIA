@@ -103,3 +103,36 @@ def test_source_columns_and_formulas_stay_unmodified(tmp_path):
     book.active["B2"] = "50% vs 20%"
     book.save(path)
     assert document_issue(path, ".xlsx")
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("20%vs.05%", "20%对比.05%"),
+        ("10% vs .5%", "10% 对比 .5%"),
+        ("−.3％ VS. +.10％", "−.3％ 对比 +.10％"),
+        ("50万 vs 70万", "50万 对比 70万"),
+        ("1.8亿元 VS 5千元", "1.8亿元 对比 5千元"),
+        ("2万亿 vs. 1万亿", "2万亿 对比 1万亿"),
+        ("20%vs. 05%", "20%对比 05%"),
+    ],
+)
+def test_localization_keeps_decimals_units_and_signs(before, after):
+    assert localize_comparisons(before) == after
+    assert prose_issue(before)
+    assert prose_issue(after) is None
+    assert localize_comparisons(after) == after
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        "**客户原文：** 12% vs 45%",
+        "- **客户原话**：.3% vs 65%",
+        "2. __原始文本__：50万 vs 70万",
+        "### **客户提供**：20%vs.05%",
+    ],
+)
+def test_markdown_source_labels_preserve_comparison(literal):
+    assert localize_comparisons(literal) == literal
+    assert prose_issue(literal) is None

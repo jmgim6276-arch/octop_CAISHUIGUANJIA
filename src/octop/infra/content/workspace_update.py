@@ -347,24 +347,28 @@ class WorkspaceContent:
                     raise ContentError("workspace changed while updating")
 
             async def change_batch(batch: list[tuple[str, bytes | None, bytes | None]]) -> None:
+                # Decide which paths are public before the read check. A late private
+                # copy must abort retirement, never turn a mask into a disk deletion.
+                retiring: dict[str, str] = {}
+                snapshot: dict[str, Any] = {}
+                if isinstance(workspace, SharedWorkspace) and any(
+                    after is None for _, _, after in batch
+                ):
+                    snapshot = await asyncio.to_thread(workspace.resources.data)
+                    mapped = snapshot.get("files", {})
+                    for path, _, after in batch:
+                        if after is None and (key := workspace.system_rel(path)) in mapped:
+                            retiring[path] = key
                 await check_batch(batch, after=False)
-                # Large upgrades can retire thousands of shared skill resources.
-                # Journal each path as before, but mask public files once per batch.
-                hidden: set[str] = set()
-                if isinstance(workspace, SharedWorkspace):
-                    retiring = {
-                        path: workspace.system_rel(path)
-                        for path, _, after in batch
-                        if after is None
-                    }
-                    if len(retiring) > 1:
-                        hidden = await asyncio.to_thread(
-                            workspace.resources.hide_shared_files, retiring
-                        )
+                if retiring:
+                    assert isinstance(workspace, SharedWorkspace)
+                    await asyncio.to_thread(
+                        workspace.resources.retire_shared_files, list(retiring.values()), snapshot
+                    )
                 # Backend directory creation need not be concurrency-safe. Serialize
                 # writes while parallelizing the much more expensive read checks.
                 for path, _, after in batch:
-                    if path in hidden:
+                    if path in retiring:
                         continue
                     if after is None:
                         await workspace.adelete(path)
