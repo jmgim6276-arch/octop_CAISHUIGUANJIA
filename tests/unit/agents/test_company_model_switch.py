@@ -174,33 +174,70 @@ async def test_switch_keeps_member_context_and_tools_and_respects_cooldown(
     assert issue.await_count and all(args == call(73) for args in issue.await_args_list)
 
 
-async def test_same_tier_first_and_three_attempts_total(monkeypatch, clock):
-    same_tier = ["qwen3.7-plus", "qwen3.6-plus", "qwen3.5-plus"]
+async def test_flagship_then_enhanced_then_other_with_three_attempts_total(monkeypatch, clock):
+    models = [PRIMARY, "qwen3.6-plus", "qwen3.8-max", "qwen4-max", "qwen3.7-plus", "qwen3.7-max"]
     model, requests, _ = _adapter(
         monkeypatch,
-        [_entry(PRIMARY), *map(_entry, same_tier)],
+        list(map(_entry, models)),
         lambda *_: _limited("Throttling.ResourceExhausted"),
-        primary=same_tier[0],
+        primary="qwen4-max",
     )
     with pytest.raises(CompanyCallStopped):
         await model.ainvoke("核算")
     names = [body["model"] for body in requests]
-    assert len(names) == 3
-    assert names[0] == same_tier[0]
-    assert set(names) == set(same_tier)
+    assert names == ["qwen4-max", "qwen3.7-plus", PRIMARY]
     assert clock[0] == 100
 
 
-@pytest.mark.parametrize("allowed", ["qwen3.6-flash", "qwen3.5-flash", None])
-async def test_never_uses_personal_flagship_retired_or_incompatible_models(
-    monkeypatch, clock, allowed
+@pytest.mark.parametrize("other", ["kimi-k2.5", "deepseek-v3.2", "qwen3.8-flash"])
+async def test_other_published_bailian_model_can_complete_after_two_busy_tiers(
+    monkeypatch, clock, other
 ):
+    model, requests, _ = _adapter(
+        monkeypatch,
+        [_entry(other), _entry("qwen3.8-max"), _entry("qwen3.6-plus"), _entry("qwen4-max")],
+        lambda n, body: _limited() if n < 3 else _success(body),
+        primary="qwen4-max",
+    )
+    assert (await model.ainvoke("汇总税额")).content == "完成"
+    assert [body["model"] for body in requests] == ["qwen4-max", "qwen3.6-plus", other]
+    assert all(body["messages"] == requests[0]["messages"] for body in requests)
+    assert clock[0] == 100
+
+
+async def test_explicit_lightweight_selection_first_then_flagship_on_busy(monkeypatch, clock):
+    model, requests, _ = _adapter(
+        monkeypatch,
+        [_entry(PRIMARY), _entry(BACKUP), _entry("qwen3.7-plus"), _entry("qwen3.8-max")],
+        lambda n, body: _limited() if n == 1 else _success(body),
+    )
+    await model.ainvoke("使用选中的型号")
+    await model.ainvoke("冷却中")
+    clock[0] += 65
+    await model.ainvoke("恢复后")
+    assert [body["model"] for body in requests] == [PRIMARY, "qwen3.8-max", "qwen3.8-max", PRIMARY]
+
+
+@pytest.mark.parametrize("other", ["kimi-k2.5", "deepseek-v3.2"])
+async def test_avoid_shorter_context_or_unknown_limits_for_long_tasks(monkeypatch, clock, other):
+    model, requests, _ = _adapter(
+        monkeypatch,
+        [_entry("qwen4-max"), _entry(other), _entry("qwen3.8-max")],
+        lambda n, body: _limited() if n == 1 else _success(body),
+        primary="qwen4-max",
+    )
+    await model.ainvoke("税" * 90_000)
+    assert [body["model"] for body in requests] == ["qwen4-max", "qwen3.8-max"]
+
+
+@pytest.mark.parametrize("allowed", ["qwen3.6-flash", "qwen3.5-flash", None])
+async def test_never_uses_personal_retired_or_incompatible_models(monkeypatch, clock, allowed):
     catalog = [
         _entry(PRIMARY),
         _entry("personal/" + BACKUP),
-        _entry("qwen3.8-max"),
+        _entry("qwen3.8-max", enabled=False),
         _entry(BACKUP, enabled=False),
-        _entry("qwen3.9-flash"),
+        _entry("qwen3.9-flash", enabled=False),
     ]
     if allowed:
         catalog.append(_entry(allowed))
@@ -222,20 +259,22 @@ async def test_never_uses_personal_flagship_retired_or_incompatible_models(
 
 @pytest.mark.parametrize("image", [False, True])
 async def test_mixed_catalog_respects_actual_content_and_output_limit(monkeypatch, clock, image):
-    primary = _entry(PRIMARY)
+    primary = _entry("qwen4-max")
     primary.input.append("image")
-    enhanced = _entry("qwen3.7-plus")
-    enhanced.input.append("image")
+    text_only = _entry("qwen3.7-plus")
+    visual = _entry("qwen3.8-flash")
+    visual.input.append("image")
     model, requests, _ = _adapter(
         monkeypatch,
-        [primary, _entry(BACKUP), _entry("qwen3.6-flash"), enhanced],
+        [primary, text_only, _entry("qwen3.6-flash"), visual],
         lambda n, body: _limited() if n == 1 else _success(body),
+        primary=primary.id,
     )
     parts = [{"type": "text", "text": "核对单据"}]
     if image:
         parts.append({"type": "image_url", "image_url": {"url": "https://example.invalid/1.png"}})
     await model.ainvoke([HumanMessage(content=parts)], max_tokens=70_000)
-    assert [x["model"] for x in requests] == [PRIMARY, enhanced.id if image else BACKUP]
+    assert [x["model"] for x in requests] == [primary.id, visual.id if image else text_only.id]
     assert requests[0]["messages"] == requests[1]["messages"]
 
 
