@@ -345,12 +345,51 @@ class SharedWorkspace(BackendWorkspace):
     def resources(self) -> SharedResources:
         return cast(SharedBackend, self.backend).resources
 
+    def _absent_local_content(self, fragments: list[str]) -> bool:
+        """Avoid repeat mount probes only when all local read candidates are absent."""
+        from deepagents.backends.filesystem import FilesystemBackend
+
+        inner = cast(SharedBackend, self.backend).inner
+        root = self.resources.workspace
+        if (
+            type(inner) not in (FilesystemBackend, HarnessLocalShellBackend)
+            or inner.virtual_mode is not True
+            or inner.cwd != root
+            or self.workspace_dir != root
+        ):
+            return False
+
+        # The built-in virtual mount is the workspace itself. Probe both prefixed
+        # and legacy paths on every call; a personal copy can appear at any time.
+        # Leave aliases, long Windows paths and uncertain errors to the harness.
+        state = self.resources.data()
+        for key in fragments:
+            if key in state.get("files", {}) and key not in state.get("deleted", []):
+                return False
+            try:
+                path = root / content_path(key)
+                if len(str(path).encode()) >= 248 or str(path.resolve()) != str(path):
+                    return False
+            except (OSError, RuntimeError, ValueError):
+                return False
+            try:
+                path.stat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return False
+            return False
+        return self.resources.data() is state
+
     def download_bytes(self, path: str) -> bytes | None:
         # Match the harness's first choice exactly. Leave private files and legacy
         # fallback order to the harness instead of reopening a verified public path.
-        verified = self.resources.verified_source(self._read_fragments(path)[0])
+        fragments = self._read_fragments(path)
+        verified = self.resources.verified_source(fragments[0])
         if verified is not None:
             return verified[1]
+        if str(path).startswith(("skills/", "tools/")) and self._absent_local_content(fragments):
+            return None
         return super().download_bytes(path)
 
     def exists(self, path: str) -> bool:

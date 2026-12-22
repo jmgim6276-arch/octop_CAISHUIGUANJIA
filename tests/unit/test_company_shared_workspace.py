@@ -91,6 +91,70 @@ async def test_each_shared_read_uses_only_the_bytes_it_verified(view, monkeypatc
     assert (workspace.workspace_dir / key).read_bytes() == b"company instructions"
 
 
+def test_missing_local_files_skip_duplicate_probes_but_keep_both_private_roots(
+    tmp_path, monkeypatch
+):
+    from octop_harness.backends.workspace import BackendWorkspace
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    workspace = shared_workspace(
+        resolve_backend({"type": "filesystem", "root_dir": str(root), "virtual_mode": True}),
+        root,
+        tmp_path / "control",
+        ".kxcz",
+    )
+    path = "skills/example/old.md"
+    if len(str(root / workspace.system_rel(path)).encode()) >= 248:
+        pytest.skip("Test requires a short local mount")
+    key = workspace.system_rel(path)
+    workspace.resources.prepare(tmp_path, {key: {"path": "sample", "sha256": sha256(b"test")}})
+    workspace.resources.hide(key)
+    fallback = BackendWorkspace.download_bytes
+    calls = []
+
+    def track(self, name):
+        calls.append(name)
+        return fallback(self, name)
+
+    monkeypatch.setattr(BackendWorkspace, "download_bytes", track)
+    assert workspace.download_bytes(path) is None
+    assert workspace.download_bytes("tools/example/missing.py") is None
+    assert calls == []
+
+    for name, value in [(path, b"legacy"), (key, b"personal")]:
+        target = root / name
+        target.parent.mkdir(parents=True)
+        target.write_bytes(value)
+        assert workspace.download_bytes(path) == value
+    assert calls == [path, path]
+
+
+def test_different_backend_root_preserves_mounted_read_fallback(tmp_path):
+    root = tmp_path / "workspace"
+    mount = tmp_path / "mount"
+    root.mkdir()
+    (mount / "tools").mkdir(parents=True)
+    (mount / "tools/demo.txt").write_bytes(b"mounted")
+    workspace = shared_workspace(
+        resolve_backend({"type": "filesystem", "root_dir": str(mount), "virtual_mode": True}),
+        root,
+        tmp_path / "control",
+        ".kxcz",
+    )
+    assert workspace.download_bytes("tools/demo.txt") == b"mounted"
+
+
+async def test_retired_shared_path_with_late_private_edit_rejects_commit(retiring):
+    workspace, store, new, paths = retiring
+    await store.apply(workspace, new, "tax-expert", defer_commit=True)
+    await workspace.aupload_bytes(paths[0], b"new private edit")
+    with pytest.raises(ContentError, match="prepared content changed before activation"):
+        await store.commit(workspace)
+    assert await workspace.adownload_bytes(paths[0]) == b"new private edit"
+    assert (store.root / "pending.json").exists()
+
+
 async def test_personal_edit_and_delete_never_change_shared_source(view):
     workspace, source = view
     await workspace.aupload_bytes("skills/example/SKILL.md", b"personal instructions")
