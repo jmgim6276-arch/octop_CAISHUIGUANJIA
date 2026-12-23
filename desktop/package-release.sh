@@ -128,6 +128,18 @@ if [[ "$profile_generation" == v2 ]]; then
   "$portable_python" -I "${REPO_ROOT}/desktop/portable/voice_bundle.py" --verify "$portable_zip"
 fi
 
+# Recheck the exact archived files, including when --reuse-portable is used.
+if [[ -n "$company_url" && "$plat" == windows-amd64 ]]; then
+  advisor_args=(--verify "$portable_zip")
+  if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}" ]]; then
+    advisor_args+=(--cli "${KXCZ_TAX_ADVISOR_CLI:?set the tax-advisor-cli.exe build}"
+                   --analysis "${KXCZ_TAX_ANALYSIS_EXE:?set the tax-analysis.exe build}")
+  else
+    advisor_args+=(--allow-absent)
+  fi
+  "$portable_python" -I "${REPO_ROOT}/scripts/windows/build_tax_advisor.py" "${advisor_args[@]}"
+fi
+
 echo "[desktop-release] packaging Wails application"
 (
   cd "${REPO_ROOT}/desktop/src"

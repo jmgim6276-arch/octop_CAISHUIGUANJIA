@@ -13,6 +13,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from octop.infra.agents.threads.business_tables import TableMismatch, review_snapshot
+
 DOCUMENT_TYPES = frozenset(
     {".csv", ".xlsx", ".docx", ".pptx", ".pdf", ".md", ".txt", ".json", ".png", ".jpg", ".jpeg"}
 )
@@ -246,7 +248,14 @@ class TurnDeliverables:
         self.directory = profile / "chat-deliverables" / _key(thread_id)
 
     def capture(
-        self, workspace: Path, raw: str, call_id: str, *, created: bool, review_only: bool = False
+        self,
+        workspace: Path,
+        raw: str,
+        call_id: str,
+        *,
+        created: bool,
+        review_only: bool = False,
+        question: str = "",
     ) -> dict[str, str] | None:
         path = output_path(workspace, raw, review=True)
         if not call_id or path is None or not path.is_file():
@@ -284,6 +293,26 @@ class TurnDeliverables:
 
                     if issue := document_issue(temporary, path.suffix):
                         raise DocumentLanguageError(issue)
+                    # A later "send that file" need not restate the original task.
+                    # Remember only the rejected version, never the user's question.
+                    # One key keeps this path shorter than the object path on Windows.
+                    name = os.path.normcase(path.relative_to(workspace).as_posix())
+                    rejected = self.directory / "rejected" / _key(name + "\0" + digest)
+                    if path.suffix.lower() in {".csv", ".tsv"} and rejected.is_file():
+                        raise TableMismatch("此版本未通过表格复核，请先修正差额、汇总或来源。")
+                    # Forwarding an old version must not evaluate it against
+                    # new facts in the current question or mark it rejected.
+                    if review_only:
+                        return None
+                    try:
+                        summary = review_snapshot(temporary, path.suffix, question)
+                    except TableMismatch as exc:
+                        try:
+                            _atomic(rejected, b"")
+                        except OSError as err:
+                            # A storage failure must not turn the mismatch into a success.
+                            raise exc from err
+                        raise
                     if inspect_only:
                         return None
                     blob = objects / digest
@@ -305,7 +334,10 @@ class TurnDeliverables:
             self.directory / "entries" / _key(call_id) / (entry["id"][32:] + ".json"),
             json.dumps(entry).encode(),
         )
-        return {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
+        result = {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
+        if summary:
+            result["table_summary"] = summary
+        return result
 
     def _read(self, item: str) -> tuple[dict[str, str], Path, float] | None:
         """Read a single snapshot, including legacy manifests written by the desktop shell."""

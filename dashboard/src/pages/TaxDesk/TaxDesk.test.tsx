@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { request } from "../../api/request";
+import { request, requestUpload } from "../../api/request";
 import { Annual } from "./Annual";
 import TaxDesk from "./index";
 
@@ -34,7 +34,10 @@ const click = (key: string) =>
   fireEvent.click(screen.getByRole("button", { name: "taxDesk." + key }));
 
 describe("tax desk", () => {
-  beforeEach(() => vi.mocked(request).mockReset());
+  beforeEach(() => {
+    vi.mocked(request).mockReset();
+    vi.mocked(requestUpload).mockReset();
+  });
   it("archives only the confirmed inputs and invalidates the comparison after an edit", async () => {
     vi.mocked(request)
       .mockResolvedValueOnce(result)
@@ -76,7 +79,7 @@ describe("tax desk", () => {
     await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
     expect(screen.queryByText("395,850.00")).toBeNull();
   }, 20000);
-  it("only offers annual planning and reports", async () => {
+  it("keeps the tax advisor sections, original customer archive and disabled launch when absent", async () => {
     vi.mocked(request).mockResolvedValue([]);
     render(
       <MemoryRouter initialEntries={["/tax-desk"]}>
@@ -84,10 +87,227 @@ describe("tax desk", () => {
       </MemoryRouter>,
     );
     expect(
-      (await screen.findAllByRole("tab")).map((el) => el.textContent),
-    ).toEqual(["taxDesk.annual", "taxDesk.reports"]);
-    fireEvent.click(screen.getByRole("tab", { name: "taxDesk.reports" }));
+      await screen.findByText("taxDesk.calculatorUnavailable"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "taxDesk.title" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "taxDesk.open" })).toBeDisabled();
+    for (const key of [
+      "smart-tax",
+      "financial",
+      "invoice",
+      "library",
+      "contracts",
+      "reports",
+    ]) {
+      expect(
+        screen.getByRole("button", { name: "taxDesk." + key }),
+      ).toBeVisible();
+    }
+    click("reports");
     expect(await screen.findByText("taxDesk.noReports")).toBeVisible();
+  }, 20000);
+  it("opens the original app only by a click and sends no customer data", async () => {
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path.endsWith("/status")) return { native: true };
+      if (path.endsWith("/open")) return { opened: true };
+      return [{ id: "private", name: "Private account" }];
+    });
+    render(
+      <MemoryRouter initialEntries={["/tax-desk?tab=library&customer=private"]}>
+        <TaxDesk />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "taxDesk.open" })[0],
+      ).toBeEnabled(),
+    );
+    const launches = () =>
+      vi.mocked(request).mock.calls.filter(([path]) => path.endsWith("/open"));
+    expect(launches()).toEqual([]);
+    fireEvent.click(screen.getAllByRole("button", { name: "taxDesk.open" })[0]);
+    expect(await screen.findByText("taxDesk.opened")).toBeVisible();
+    expect(launches()).toEqual([
+      ["/tax-desk/advisor/open", { method: "POST", body: "{}" }],
+    ]);
+  }, 20000);
+  it("searches a scenario, converts units, saves only on request and never shares report text", async () => {
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path.endsWith("/status")) return { native: true, calculator: true };
+      if (path.endsWith("/catalog"))
+        return {
+          scenarios: [
+            {
+              id: "bonus",
+              category: "Wages",
+              title: "Bonus",
+              fields: [
+                {
+                  id: "bonus",
+                  label: "Bonus amount",
+                  kind: "money",
+                  minimum: 0,
+                  maximum: 1000000,
+                  hasDefault: true,
+                  defaultValue: 60000,
+                },
+                {
+                  id: "date",
+                  label: "Tax date",
+                  kind: "date",
+                  minimum: 19000101,
+                  maximum: 21001231,
+                  hasDefault: true,
+                  defaultValue: 20250515,
+                },
+                {
+                  id: "region",
+                  label: "Region",
+                  kind: "choice",
+                  options: ["A", "B"],
+                  optionValues: [10, 20],
+                  hasDefault: true,
+                  defaultValue: 20,
+                },
+              ],
+              recordColumns: [],
+              recordLimit: 0,
+            },
+          ],
+        };
+      if (path.includes("/calculate"))
+        return {
+          title: "Bonus",
+          rows: [{ label: "Total", value: 300, percent: false }],
+          notes: [],
+          detailText: "Private details",
+          reportText: "Private report",
+          summary: "Only the total",
+        };
+      if (path === "/agents") return [];
+      return [{ id: "c1", name: "My Customer" }];
+    });
+    render(
+      <MemoryRouter initialEntries={["/tax-desk?customer=c1"]}>
+        <TaxDesk />
+      </MemoryRouter>,
+    );
+    await screen.findByText("taxDesk.categories.salary");
+    fireEvent.change(screen.getByLabelText("taxDesk.search"), {
+      target: { value: "Bonus" },
+    });
+    fireEvent.click(screen.getByText("Bonus"));
+    fireEvent.change(screen.getByLabelText(/taxDesk.unit/), {
+      target: { value: "万元" },
+    });
+    expect(screen.getByLabelText(/Bonus amount/)).toHaveValue(6);
+    expect(
+      screen.getByRole("button", { name: "taxDesk.calculate" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    click("calculate");
+    expect(await screen.findByText(/Private report/)).toBeVisible();
+    const calls = () =>
+      vi
+        .mocked(request)
+        .mock.calls.filter(([path]) => path.includes("/calculate"));
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0][0]).toEqual("/tax-desk/advisor/calculate");
+    expect(JSON.parse(String(calls()[0][1]?.body))).toEqual({
+      scenarioId: "bonus",
+      values: { bonus: 6, date: 20250515, region: 20 },
+      unit: "万元",
+      confirmed: true,
+    });
+    click("archive");
+    expect(await screen.findByText("taxDesk.saved")).toBeVisible();
+    expect(calls()[1][0]).toEqual("/tax-desk/advisor/calculate?customer_id=c1");
+    click("ask");
+    const summary = await screen.findByLabelText("taxDesk.summary");
+    expect((summary as HTMLTextAreaElement).value).not.toMatch(
+      /Private|My Customer/,
+    );
+  }, 20000);
+  it("allows sales-only imports, requires approval and omits customer id until archiving", async () => {
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path.endsWith("/status")) return { analysis: true };
+      if (path.endsWith("/options"))
+        return { industry: [{ label: "Retail", value: "retail" }] };
+      return [{ id: "c1", name: "My Customer" }];
+    });
+    vi.mocked(requestUpload).mockResolvedValue({
+      title: "Invoices",
+      summary: "Totals",
+      reportText: "Invoice totals",
+    });
+    render(
+      <MemoryRouter initialEntries={["/tax-desk?tab=invoice&customer=c1"]}>
+        <TaxDesk />
+      </MemoryRouter>,
+    );
+    const file = new File(["test"], "sales.xlsx");
+    fireEvent.change(await screen.findByLabelText("taxDesk.sales"), {
+      target: { files: [file] },
+    });
+    fireEvent.mouseDown(screen.getByLabelText("taxDesk.industry"));
+    fireEvent.click((await screen.findAllByText("Retail")).at(-1)!);
+    click("analyze");
+    await waitFor(() =>
+      expect(screen.getAllByText("taxDesk.confirmFiles")).toHaveLength(2),
+    );
+    expect(requestUpload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    click("analyze");
+    expect(await screen.findByText("Invoice totals")).toBeVisible();
+    const calls = vi.mocked(requestUpload).mock.calls;
+    expect(calls[0][0]).toBe("/tax-desk/advisor/analyze");
+    expect(Object.fromEntries(calls[0][1])).toEqual({
+      second: file,
+      module: "invoice",
+      industry: "retail",
+      confirmed: "true",
+    });
+    click("archive");
+    await screen.findByText("taxDesk.saved");
+    expect(calls[1][1].get("customer_id")).toBe("c1");
+    expect(calls[1][1].get("first")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "taxDesk.remove" }));
+    expect(screen.queryByText("Invoice totals")).toBeNull();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  }, 20000);
+  it("combines the advisor archive with the original reports, filtered by customer", async () => {
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path.includes("/advisor/reports"))
+        return [
+          {
+            id: "r1",
+            kind: "invoice",
+            customer_id: "c1",
+            name: "Example",
+            created_at: 1770000000,
+            period: "2026",
+            title: "Invoices",
+            summary: "Totals",
+            reportText: "Details",
+          },
+        ];
+      if (path === "/customers") return [{ id: "c1", name: "Example" }];
+      return [];
+    });
+    render(
+      <MemoryRouter initialEntries={["/tax-desk?tab=reports&customer=c1"]}>
+        <TaxDesk />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Invoices/)).toBeVisible();
+    expect(vi.mocked(request).mock.calls.map(([path]) => path)).toEqual(
+      expect.arrayContaining([
+        "/tax-desk/advisor/reports?customer_id=c1",
+        "/tax-desk/reports?customer_id=c1",
+      ]),
+    );
   }, 20000);
   it("redirects former opportunity links without loading private customer data", async () => {
     render(

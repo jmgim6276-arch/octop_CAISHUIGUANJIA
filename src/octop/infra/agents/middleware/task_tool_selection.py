@@ -8,6 +8,9 @@ from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from octop_harness.middleware.runtime import runtime_config
+
+from octop.infra.agents.threads.user_request import inline_output, user_request_text
 
 # Select by the customer's own request, never by tool output or the contents of a file.
 _TASKS = (
@@ -35,14 +38,107 @@ def _name(tool: Any) -> str:
     return str(getattr(tool, "name", ""))
 
 
+_DELIVERY_CHECKS = (
+    (
+        r"缺件|完整率|自我声明",
+        "区分占全体的比例和组内完整率，列出各组完整份数和分母，总体单列。补核只提取证动作，不推定身份或报告义务。",
+    ),
+    (
+        r"接单|排期",
+        "只给符合正常工时的主方案，除非另有要求，不展开加班、外包或成本门槛。"
+        "核对工时和单数，区分接单和交付。",
+    ),
+    (
+        r"[订定]金(?:额度|(?!额))",
+        "沿用用户原词，按约定的条件和时点核算收款，区分预计和已收。"
+        "若有顺延，仍按约定判断是否应收。未约定时不推定收款时间，不得提前收或重复收。",
+    ),
+    (
+        r"成交率|成交额|商机",
+        "跟进建议明确一个待核实的客户侧问题，如预算、需求或决策时间。预测不代表成交，不推断获客成本或效率。",
+    ),
+    (
+        r"现金流|回款差异",
+        "若问毛利率，给出毛利额和毛利率。若比较利润与净现金流，列明差额及原因，写入文件时也要列出。",
+    ),
+    (
+        r"申报.*(?:金额|差额|销售额)|开票清单",
+        "按证据编号同口径合计后比较。复核建议回到明细的归期和重复项，不能假定未提供的票种、表样或栏次。",
+    ),
+    (
+        r"重复记录|去重|疑似重复|重复报销",
+        "按每组保留规则，疑似重复仅统计超出保留行的多余行及金额，不能用整组的行数和金额。"
+        "列出去重前后行数和金额。保留行不能再删。只在副本标记，单凭支付状态不能定性。",
+    ),
+    (
+        r"净收益|总毛利",
+        "比较方案时先报较优项与差额或持平，再列计算。表中单列差额和比较方向，不能只并列各项。",
+    ),
+    (
+        r"合同.*替换文字|替换条款|修订条款|改写条款",
+        "涉及价税时单列税额、含税总价和差额。直接给可粘贴条款，仅替换指定内容。原付款节点逐字保留，"
+        "签约、验收等时点不可改成事后若干天。除非明确要求，不用占位符，不新增日期、账期或义务。",
+    ),
+    (
+        r"报价.*(?:回应|话术)|时间价值",
+        "报价回应逐句核对信息来源。客户认可单位成本不等于认可预计节省的时长。"
+        "对我方预测用‘按我们的估算，若实际能节约…’，不得转述为客户说过或认可。"
+        "仅算时间价值，不承诺现金收益。不补充含税与否、止损线、费用或承诺，草稿仅保留所问内容。",
+    ),
+    (
+        r"阶段.*(?:交付|验收|收款)",
+        "按所问逐阶段列数量、工期、交付物、可检查的验收标准及收款金额，列合计，核对分项加总。",
+    ),
+)
+
+
+def _with_advice(request: ModelRequest[Any], tools: list[Any], advice: str) -> ModelRequest[Any]:
+    source = request.system_message
+    blocks: list[Any] = list(source.content_blocks) if source else []
+    blocks.append({"type": "text", "text": advice})
+    system = (
+        source.model_copy(update={"content": blocks}) if source else SystemMessage(content=blocks)
+    )
+    return request.override(tools=tools, system_message=system)
+
+
 def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
     """Rank live tools after permission and knowledge filtering. Never add a tool."""
     latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
     if latest is None or not request.tools:
         return request
-    text = latest.text
+    text = user_request_text(latest)
     if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
         return request
+    mode = inline_output(latest, text)
+    if mode.startswith("outputs/") and not any(_name(t) == "write_file" for t in request.tools):
+        mode = ""
+    if mode:
+        cfg = runtime_config(request).get("configurable") or {}
+        if (
+            cfg.get("conversation_mode", "craft") != "craft"
+            or cfg.get("skills") is not None
+            or cfg.get("mcp_servers")
+        ):
+            mode = ""
+    if mode and getattr(request, "tool_choice", None) in (None, "auto"):
+        allowed = {"read_file", "ask_user_question", "calculator", "calculate"}
+        if mode != "chat":
+            allowed.update(("write_file", "edit_file"))
+        tools = [t for t in request.tools if _name(t) in allowed]
+        advice = (
+            "只按本轮给出的事实和用户指定口径作答。首句直接说清用户最先要的结论和数字，不用标题开场。"
+            "计算依据简列一次即可。不补造条件，不延伸到题目之外，不在结尾追加邀约。以下检查只适用于用户所问内容。"
+            "核算过程、给出的建议与最终数字必须自洽。"
+        )
+        if mode != "chat":
+            advice += (
+                f"仅在允许且本轮尚未写入成功时用 write_file，文件相对路径为 {mode} ，不得添加任何前缀。"
+                "写入被拒不得绕过。格式或内容检查未通过时按错误提示修正后再交付，不可宣称已经保存。"
+                "文件单独交给读者也须包含所问结果、计算口径、原因和建议。聊天仅答指定要点，未要求时不报保存路径。"
+            )
+        advice += "".join(note for pattern, note in _DELIVERY_CHECKS if re.search(pattern, text))
+        return _with_advice(request, tools, advice)
     task = next(
         (i for i, (pattern, _) in enumerate(_TASKS) if re.search(pattern, text, re.I)), None
     )
@@ -98,13 +194,7 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
         "无需客户配置工具。不要绕过停用、拒绝或授权限制。"
         "不要重复外发、提交或支付。执行结果不明时先核实。交付时说明待核实项及产物位置。"
     )
-    source = request.system_message
-    blocks: list[Any] = list(source.content_blocks) if source else []
-    blocks.append({"type": "text", "text": advice})
-    system = (
-        source.model_copy(update={"content": blocks}) if source else SystemMessage(content=blocks)
-    )
-    return request.override(tools=tools, system_message=system)
+    return _with_advice(request, tools, advice)
 
 
 class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):

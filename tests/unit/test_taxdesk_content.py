@@ -8,11 +8,13 @@ from scripts.windows.build_taxdesk_content import OPPORTUNITY, SALARY, build
 
 from octop.config import OctopConfig
 from octop.infra.agents.manager import AgentManager
+from octop.infra.agents.middleware.expert_guides import guide_paths
 from octop.infra.content.release import inspect_archive
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.services import build_shared_services
 from octop.infra.taxdesk.annual import EXPERTS
+from octop.infra.taxdesk.tools import TaxAdvisorApproval
 from octop.infra.utils.paths import PathLayout
 
 
@@ -26,6 +28,46 @@ def taxdesk_content():
     assert inventory["skills"] == 67 and inventory["packages"] == 20
     assert "opportunity-expert-v1" in inventory["required_capabilities"]
     return catalog, files
+
+
+@pytest.mark.parametrize(
+    ("role", "topic", "expected"),
+    [
+        ("tax-consultant", "请整理本年度的税审底稿", "kxcz-tax-audit-papers"),
+        ("financial-analysis", "请整理经营分析报告", "kxcz-financial-analysis"),
+        ("accounting-standards", "核对适用的会计准则", "kxcz-accounting-standards"),
+        ("contract-tax-review", "合同涉税审查", "合同涉税审核"),
+        ("tax-planning", "税务筹划方案比较", "tax-planning-consultant"),
+        ("crs", "核对账户尽职调查材料", "kxcz-crs"),
+        ("solo-company", "制定一人公司经营计划", "kxcz-solo-company"),
+        ("tax-consulting-proposal", "用金字塔原理整理提案", "kxcz-pyramid-principle"),
+        ("tax-risk", "税费计算", "税费计算"),
+        ("tax-risk", "税务风险自查", None),  # Multiple versions with the same topic.
+        ("tax-consultant", "税务咨询和税审底稿", None),
+        ("tax-consultant", "检查一下这个文件", None),
+        ("opportunity", "账户尽职调查", None),
+    ],
+)
+@pytest.mark.parametrize("root", ["skills", ".kxcz/skills"])
+def test_taxdesk_guide_uses_one_visible_runtime_path(taxdesk_content, role, topic, expected, root):
+    catalog, files = taxdesk_content
+    expert = next(e for e in catalog.experts if e.id == f"kxcz-{role}")
+    assets = {a.target: a.source for a in expert.assets}
+    spec = files[assets["AGENTS.md"]].decode()
+    packages = {p.id: p.skills for p in catalog.packages}
+    ids = set(expert.skills).union(*(packages[p] for p in expert.packages))
+    visible = [
+        {"path": f"/{root}/{s.runtime_slug}/SKILL.md"} for s in catalog.skills if s.id in ids
+    ]
+    if expected is None:
+        assert not guide_paths(spec, topic, visible)
+        return
+    assert "COMMON.md" in assets
+    path = f"/{root}/{expected}/SKILL.md"
+    hint = path.removeprefix("/") if root == "skills" else path
+    assert guide_paths(spec, topic, visible) == ["COMMON.md", hint]
+    assert not guide_paths(spec, topic, [s for s in visible if s["path"] != path])
+    assert not guide_paths(spec + "用户自定义说明", topic, visible)
 
 
 def test_roster_excludes_old_scripts_and_restricts_contract_review(taxdesk_content):
@@ -122,7 +164,6 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             assets = {a.target: files[a.source] for a in expert.assets}
             guidance = assets["AGENTS.md"].decode()
             assert "商机管理专家" in guidance
-            assert "税参谋 →" not in guidance
             manifest = assets[".kxcz/manifest.json"]
             assert json.loads(manifest)["id"] == expert.id
             root = tmp_path / "workspaces" / aid
@@ -147,6 +188,24 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             row = manager.get_row(aid)
             assert row.kind == "expert" and not row.is_shared
             config = manager._build_harness_config(row)
+            advisor = {tool.name for tool in config.tools if tool.name.startswith("tax_advisor_")}
+            assert bool(advisor) == ("tax_advisor_calculate" in guidance)
+            guards = [
+                item for item in (config.middleware or []) if isinstance(item, TaxAdvisorApproval)
+            ]
+            assert len(guards) == int(bool(advisor))
+            if advisor:
+                assert advisor == {
+                    "tax_advisor_scenarios",
+                    "tax_advisor_calculate",
+                    "tax_advisor_review",
+                }
+                for operation in ("tax_advisor_calculate", "tax_advisor_review"):
+                    assert operation not in (config.interrupt_on or {})
+                    assert set(guards[0].interrupt_on[operation]["allowed_decisions"]) == {
+                        "approve",
+                        "reject",
+                    }
             leads = [tool for tool in config.tools if tool.name == "manage_opportunities"]
             assert len(leads) == int(expert.id == OPPORTUNITY)
             assert bool(leads) == ("manage_opportunities" in guidance)
@@ -173,7 +232,7 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             if tools:
                 hit.add(expert.id)
                 assert len(tools) == 1
-                assert "财税工作台 → 年薪规划" in guidance
+                assert "税参谋 → 年薪规划" in guidance
                 assert "全年一次性奖金单独计税" in guidance and "confirmed=true" in guidance
                 plan = {
                     "year": 2026,

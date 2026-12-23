@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -64,7 +66,7 @@ func ensurePortable(locale Locale, status func(string)) error {
 	} else {
 		status(desktopText(locale, copyStatusFirstExtract))
 	}
-	if err := replacePortable(root); err != nil {
+	if err := replacePortable(root, nil); err != nil {
 		if launchReady(root) {
 			status(desktopText(locale, copyStatusUpdateFailedKeep))
 			return nil
@@ -80,11 +82,11 @@ func ensurePortable(locale Locale, status func(string)) error {
 	return nil
 }
 
-func replacePortable(root string) error {
+func replacePortable(root string, inventory map[string]string) error {
 	next := root + ".new"
 	previous := root + ".previous"
 	_ = os.RemoveAll(next)
-	if err := extractPortable(next); err != nil {
+	if err := extractPortable(next, inventory); err != nil {
 		_ = os.RemoveAll(next)
 		return err
 	}
@@ -244,22 +246,19 @@ func metadataVersion(text string) string {
 	return ""
 }
 
-func extractPortable(root string) error {
-	if os.Getenv("OCTOP_DESKTOP_PORTABLE_ZIP") != "" {
-		zipPath, err := bundledPortableZip()
+func extractPortable(root string, inventory map[string]string) error {
+	if os.Getenv("OCTOP_DESKTOP_PORTABLE_ZIP") == "" && len(embeddedPortable) > 0 {
+		reader, err := zip.NewReader(bytes.NewReader(embeddedPortable), int64(len(embeddedPortable)))
 		if err != nil {
 			return err
 		}
-		return unzipGreen(zipPath, root)
-	}
-	if len(embeddedPortable) > 0 {
-		return unzipGreenBytes(embeddedPortable, root)
+		return unzipGreenFiles(reader.File, root, inventory)
 	}
 	zipPath, err := bundledPortableZip()
 	if err != nil {
 		return err
 	}
-	return unzipGreen(zipPath, root)
+	return unzipGreen(zipPath, root, inventory)
 }
 
 func bundledPortableZip() (string, error) {
@@ -295,28 +294,21 @@ func bundledPortableZip() (string, error) {
 	return "", fmt.Errorf("bundled portable package %s not found beside application", legacy)
 }
 
-func unzipGreen(zipPath, dest string) error {
+func unzipGreen(zipPath, dest string, inventory map[string]string) error {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	return unzipGreenFiles(r.File, dest)
+	return unzipGreenFiles(r.File, dest, inventory)
 }
 
-func unzipGreenBytes(data []byte, dest string) error {
-	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return err
-	}
-	return unzipGreenFiles(r.File, dest)
-}
-
-func unzipGreenFiles(files []*zip.File, dest string) error {
+func unzipGreenFiles(files []*zip.File, dest string, inventory map[string]string) error {
 	_ = os.RemoveAll(dest)
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
+	buffer := make([]byte, 32*1024)
 	// Zip root is Octop-<plat>/… — strip that prefix.
 	for _, f := range files {
 		name := f.Name
@@ -368,10 +360,21 @@ func unzipGreenFiles(files []*zip.File, dest string) error {
 			rc.Close()
 			return err
 		}
-		_, err = io.Copy(out, rc)
-		out.Close()
-		rc.Close()
-		if err != nil {
+		// Stream the uninstall digest while the bytes are already in memory.
+		// Preparation regenerates Python caches, so inventory those afterwards.
+		var writeErr error
+		if inventory != nil && !strings.HasSuffix(rel, ".pyc") {
+			digest := sha256.New()
+			_, writeErr = io.CopyBuffer(io.MultiWriter(out, digest), rc, buffer)
+			if writeErr == nil {
+				inventory[filepath.FromSlash(rel)] = hex.EncodeToString(digest.Sum(nil))
+			}
+		} else {
+			_, writeErr = io.Copy(out, rc)
+		}
+		closeErr := out.Close()
+		readErr := rc.Close()
+		if err := errors.Join(writeErr, closeErr, readErr); err != nil {
 			return err
 		}
 	}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Modal, Select, Input, Alert } from "antd";
+import { Button, Modal, Select, Input, Alert, Space } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { request } from "../../api/request";
@@ -109,6 +109,58 @@ export function download(data: Blob, name: string) {
   a.download = name;
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+export type ReportActions = { cid: string; openReports: () => void };
+
+export function ReportText({
+  title,
+  text,
+  summary,
+  archive,
+}: {
+  title: string;
+  text: string;
+  summary: string;
+  archive?: ReportActions & {
+    saved: boolean;
+    saving: boolean;
+    save: () => void;
+  };
+}) {
+  const { t } = useTranslation();
+  const saveFile = () =>
+    download(
+      new Blob(["\ufeff", text], { type: "text/plain;charset=utf-8" }),
+      title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80) + ".txt",
+    );
+  return (
+    <>
+      <Space wrap className={styles.reportActions}>
+        {archive?.saved ? (
+          <Button type="link" onClick={archive.openReports}>
+            {t("taxDesk.saved")}
+          </Button>
+        ) : archive?.cid ? (
+          <Button
+            type="primary"
+            onClick={archive.save}
+            loading={archive.saving}
+          >
+            {t("taxDesk.archive")}
+          </Button>
+        ) : null}
+        {text && (
+          <Button onClick={saveFile}>{t("taxDesk.downloadReport")}</Button>
+        )}
+        {summary && <Ask summary={t("taxDesk.review") + "\n" + summary} />}
+      </Space>
+      {archive && !archive.cid && (
+        <p className={styles.hint}>{t("taxDesk.selectToSave")}</p>
+      )}
+      {text && <pre className={styles.reportText}>{text}</pre>}
+    </>
+  );
 }
 export const root = "/tax-desk";
 export const money = (n: number) =>

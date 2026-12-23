@@ -294,6 +294,17 @@ assemble_one() {
       fi
       "${staging}/runtime/python.exe" -I "${REPO_ROOT}/desktop/portable/voice_bundle.py" --stage "${KXCZ_VOICE_BUNDLE}" "${staging}"
     fi
+    if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}" ]]; then
+      if [[ "$plat" != windows-amd64 ]]; then
+        echo "[package] tax advisor requires a Windows x64 customer build" >&2
+        exit 1
+      fi
+      "${staging}/runtime/python.exe" -I "${REPO_ROOT}/scripts/windows/build_tax_advisor.py" \
+        --source "${KXCZ_TAX_ADVISOR_SOURCE:?set the official tax advisor installation folder}" \
+        --cli "${KXCZ_TAX_ADVISOR_CLI:?set the tax-advisor-cli.exe build}" \
+        --analysis "${KXCZ_TAX_ANALYSIS_EXE:?set the tax-analysis.exe build}" \
+        --output "${staging}/tax-advisor"
+    fi
     # Explicit allowlists exclude npm credentials, local profiles and signing private keys.
     local public_file
     for public_file in client.json trust.json content.zip release.json; do
@@ -333,7 +344,10 @@ print("Company content and bundled runtime dependencies verified:", profile["con
   zip_name="$(basename "$zip_path")"
   (
     cd "$GREEN_RELEASE"
-    if command -v zip >/dev/null 2>&1; then
+    if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" && "${KXCZ_COMPANY_PROFILE_GENERATION:-}" == "v2" ]]; then
+      "$(runtime_python "${staging}/runtime")" -I -B "${REPO_ROOT}/desktop/portable/archive.py" \
+        "$zip_name" "KXCZ-${plat}" --bundle-feishu
+    elif command -v zip >/dev/null 2>&1; then
       zip -qry "$zip_name" "KXCZ-${plat}"
     else
       # Windows command discovery can find the Store's nonfunctional python3
