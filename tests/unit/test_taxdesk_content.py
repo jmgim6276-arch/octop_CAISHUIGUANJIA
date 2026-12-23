@@ -13,6 +13,7 @@ from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.services import build_shared_services
 from octop.infra.taxdesk.annual import EXPERTS
+from octop.infra.taxdesk.tools import TaxAdvisorApproval
 from octop.infra.utils.paths import PathLayout
 
 
@@ -121,7 +122,6 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             assets = {a.target: files[a.source] for a in expert.assets}
             guidance = assets["AGENTS.md"].decode()
             assert "商机管理专家" in guidance
-            assert "税参谋 →" not in guidance
             manifest = assets[".kxcz/manifest.json"]
             assert json.loads(manifest)["id"] == expert.id
             root = tmp_path / "workspaces" / aid
@@ -146,6 +146,24 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             row = manager.get_row(aid)
             assert row.kind == "expert" and not row.is_shared
             config = manager._build_harness_config(row)
+            advisor = {tool.name for tool in config.tools if tool.name.startswith("tax_advisor_")}
+            assert bool(advisor) == ("tax_advisor_calculate" in guidance)
+            guards = [
+                item for item in (config.middleware or []) if isinstance(item, TaxAdvisorApproval)
+            ]
+            assert len(guards) == int(bool(advisor))
+            if advisor:
+                assert advisor == {
+                    "tax_advisor_scenarios",
+                    "tax_advisor_calculate",
+                    "tax_advisor_review",
+                }
+                for operation in ("tax_advisor_calculate", "tax_advisor_review"):
+                    assert operation not in (config.interrupt_on or {})
+                    assert set(guards[0].interrupt_on[operation]["allowed_decisions"]) == {
+                        "approve",
+                        "reject",
+                    }
             leads = [tool for tool in config.tools if tool.name == "manage_opportunities"]
             assert len(leads) == int(expert.id == OPPORTUNITY)
             assert bool(leads) == ("manage_opportunities" in guidance)
@@ -159,7 +177,7 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             if tools:
                 hit.add(expert.id)
                 assert len(tools) == 1
-                assert "财税工作台 → 年薪规划" in guidance
+                assert "税参谋 → 年薪规划" in guidance
                 assert "全年一次性奖金单独计税" in guidance and "confirmed=true" in guidance
                 plan = {
                     "year": 2026,

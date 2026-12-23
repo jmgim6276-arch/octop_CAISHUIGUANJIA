@@ -108,6 +108,8 @@ def build(version: str) -> tuple[bytes, dict]:
             guide.append(text(directory / "AGENTS.md"))
         if eid in SALARY:
             guide.append(text(DESK / "salary.md"))
+        if eid not in COACHES | {OPPORTUNITY, "kxcz-crs"}:
+            guide.append(text(DESK / "advisor.md"))
         if eid == OPPORTUNITY:
             capabilities.append("opportunity-expert-v1")
             guide.append(text(DESK / "opportunity-tool.md"))

@@ -10,12 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from octop.api.deps import current_user
 from octop.api.routers.customers import archive
+from octop.api.routers.tax_advisor import router as advisor_router
 from octop.infra.customers.service import CustomerArchive
 from octop.infra.opportunities import OpportunityService, template_bytes
 from octop.infra.opportunities.workbook import LedgerError
 from octop.infra.taxdesk.annual import AnnualPlan, archive_plan, reports
 
 router = APIRouter()
+router.include_router(advisor_router)
 
 
 class SavePlan(BaseModel):

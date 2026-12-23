@@ -86,7 +86,14 @@ class HitlPendingStore:
                 resume_agent_id=resume_agent_id,
             ):
                 continue
-            if _actions_equivalent(existing.action_requests, action_requests):
+            # Two customer threads can request the same report operation. A
+            # resume is scoped to its original thread, agent and user.
+            if (
+                existing.thread_id == thread_id
+                and existing.agent_id == agent_id
+                and existing.user_id == user_id
+                and _actions_equivalent(existing.action_requests, action_requests)
+            ):
                 return existing
         for existing in list(self._records.values()):
             if not _same_pause_slot(

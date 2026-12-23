@@ -12,7 +12,10 @@ import {
 } from "antd";
 import { useTranslation } from "react-i18next";
 import { request } from "../../api/request";
-import { Ask, money, root, download } from "./shared";
+import { Ask, money, root, download, ReportText } from "./shared";
+import { advisorApi, type AdvisorReport } from "../../api/modules/taxAdvisor";
+import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { formatServerDateTime } from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
 
 type Plan = {
@@ -305,43 +308,73 @@ export function Annual({
 
 export function Reports({ cid }: { cid: string }) {
   const { t } = useTranslation();
-  const [rows, setRows] = useState<Report[]>();
+  const timezone = useServerTimezone();
+  const [rows, setRows] = useState<(Report | AdvisorReport)[]>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    request<Report[]>(root + "/reports?customer_id=" + encodeURIComponent(cid))
-      .then((items) => {
-        if (active) setRows(items);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
+    Promise.allSettled([
+      request<Report[]>(
+        root + "/reports?customer_id=" + encodeURIComponent(cid),
+      ),
+      advisorApi.reports(cid),
+    ]).then(([annual, advisor]) => {
+      if (!active) return;
+      setFailed(annual.status === "rejected" || advisor.status === "rejected");
+      setRows(
+        [
+          ...(annual.status === "fulfilled" ? annual.value : []),
+          ...(advisor.status === "fulfilled" ? advisor.value : []),
+        ].sort((a, b) => b.created_at - a.created_at),
+      );
+    });
     return () => {
       active = false;
     };
   }, [cid]);
-  if (failed) return <Alert type="error" message={t("taxDesk.loadError")} />;
   if (!rows) return <Spin />;
-  if (!rows.length) return <Empty description={t("taxDesk.noReports")} />;
+  if (!rows.length && !failed)
+    return <Empty description={t("taxDesk.noReports")} />;
   return (
     <>
+      {failed && <Alert type="error" message={t("taxDesk.loadError")} />}
       <p className={styles.hint}>{t("taxDesk.private")}</p>
-      {rows.map((row) => (
-        <details key={row.id} className={styles.report}>
-          <summary>
-            {row.name}　{row.inputs.year} · {t("taxDesk.annual")}　
-            {new Date(row.created_at * 1000).toLocaleString()}
-          </summary>
-          <p className={styles.hint}>
-            {fields
-              .slice(1)
-              .map((k) => t("taxDesk." + k) + " " + money(row.inputs[k]))
-              .join(" · ")}{" "}
-            · {row.result.engine_version}
-          </p>
-          <Comparison data={row} name={row.name} />
-        </details>
-      ))}
+      {rows.map((row) =>
+        "kind" in row ? (
+          <details key={row.id} className={styles.report}>
+            <summary>
+              {[
+                row.name,
+                row.period,
+                row.title,
+                formatServerDateTime(row.created_at, timezone),
+              ]
+                .filter(Boolean)
+                .join("　")}
+            </summary>
+            <ReportText
+              title={row.title}
+              text={row.reportText}
+              summary={row.summary}
+            />
+          </details>
+        ) : (
+          <details key={row.id} className={styles.report}>
+            <summary>
+              {row.name} {row.inputs.year} · {t("taxDesk.annual")}{" "}
+              {formatServerDateTime(row.created_at, timezone)}
+            </summary>
+            <p className={styles.hint}>
+              {fields
+                .slice(1)
+                .map((k) => t("taxDesk." + k) + " " + money(row.inputs[k]))
+                .join(" · ")}{" "}
+              · {row.result.engine_version}
+            </p>
+            <Comparison data={row} name={row.name} />
+          </details>
+        ),
+      )}
     </>
   );
 }

@@ -287,6 +287,17 @@ assemble_one() {
       exit 1
     fi
     mkdir -p "${staging}/company-content" "${staging}/company-node" "${staging}/node"
+    if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}" ]]; then
+      if [[ "$plat" != windows-amd64 ]]; then
+        echo "[package] tax advisor requires a Windows x64 customer build" >&2
+        exit 1
+      fi
+      "${staging}/runtime/python.exe" -I "${REPO_ROOT}/scripts/windows/build_tax_advisor.py" \
+        --source "${KXCZ_TAX_ADVISOR_SOURCE:?set the official tax advisor installation folder}" \
+        --cli "${KXCZ_TAX_ADVISOR_CLI:?set the tax-advisor-cli.exe build}" \
+        --analysis "${KXCZ_TAX_ANALYSIS_EXE:?set the tax-analysis.exe build}" \
+        --output "${staging}/tax-advisor"
+    fi
     # Explicit allowlists exclude npm credentials, local profiles and signing private keys.
     local public_file
     for public_file in client.json trust.json content.zip release.json; do
