@@ -4290,6 +4290,32 @@ class AgentManager:
         system_prompt = row.system_prompt
         memory: tuple[str, ...] | None = None
         bootstrapped = not team_host and bootstrap_marker_exists(ws)
+        bootstrap_enabled = not team_host
+        # Managed experts ship AGENTS.md, not an onboarding turn. The first call
+        # must use their normal memory sources and expert middleware. A manifest
+        # alone is user-editable, so require the committed installation as well.
+        if (
+            not bootstrapped
+            and not team_host
+            and not row.is_shared
+            and not row.template_name
+            and not row.published_expert_id
+            and manifest_id.startswith("kxcz-")
+        ):
+            from octop.infra.content.workspace_update import WorkspaceContent
+
+            state_dir = self._paths.root / "company-content-client" / "workspaces" / row.agent_id
+            with suppress(OSError, ValueError):
+                installed = WorkspaceContent(state_dir).state()
+                if (
+                    isinstance(installed, dict)
+                    and installed.get("expert_id") == manifest_id
+                    and installed.get("version")
+                    and ws.exists("AGENTS.md")
+                    and not ws.exists("BOOTSTRAP.md")
+                ):
+                    bootstrapped = True
+                    bootstrap_enabled = False
         if not team_host and not bootstrapped:
             system_prompt = None
             memory = ()
@@ -4459,7 +4485,7 @@ class AgentManager:
             mcp_server_configs=mcp_server_configs,
             tools=merged_tools or None,
             middleware=agent_middleware or None,
-            bootstrap_enabled=not team_host,
+            bootstrap_enabled=bootstrap_enabled,
             acp_runners=acp_config.runners,
             acp_delegate_enabled=bool(acp_raw.get("tool_enabled", False)),
             skills_disabled=frozenset(skills_disabled_set(cfg) | plugin_skills_disabled),

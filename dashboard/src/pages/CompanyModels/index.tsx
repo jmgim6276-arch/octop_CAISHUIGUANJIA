@@ -244,6 +244,7 @@ export default function CompanyModelsPanel({
                     </Form>
                   )}
                   <KeyPool
+                    catalogPublished={Boolean(data.catalog)}
                     onChanged={() => void load()}
                     onDirty={setKeyDirty}
                     lookup={keyLookup}

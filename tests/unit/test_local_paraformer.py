@@ -86,7 +86,7 @@ def test_failure_uses_local_pipe_only(
 
 def test_long_audio_preserves_samples_and_limits_window(monkeypatch: pytest.MonkeyPatch) -> None:
     np = pytest.importorskip("numpy")
-    audio = np.full(16_000 * 120, 12000, dtype="<i2")
+    audio = np.random.default_rng(0).integers(-12000, 12000, 16_000 * 120).astype("<i2")
     audio[16_000 * 15 : 16_000 * 16] = 0
     chunks = []
 
@@ -105,8 +105,67 @@ def test_long_audio_preserves_samples_and_limits_window(monkeypatch: pytest.Monk
     assert 15 * 16000 <= len(chunks[0]) < 16 * 16000
     assert all(len(c) <= 18 * 16000 for c in chunks)
     np.testing.assert_array_equal(np.concatenate(chunks) * 32768, audio)
+    # A quiet final frame must not leave a short, discarded tail.
+    chunks.clear()
+    audio = audio[: 18 * 16000 + 1].copy()
+    audio[15 * 16000 : 16 * 16000] = 1
+    audio[-321:-1] = 0
+    assert paraformer._decode(model, audio.tobytes()) == "语音，语音"
+    np.testing.assert_array_equal(np.concatenate(chunks) * 32768, audio)
     assert paraformer._decode(model, bytes(16000)) == ""
     assert paraformer._decode(model, bytes(200)) == ""
+
+
+@pytest.mark.parametrize("level, hz", [(12, 345), (1000, 440)])
+def test_non_speech_never_reaches_native_decoder(
+    local: Path, monkeypatch: pytest.MonkeyPatch, level: int, hz: int
+) -> None:
+    np = pytest.importorskip("numpy")
+    t = np.arange(16_000) / 16_000
+    tone = (level * np.sin(2 * np.pi * hz * t)).astype("<i2")
+    modulated = (tone * (0.6 + 0.4 * np.cos(2 * np.pi * 3 * t))).astype("<i2")
+    model = SimpleNamespace(create_stream=lambda: pytest.fail("decoded non-speech"))
+    monkeypatch.setattr(paraformer, "_load", lambda _: model)
+    monkeypatch.setattr(windows_stt.subprocess, "run", lambda *_a, **_kw: pytest.fail("backup"))
+    for pcm in (tone.tobytes(), modulated.tobytes(), b"", bytes(32000), b"\x01\x00" * 16000):
+        assert windows_stt._recognize(pcm, "zh-CN") == STTResult("", local_engine="paraformer")
+
+
+def test_quiet_audio_survives_empty_result_and_native_failure(
+    local: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    np = pytest.importorskip("numpy")
+    quiet = np.random.default_rng(1).integers(-4, 5, 16000)
+    beep = (1000 * np.sin(2 * np.pi * 440 * np.arange(16000) / 16000)).astype("<i2")
+    audio = np.concatenate([beep, quiet]).astype("<i2")
+    results = iter(["", RuntimeError("native failure"), "轻声中文"])
+
+    def accept(rate: int, wave: Any) -> None:
+        assert rate == 16000
+        np.testing.assert_array_equal(wave * 32768, audio)
+
+    def decode(stream: Any) -> None:
+        result = next(results)
+        if isinstance(result, RuntimeError):
+            raise result
+        stream.result = SimpleNamespace(text=result)
+
+    model = SimpleNamespace(
+        create_stream=lambda: SimpleNamespace(accept_waveform=accept), decode_stream=decode
+    )
+    monkeypatch.setattr(paraformer, "_load", lambda _: model)
+    monkeypatch.setattr(
+        windows_stt.subprocess, "run", lambda *_a, **_kw: SimpleNamespace(stdout=b"")
+    )
+    short = quiet[:2240].astype("<i2").tobytes()
+    assert windows_stt._recognize(short, "zh-CN") == STTResult("", local_engine="paraformer")
+    pcm = audio.tobytes()
+    for expected in (
+        STTResult("", local_engine="paraformer"),
+        STTResult("", local_engine="windows"),
+        STTResult("轻声中文", local_engine="paraformer"),
+    ):
+        assert windows_stt._recognize(pcm, "zh-CN") == expected
 
 
 def test_busy_does_not_run_concurrent_model(local: Path, monkeypatch: pytest.MonkeyPatch) -> None:

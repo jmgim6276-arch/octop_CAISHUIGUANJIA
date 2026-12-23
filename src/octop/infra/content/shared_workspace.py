@@ -236,6 +236,15 @@ class SharedBackend(BackendProtocol):
             name, _, child = suffix.partition("/")
             key = "/" + prefix + name
             rows.setdefault(key, {"path": key, "is_dir": bool(child), "size": 0})
+        # The harness probes the optional legacy root before the canonical one.
+        # An absent legacy directory must not add a warning to the model prompt.
+        if (
+            not rows
+            and path == "/skills"
+            and result.error == "Path '/skills': path_not_found"
+            and any(key.startswith(".kxcz/skills/") for key in state.get("files", {}))
+        ):
+            return LsResult(entries=[])
         return LsResult(entries=list(rows.values()), error=None if rows else result.error)
 
     async def als(self, path: str) -> Any:

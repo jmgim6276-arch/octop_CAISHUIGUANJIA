@@ -25,6 +25,7 @@ _ASSETS = {
 }
 _RATE = 16000
 _BLOCK = _RATE // 50  # 20 ms
+_MIN = _RATE * 150 // 1000  # Shorter clips can trigger an invalid decoder shape.
 _MAX = _RATE * 18
 
 
@@ -62,7 +63,29 @@ def _cut(samples: Any) -> int:
     start = _MAX - 4 * _RATE
     frames = samples[start:_MAX].reshape(-1, _BLOCK)
     energy = (frames * frames).mean(axis=1)
-    return start + int(energy.argmin()) * _BLOCK + _BLOCK // 2
+    cut = start + int(energy.argmin()) * _BLOCK + _BLOCK // 2
+    return min(cut, len(samples) - _MIN)
+
+
+def _only_tone_or_silence(np: Any, chunk: Any) -> bool:
+    """Avoid Paraformer's invalid ONNX shape on a sustained single tone."""
+    # Test relative spectral concentration, never loudness. Require the same
+    # narrow band in every 200 ms window so a quiet phrase after a beep survives.
+    width = min(len(chunk), _RATE // 5)
+    window = np.hanning(width)
+    peak = None
+    for offset in range(0, len(chunk), width):
+        start = min(offset, len(chunk) - width)
+        frame = chunk[start : start + width]
+        if frame.min() == frame.max():
+            continue
+        power = np.abs(np.fft.rfft((frame - frame.mean()) * window)) ** 2
+        if peak is None:
+            peak = int(power.argmax())
+        # Include adjacent bins for leakage and small changes in amplitude.
+        if power[max(0, peak - 2) : peak + 3].sum() < 0.95 * power.sum():
+            return False
+    return True
 
 
 def _decode(model: Any, pcm: bytes) -> str:
@@ -72,7 +95,7 @@ def _decode(model: Any, pcm: bytes) -> str:
     while len(samples):
         end = _cut(samples)
         chunk, samples = samples[:end], samples[end:]
-        if len(chunk) < 400 or not chunk.any():
+        if len(chunk) < _MIN or _only_tone_or_silence(np, chunk):
             continue
         stream = model.create_stream()
         stream.accept_waveform(_RATE, chunk)

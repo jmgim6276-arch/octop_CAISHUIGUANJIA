@@ -55,6 +55,33 @@ async def test_reads_and_listing_do_not_copy_public_files(view):
     assert source.joinpath("instructions.md").read_text("utf-8") == "company instructions"
 
 
+async def test_absent_legacy_skills_do_not_warn_in_model_prompt(view, monkeypatch):
+    from deepagents.backends.protocol import LsResult
+    from deepagents.middleware.skills import SkillsMiddleware
+
+    workspace, source = view
+    manifest = b"---\nname: example\ndescription: A test skill\n---\nInstructions"
+    (source / "instructions.md").write_bytes(manifest)
+    files = workspace.resources.data()["files"]
+    files[".kxcz/skills/example/SKILL.md"]["sha256"] = sha256(manifest)
+    workspace.resources.prepare(source, files)
+    backend = workspace.backend
+    middleware = SkillsMiddleware(backend=backend, sources=workspace.skill_paths()[-2:])
+    state = await middleware.abefore_agent({}, None, {})
+    assert state["skills_load_errors"] == []
+    assert [s["path"] for s in state["skills_metadata"]] == ["/.kxcz/skills/example/SKILL.md"]
+    assert not (workspace.workspace_dir / "skills").exists()
+    assert (await backend.als("/other")).error
+
+    legacy = workspace.workspace_dir / "skills" / "personal"
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_bytes(manifest.replace(b"example", b"personal"))
+    state = await middleware.abefore_agent({}, None, {})
+    assert {s["name"] for s in state["skills_metadata"]} == {"example", "personal"}
+    monkeypatch.setattr(backend.inner, "ls", lambda _: LsResult(error="permission denied"))
+    assert (await backend.als("/skills")).error == "permission denied"
+
+
 async def test_each_shared_read_uses_only_the_bytes_it_verified(view, monkeypatch):
     workspace, source = view
     original = source / "instructions.md"
