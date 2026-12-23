@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { message } from "@/utils/antdMessage";
 import { voiceApi } from "../api/modules/voice";
 import * as apiConfig from "../api/config";
 import { useVoiceInput } from "./useVoiceInput";
@@ -15,70 +16,135 @@ vi.mock("./useVoiceConfig", () => ({
   useVoiceConfig: () => ({ active: config }),
 }));
 vi.mock("@/utils/antdMessage", () => ({
-  message: { error: vi.fn(), info: vi.fn() },
+  message: { error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
 afterEach(() => {
   config.stt = "server";
   config.stt_windows = false;
+  vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("composer microphone lifecycle", () => {
-  it("keeps desktop dictation on the local route even if settings change", async () => {
+  it.each([0.38, 0.85, null])(
+    "keeps desktop dictation local and editable with confidence %s",
+    async (confidence) => {
+      config.stt = "browser";
+      config.stt_windows = true;
+      const speech = vi.fn();
+      const stop = vi.fn();
+      const onText = vi.fn();
+      const upload = vi
+        .spyOn(voiceApi, "transcribe")
+        .mockResolvedValue({ text: "查询发票", confidence });
+      const onStart = vi.fn();
+      let ready!: () => void;
+      vi.spyOn(apiConfig, "getApiUrl").mockReturnValue("/api/voice/stt");
+      vi.stubGlobal("SpeechRecognition", speech);
+      vi.stubGlobal("navigator", {
+        mediaDevices: {
+          getUserMedia: async () => ({ getTracks: () => [{ stop }] }),
+        },
+      });
+      vi.stubGlobal(
+        "MediaRecorder",
+        class {
+          stream: MediaStream;
+          constructor(stream: MediaStream) {
+            this.stream = stream;
+          }
+          static isTypeSupported() {
+            return true;
+          }
+          state = "recording";
+          onstart?: () => void;
+          onstop?: () => void;
+          ondataavailable?: (e: { data: Blob }) => void;
+          start() {
+            ready = () => this.onstart?.();
+          }
+          stop() {
+            this.state = "inactive";
+            this.ondataavailable?.({
+              data: new Blob(["fixture"], { type: "audio/wav" }),
+            });
+            this.onstop?.();
+          }
+        },
+      );
+      const { result } = renderHook(() => useVoiceInput({ onText, onStart }));
+      await act(async () => result.current.start());
+      expect(result.current.recording).toBe(false);
+      expect(onStart).not.toHaveBeenCalled();
+      act(() => ready());
+      expect(onStart).toHaveBeenCalledOnce();
+      expect(result.current.recording).toBe(true);
+      config.stt = "cloud";
+      await act(async () => result.current.stop());
+      expect(speech).not.toHaveBeenCalled();
+      expect(stop).toHaveBeenCalledOnce();
+      expect(upload).toHaveBeenCalledWith(
+        expect.any(Blob),
+        expect.any(String),
+        "browser",
+      );
+      expect(onText).toHaveBeenCalledWith("查询发票");
+      expect(onText).toHaveBeenCalledOnce();
+      if (confidence === 0.38) {
+        expect(message.warning).toHaveBeenCalledOnce();
+      } else {
+        expect(message.warning).not.toHaveBeenCalled();
+      }
+      expect(result.current.transcribing).toBe(false);
+    },
+  );
+
+  it("cancels a pending desktop microphone without starting twice or accepting late audio", async () => {
     config.stt = "browser";
     config.stt_windows = true;
-    const speech = vi.fn();
     const stop = vi.fn();
+    const onStart = vi.fn();
     const onText = vi.fn();
     const upload = vi
       .spyOn(voiceApi, "transcribe")
-      .mockResolvedValue({ text: "查询发票" });
+      .mockResolvedValue({ text: "late" });
     vi.spyOn(apiConfig, "getApiUrl").mockReturnValue("/api/voice/stt");
-    vi.stubGlobal("SpeechRecognition", speech);
-    vi.stubGlobal("navigator", {
-      mediaDevices: {
-        getUserMedia: async () => ({ getTracks: () => [{ stop }] }),
-      },
-    });
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+    let ready!: () => void;
     vi.stubGlobal(
       "MediaRecorder",
       class {
-        stream: MediaStream;
-        constructor(stream: MediaStream) {
-          this.stream = stream;
-        }
+        constructor(public stream: MediaStream) {}
         static isTypeSupported() {
           return true;
         }
         state = "recording";
-        onstop?: () => void;
-        ondataavailable?: (e: { data: Blob }) => void;
-        start() {}
+        onstart?: () => void;
+        start() {
+          ready = () => this.onstart?.();
+        }
         stop() {
           this.state = "inactive";
-          this.ondataavailable?.({
-            data: new Blob(["fixture"], { type: "audio/wav" }),
-          });
-          this.onstop?.();
         }
       },
     );
-    const { result } = renderHook(() => useVoiceInput({ onText }));
-    await act(async () => result.current.start());
-    expect(result.current.recording).toBe(true);
-    config.stt = "cloud";
-    await act(async () => result.current.stop());
-    expect(speech).not.toHaveBeenCalled();
+    const { result } = renderHook(() => useVoiceInput({ onText, onStart }));
+    await act(async () => {
+      const pending = result.current.start();
+      await result.current.start();
+      await pending;
+    });
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    act(() => result.current.toggle());
+    act(() => ready());
+    expect(result.current.recording).toBe(false);
     expect(stop).toHaveBeenCalledOnce();
-    expect(upload).toHaveBeenCalledWith(
-      expect.any(Blob),
-      expect.any(String),
-      "browser",
-    );
-    expect(onText).toHaveBeenCalledWith("查询发票");
-    expect(result.current.transcribing).toBe(false);
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onText).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it("refuses desktop dictation before starting capture on a remote origin", async () => {

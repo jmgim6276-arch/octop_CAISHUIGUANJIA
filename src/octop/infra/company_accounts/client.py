@@ -435,9 +435,14 @@ class CompanyClient:
         result = await self.request("membership", token=binding["remote_token"], body=body)
         if body.get("action") in {"invite", "create-member"}:
             # Public invitations target the pinned company service, never this device.
+            authority = urlsplit(self.url)
+            # The /v2 service prefix routes desktop API requests only.
+            public_url = (
+                authority._replace(path="").geturl() if authority.path == "/v2" else self.url
+            )
             result["invitation_url"] = (
-                self.url + "/company-invite#token=" + quote(str(result["token"]), safe="")
-                if urlsplit(self.url).scheme == "https"
+                public_url + "/company-invite#token=" + quote(str(result["token"]), safe="")
+                if authority.scheme == "https"
                 else None
             )
         if (

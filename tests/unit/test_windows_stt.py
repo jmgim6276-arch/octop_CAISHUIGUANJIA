@@ -13,6 +13,7 @@ import pytest
 from octop.config import OctopConfig
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.voice import windows_stt
+from octop.infra.voice.adapters import STTResult
 
 
 def _wav(frames: bytes = bytes(640), rate: int = 16_000) -> bytes:
@@ -88,14 +89,46 @@ async def test_windows_engine_only_receives_pcm_over_private_pipe(
         assert kwargs["input"][1:] == pcm
         assert "private audio" not in str(cmd)
         assert kwargs["timeout"] > 0
+        assert "$result.Confidence" in cmd[-1]
         if kwargs["input"][0] == 1:
-            return SimpleNamespace(stdout=b"hello\ntext\n")
-        return SimpleNamespace(stdout="你好\n查询发票\n".encode())
+            return SimpleNamespace(
+                stdout=b'{"text":"hello","confidence":1}\n{"text":"text","confidence":0.9}\n'
+            )
+        return SimpleNamespace(
+            stdout='{"text":"你好","confidence":0.18}\r\n{"text":"查询发票","confidence":0.99}\r\n'.encode(
+                "utf-8-sig"
+            )
+        )
 
     monkeypatch.setattr(windows_stt.subprocess, "run", recognize)
-    assert await windows_stt.transcribe(_wav(pcm), "zh-CN") == "你好，查询发票"
-    assert await windows_stt.transcribe(_wav(pcm), "en-US") == "hello text"
+    assert await windows_stt.transcribe(_wav(pcm), "zh-CN") == STTResult("你好，查询发票", 0.18)
+    assert await windows_stt.transcribe(_wav(pcm), "en-US") == STTResult("hello text", 0.9)
     assert calls[0] == calls[1]
+
+
+@pytest.mark.asyncio
+async def test_windows_silence_has_no_confidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYSTEMROOT", "fake")
+    monkeypatch.setattr(
+        windows_stt.subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=b"")
+    )
+    assert await windows_stt.transcribe(_wav(), "zh-CN") == STTResult("", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("score", [b"-1", b"1.1", b"null", b"false", b"NaN"])
+async def test_invalid_confidence_does_not_disclose_transcript(
+    monkeypatch: pytest.MonkeyPatch, score: bytes
+) -> None:
+    monkeypatch.setenv("SYSTEMROOT", "fake")
+    output = b'{"text":"sensitive","confidence":' + score + b"}"
+    monkeypatch.setattr(
+        windows_stt.subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=output)
+    )
+    with pytest.raises(OctopError) as error:
+        await windows_stt.transcribe(_wav(), "zh-CN")
+    assert error.value.code == ErrorCode.VOICE_BROWSER_ONLY
+    assert "sensitive" not in str(error.value)
 
 
 @pytest.mark.asyncio

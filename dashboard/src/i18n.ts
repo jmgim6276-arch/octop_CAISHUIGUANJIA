@@ -3,6 +3,8 @@ import { initReactI18next } from "react-i18next";
 import { getApiUrl } from "./api/config";
 import { i18nApi } from "./api/modules/i18n";
 import {
+  CUSTOMER_ZH_ONLY,
+  normalizeUiLocale,
   resolveInitialLocale,
   syncDocumentLang,
   type UiLocale,
@@ -11,13 +13,14 @@ import {
 export type { UiLocale } from "./utils/localePrefs";
 
 async function loadLocaleBundle(locale: UiLocale) {
-  if (locale === "zh") {
+  if (CUSTOMER_ZH_ONLY || locale === "zh") {
     return (await import("./locales/zh.json")).default;
   }
   return (await import("./locales/en.json")).default;
 }
 
 export async function ensureLocaleBundle(locale: UiLocale): Promise<void> {
+  if (CUSTOMER_ZH_ONLY && locale !== "zh") return;
   if (!i18n.hasResourceBundle(locale, "translation")) {
     const bundle = await loadLocaleBundle(locale);
     i18n.addResourceBundle(locale, "translation", bundle, true, true);
@@ -75,7 +78,7 @@ async function hydrateServerLabels(lng: string) {
 
 /** Pull tool/skill labels from the backend (e.g. after setup or login). */
 export function refreshServerLabels(lng?: string): Promise<void> {
-  return hydrateServerLabels(lng ?? i18n.language);
+  return hydrateServerLabels(normalizeUiLocale(lng ?? i18n.language));
 }
 
 let initPromise: Promise<void> | null = null;
@@ -92,8 +95,8 @@ export function initI18n(): Promise<void> {
           [initial]: { translation: primaryBundle },
         },
         lng: initial,
-        fallbackLng: fallback,
-        supportedLngs: ["zh", "en"],
+        fallbackLng: CUSTOMER_ZH_ONLY ? "zh" : fallback,
+        supportedLngs: CUSTOMER_ZH_ONLY ? ["zh"] : ["zh", "en"],
         nonExplicitSupportedLngs: true,
         interpolation: {
           escapeValue: false,
@@ -101,6 +104,11 @@ export function initI18n(): Promise<void> {
       });
 
       syncDocumentLang(initial);
+
+      if (CUSTOMER_ZH_ONLY) {
+        void hydrateServerLabels("zh");
+        return;
+      }
 
       const prefetchFallback = () => {
         void ensureLocaleBundle(fallback);

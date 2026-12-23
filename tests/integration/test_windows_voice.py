@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from octop.infra.voice import windows_stt
+from octop.infra.voice.adapters import STTResult
 from tests.support.auth import create_user
 
 
@@ -66,9 +67,9 @@ async def test_desktop_voice_requires_auth_and_stays_local_after_settings_change
     client, server, auth = env
     calls = []
 
-    async def recognize(audio: bytes, language: str) -> str:
+    async def recognize(audio: bytes, language: str) -> STTResult:
         calls.append((audio, language))
-        return "查询发票"
+        return STTResult("查询发票", 0.35)
 
     monkeypatch.setattr(windows_stt, "enabled", lambda *args: True)
     monkeypatch.setattr(windows_stt, "transcribe", recognize)
@@ -81,7 +82,7 @@ async def test_desktop_voice_requires_auth_and_stays_local_after_settings_change
     assert not calls
     response = await client.post(url, headers=auth, files=files, data=data)
     assert response.status_code == 200
-    assert response.json() == {"text": "查询发票", "confidence": None}
+    assert response.json() == {"text": "查询发票", "confidence": 0.35}
     server.services.settings_repo.set("active_stt_provider", "test-cloud")
     active = await client.get("/api/voice/active", headers=auth)
     assert not active.json().get("stt_windows")

@@ -550,6 +550,7 @@
     "COMPANY_AUTH_UNAVAILABLE": "无法连接公司账号服务，请检查网络后重试。启动需要联网验证。",
     "COMPANY_SESSION_REVOKED": "登录已失效或设备已退出，请重新登录公司账号。",
     "COMPANY_SEAT_LIMIT": "每个客户最多使用四个名额（含主账号）。请先停用一名成员。",
+    "COMPANY_CONTENT_ACCOUNT_MISMATCH": "此账号尚未开通安装包中的专家版本。请核对登录账号，或联系管理员开通。",
     "COMPANY_CONTENT_INVALID": "内容操作未完成。请重新加载，核对版本号、文件清单及依赖后重试。",
     "COMPANY_CONTENT_STORAGE": "内容存储暂时不可用，请稍后重试；如更新恢复尚未完成，请重启软件。",
     "COMPANY_CONTENT_BUSY": "软件正在执行任务、保存内容或更新，请等待完成后重试。",

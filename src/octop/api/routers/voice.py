@@ -174,7 +174,8 @@ async def transcribe_audio(
         if _voice_manager(server).get_active()["stt"] != "browser":
             raise OctopError(ErrorCode.VOICE_BROWSER_ONLY, "voice configuration changed")
         data = await audio.read(windows_stt.MAX_UPLOAD + 1)
-        return {"text": await windows_stt.transcribe(data, language), "confidence": None}
+        result = await windows_stt.transcribe(data, language)
+        return {"text": result.text, "confidence": result.confidence}
     data = await audio.read()
     if not data:
         raise OctopError(ErrorCode.SLASH_BAD_ARGS, "audio file is empty")

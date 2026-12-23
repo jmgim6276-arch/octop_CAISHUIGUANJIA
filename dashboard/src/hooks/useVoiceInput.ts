@@ -70,6 +70,8 @@ function localVoiceEndpoint(): boolean {
 }
 
 const WAV_SAMPLE_RATE = 16000;
+// A review threshold for Windows dictation only, not a calibrated word accuracy.
+const WINDOWS_REVIEW_THRESHOLD = 0.5;
 
 /**
  * Re-encode a recorded blob as 16kHz mono PCM16 WAV.
@@ -300,6 +302,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
   const { t, i18n } = useTranslation();
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const starting = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recordingProvider = useRef("");
@@ -332,6 +335,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
 
   const cancelCapture = useCallback(() => {
     session.current++;
+    starting.current = false;
     window.clearTimeout(durationLimit.current);
     chunksRef.current = [];
     browserRef.current?.abort?.();
@@ -431,6 +435,11 @@ export function useVoiceInput(options: VoiceInputOptions) {
   }, []);
 
   const stopRecording = useCallback(async () => {
+    if (starting.current) {
+      // A release before the recorder starts must never transcribe a partial clip.
+      cancelCapture();
+      return;
+    }
     const current = session.current;
     window.clearTimeout(durationLimit.current);
     if (browserRef.current) {
@@ -481,8 +490,18 @@ export function useVoiceInput(options: VoiceInputOptions) {
       const result = await voiceApi.transcribe(upload, language, provider);
       if (session.current !== current) return;
       const text = result.text?.trim() ?? "";
-      if (text) optionsRef.current.onText(text);
-      else antMessage.info(t("voice.sttEmpty"));
+      if (!text) {
+        antMessage.info(t("voice.sttEmpty"));
+      } else {
+        optionsRef.current.onText(text);
+        if (
+          offline &&
+          result.confidence != null &&
+          result.confidence < WINDOWS_REVIEW_THRESHOLD
+        ) {
+          antMessage.warning(t("voice.windowsSttUncertain"), 6);
+        }
+      }
     } catch (err) {
       if (session.current !== current) return;
       const msg = err instanceof Error ? err.message : "";
@@ -496,14 +515,20 @@ export function useVoiceInput(options: VoiceInputOptions) {
     } finally {
       if (session.current === current) setTranscribing(false);
     }
-  }, [t, language, stopRealtime]);
+  }, [t, language, stopRealtime, cancelCapture]);
 
   const startRecording = useCallback(async () => {
+    if (
+      starting.current ||
+      recording ||
+      transcribing ||
+      mediaRecorderRef.current
+    )
+      return;
+    starting.current = true;
     // Read cached config synchronously to stay in the user-gesture stack.
     let active: ActiveVoice | null = cachedActiveVoice();
     const current = ++session.current;
-    setRecording(true);
-    optionsRef.current.onStart?.();
 
     if (!active) {
       // At first launch wait for the actual provider before opening a mic.
@@ -512,14 +537,30 @@ export function useVoiceInput(options: VoiceInputOptions) {
         active = await fetchActiveVoice();
       } catch {
         if (session.current === current) {
-          setRecording(false);
+          starting.current = false;
           antMessage.error(t("voice.sttFailed"));
         }
         return;
       }
       if (session.current !== current) return;
     }
-    if (active.stt_realtime && canRecordAudio() && audioContextCtor()) {
+    const offline = active.stt === "browser" && active.stt_windows === true;
+    if (offline && !localVoiceEndpoint()) {
+      starting.current = false;
+      antMessage.error(t("voice.windowsSttFailed"));
+      return;
+    }
+    if (!offline) {
+      starting.current = false;
+      setRecording(true);
+      optionsRef.current.onStart?.();
+    }
+    if (
+      !offline &&
+      active.stt_realtime &&
+      canRecordAudio() &&
+      audioContextCtor()
+    ) {
       // Realtime STT: stream PCM and let results arrive while speaking.
       try {
         await startRealtime(current);
@@ -532,12 +573,6 @@ export function useVoiceInput(options: VoiceInputOptions) {
       return;
     }
 
-    const offline = active.stt === "browser" && active.stt_windows === true;
-    if (offline && !localVoiceEndpoint()) {
-      setRecording(false);
-      antMessage.error(t("voice.windowsSttFailed"));
-      return;
-    }
     if (active.stt === "browser" && !offline) {
       if (!browserSttAvailable()) {
         setRecording(false);
@@ -572,6 +607,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
 
     // Server STT: record audio via MediaRecorder, then transcribe.
     if (!canRecordAudio()) {
+      starting.current = false;
       setRecording(false);
       antMessage.error(t("voice.micNotAvailable"));
       return;
@@ -595,24 +631,46 @@ export function useVoiceInput(options: VoiceInputOptions) {
       };
       mediaRecorderRef.current = recorder;
       recordingProvider.current = active.stt;
-      recorder.start();
       if (offline) {
-        // Leave a little headroom for the final WebM frame and WAV rounding.
-        durationLimit.current = window.setTimeout(() => {
-          if (session.current === current) void stopRecording();
-        }, 119_000);
+        recorder.onstart = () => {
+          if (session.current !== current || !starting.current) return;
+          starting.current = false;
+          optionsRef.current.onStart?.();
+          setRecording(true);
+          // Leave a little headroom for the final WebM frame and WAV rounding.
+          durationLimit.current = window.setTimeout(() => {
+            if (session.current === current) void stopRecording();
+          }, 119_000);
+        };
+        recorder.onerror = () => {
+          if (session.current !== current) return;
+          cancelCapture();
+          setRecording(false);
+          antMessage.error(t("voice.windowsSttFailed"));
+        };
       }
+      recorder.start();
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
       if (session.current !== current) return;
+      starting.current = false;
+      mediaRecorderRef.current = null;
       setRecording(false);
       antMessage.error(t("voice.micDenied"));
     }
-  }, [t, language, startRealtime, stopRecording]);
+  }, [
+    t,
+    language,
+    startRealtime,
+    stopRecording,
+    cancelCapture,
+    recording,
+    transcribing,
+  ]);
 
   const toggle = useCallback(() => {
     if (transcribing) return;
-    if (recording) void stopRecording();
+    if (recording || starting.current) void stopRecording();
     else void startRecording();
   }, [recording, transcribing, startRecording, stopRecording]);
 

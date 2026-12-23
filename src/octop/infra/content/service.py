@@ -50,47 +50,65 @@ class ContentUpdates:
                     manager.sync_company_model_catalog()
             finally:
                 manager.end_content_edit()
-            state = await asyncio.to_thread(self.installer.state)
-            installed = state["users"].get(str(user.id), {})
-            if installed.get("version") and installed.get("default_skills_seeded"):
-                return user, session
-            download = await self.download_service()
-            active = await asyncio.to_thread(self.installer.packages.version)
-            if active:
-                # Another local member already chose this version. Joining must not
-                # silently upgrade or downgrade the other members' shared content.
+            try:
+                await self._prepare_first_login(user, session)
+            except (Exception, asyncio.CancelledError):
+                # No local token was returned. Do not keep an orphan remote login.
                 try:
-                    verified = await asyncio.to_thread(download.cache.load, active)
-                except (FileNotFoundError, PermissionError):
-                    # Fetch only the exact active version. Other members may still
-                    # depend on it; a changed server head cannot replace it here.
-                    verified = await download.restore(user.id, session, active)
-            else:
-                root = Path(self.services.config.company_content_bundle_dir)
-                if not root.is_absolute():
-                    root = self.services.paths.root / root
-                envelope = await asyncio.to_thread(read_bounded, root / "release.json", 65_536)
-                bundled = verify_descriptor(envelope, download.cache.trusted_keys).release
-                latest = await download.check(user.id, session)
-                if not latest:
-                    raise ContentError("no published company content is available")
-                if version_tuple(latest["version"]) < version_tuple(bundled.version):
-                    raise ContentError("published content is older than bundled content")
-                if latest["version"] != bundled.version:
-                    verified = await download.download(user.id, session, latest["version"])
-                else:
-                    if latest["signature"]["release"] != bundled.model_dump():
-                        raise ContentError("bundled and published release identities disagree")
-                    payload = await asyncio.to_thread(
-                        read_bounded, root / "content.zip", MAX_ARCHIVE_BYTES
-                    )
-                    verified = await asyncio.to_thread(download.cache.stage, payload, envelope)
-            await accounts.verify(session, user.id, force=True)
-            await self.installer.apply(
-                verified, user.id, baseline_release=verified if active else None
-            )
-            await self.flush_receipt(download, user.id, session)
+                    await accounts.logout(session, user.id)
+                except Exception:
+                    logger.warning("Unable to revoke incomplete company login")
+                raise
             return user, session
+
+    async def _prepare_first_login(self, user: User, session: str) -> None:
+        state = await asyncio.to_thread(self.installer.state)
+        installed = state["users"].get(str(user.id), {})
+        if installed.get("version") and installed.get("default_skills_seeded"):
+            return
+        download = await self.download_service()
+        active = await asyncio.to_thread(self.installer.packages.version)
+        # The local cache can belong to a different customer. Verify the
+        # signed head for this account before using any shared content.
+        latest = await download.check(user.id, session)
+        if not latest:
+            raise ContentError("no published company content is available")
+        if active:
+            if version_tuple(latest["version"]) < version_tuple(active):
+                raise OctopError.localized(ErrorCode.COMPANY_CONTENT_ACCOUNT_MISMATCH)
+            # Another local member already chose this version. Joining must not
+            # silently upgrade or downgrade the other members' shared content.
+            try:
+                verified = await asyncio.to_thread(download.cache.load, active)
+            except (FileNotFoundError, PermissionError):
+                # Fetch only the exact active version. Other members may still
+                # depend on it; a changed server head cannot replace it here.
+                verified = await download.restore(user.id, session, active)
+            if (
+                latest["version"] == active
+                and latest["signature"]["release"] != verified.descriptor.model_dump()
+            ):
+                raise ContentError("active and published release identities disagree")
+        else:
+            root = Path(self.services.config.company_content_bundle_dir)
+            if not root.is_absolute():
+                root = self.services.paths.root / root
+            envelope = await asyncio.to_thread(read_bounded, root / "release.json", 65_536)
+            bundled = verify_descriptor(envelope, download.cache.trusted_keys).release
+            if version_tuple(latest["version"]) < version_tuple(bundled.version):
+                raise OctopError.localized(ErrorCode.COMPANY_CONTENT_ACCOUNT_MISMATCH)
+            if latest["version"] != bundled.version:
+                verified = await download.download(user.id, session, latest["version"])
+            else:
+                if latest["signature"]["release"] != bundled.model_dump():
+                    raise ContentError("bundled and published release identities disagree")
+                payload = await asyncio.to_thread(
+                    read_bounded, root / "content.zip", MAX_ARCHIVE_BYTES
+                )
+                verified = await asyncio.to_thread(download.cache.stage, payload, envelope)
+        await download.accounts.verify(session, user.id, force=True)
+        await self.installer.apply(verified, user.id, baseline_release=verified if active else None)
+        await self.flush_receipt(download, user.id, session)
 
     def _release_cache(self, trust: str, supported: set[str]) -> ReleaseCache:
         path = Path(trust)

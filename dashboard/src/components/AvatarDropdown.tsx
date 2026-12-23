@@ -1,3 +1,4 @@
+import { CUSTOMER_ZH_ONLY } from "../utils/localePrefs";
 import { useState, useCallback, useEffect, type ReactNode } from "react";
 import {
   Drawer,
@@ -646,27 +647,31 @@ export default function AvatarDropdown({
         />
       </section>
 
-      <Divider className={styles.settingsDivider} />
+      {!CUSTOMER_ZH_ONLY && (
+        <>
+          <Divider className={styles.settingsDivider} />
 
-      <section className={styles.settingsSection}>
-        <div className={styles.settingsSectionHead}>
-          <h3 className={styles.settingsSectionTitle}>
-            {t("account.language")}
-          </h3>
-          <p className={styles.settingsSectionDesc}>
-            {t("account.languageHint")}
-          </p>
-        </div>
-        <Segmented
-          block
-          value={currentLang}
-          options={[
-            { label: t("account.langZh"), value: "zh" },
-            { label: t("account.langEn"), value: "en" },
-          ]}
-          onChange={(val) => handleLocaleChange(val as string)}
-        />
-      </section>
+          <section className={styles.settingsSection}>
+            <div className={styles.settingsSectionHead}>
+              <h3 className={styles.settingsSectionTitle}>
+                {t("account.language")}
+              </h3>
+              <p className={styles.settingsSectionDesc}>
+                {t("account.languageHint")}
+              </p>
+            </div>
+            <Segmented
+              block
+              value={currentLang}
+              options={[
+                { label: t("account.langZh"), value: "zh" },
+                { label: t("account.langEn"), value: "en" },
+              ]}
+              onChange={(val) => handleLocaleChange(val as string)}
+            />
+          </section>
+        </>
+      )}
 
       <Divider className={styles.settingsDivider} />
 

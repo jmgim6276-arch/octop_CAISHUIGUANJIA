@@ -550,6 +550,7 @@
     "COMPANY_AUTH_UNAVAILABLE": "Cannot reach the company account service. Check your network and retry; startup requires online verification.",
     "COMPANY_SESSION_REVOKED": "This login is no longer active. Sign in to your company account again.",
     "COMPANY_SEAT_LIMIT": "Each customer has four seats including the owner. Disable a member first.",
+    "COMPANY_CONTENT_ACCOUNT_MISMATCH": "This account does not have access to the installed expert version. Check the account or contact your administrator.",
     "COMPANY_CONTENT_INVALID": "Content operation could not finish. Reload and check the version, file inventory and dependencies before retrying.",
     "COMPANY_CONTENT_STORAGE": "Content storage is temporarily unavailable. Please retry later, or restart the app if update recovery is pending.",
     "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes.",

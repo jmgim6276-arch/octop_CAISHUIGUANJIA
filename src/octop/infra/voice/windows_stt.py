@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from octop.config import OctopConfig
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.voice.adapters import STTResult
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _SAMPLE_RATE = 16_000
@@ -48,7 +50,8 @@ try {
             throw
         }
         if ($null -eq $result) { break }
-        [Console]::WriteLine($result.Text)
+        $segment = @{ text = $result.Text; confidence = $result.Confidence }
+        [Console]::WriteLine((ConvertTo-Json -InputObject $segment -Compress))
     }
 } finally {
     $engine.Dispose()
@@ -91,7 +94,7 @@ def _decode(audio: bytes) -> bytes:
     )
 
 
-def _recognize(pcm: bytes, language: str) -> str:
+def _recognize(pcm: bytes, language: str) -> STTResult:
     if not _RECOGNIZER.acquire(blocking=False):
         raise OctopError(ErrorCode.VOICE_REALTIME_UNAVAILABLE, "Windows dictation is busy")
     try:
@@ -105,15 +108,35 @@ def _recognize(pcm: bytes, language: str) -> str:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             check=True,
         )
-        text = result.stdout.decode("utf-8-sig").strip().splitlines()
-        return (" " if language == "en-US" else "，").join(text)
-    except (OSError, KeyError, UnicodeError, subprocess.SubprocessError):
+        phrases: list[str] = []
+        scores: list[float] = []
+        for line in result.stdout.decode("utf-8-sig").splitlines():
+            segment = json.loads(line)
+            if not isinstance(segment, dict) or not isinstance(segment.get("text"), str):
+                raise ValueError
+            text = segment["text"].strip()
+            if not text:
+                continue
+            score = segment.get("confidence")
+            if (
+                not isinstance(score, (int, float))
+                or isinstance(score, bool)
+                or not 0 <= score <= 1
+            ):
+                raise ValueError
+            phrases.append(text)
+            scores.append(score)
+        # One uncertain phrase can change an amount or a date in a longer request.
+        return STTResult(
+            (" " if language == "en-US" else "，").join(phrases), min(scores, default=None)
+        )
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
         raise OctopError(ErrorCode.VOICE_BROWSER_ONLY, "Windows dictation unavailable") from None
     finally:
         _RECOGNIZER.release()
 
 
-async def transcribe(audio: bytes, language: str) -> str:
+async def transcribe(audio: bytes, language: str) -> STTResult:
     if len(audio) > MAX_UPLOAD or language not in {"zh-CN", "en-US"}:
         raise OctopError(ErrorCode.SLASH_BAD_ARGS, "unsupported dictation input")
     return await asyncio.to_thread(_recognize, _decode(audio), language)

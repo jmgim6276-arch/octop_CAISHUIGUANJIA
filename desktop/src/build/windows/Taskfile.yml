@@ -53,9 +53,12 @@ tasks:
           ARCH: "{{.ARCH}}"
           VERSION: "{{.VERSION}}"
           COMPANY_ACCOUNT_URL: "{{.COMPANY_ACCOUNT_URL}}"
+          COMPANY_PROFILE_GENERATION: '{{.COMPANY_PROFILE_GENERATION | default ""}}'
           RUNTIME_BUILD_ID: "{{.RUNTIME_BUILD_ID}}"
       - task: create:nsis:installer
         vars:
+          COMPANY_ACCOUNT_URL: "{{.COMPANY_ACCOUNT_URL}}"
+          COMPANY_PROFILE_GENERATION: '{{.COMPANY_PROFILE_GENERATION | default ""}}'
           ARCH: "{{.ARCH}}"
           VERSION: "{{.VERSION}}"
           PORTABLE_ZIP: "{{.PORTABLE_ZIP}}"
@@ -97,6 +100,7 @@ tasks:
       - cmd: >-
           makensis
           -INPUTCHARSET UTF8
+          {{if and .COMPANY_ACCOUNT_URL (eq (.COMPANY_PROFILE_GENERATION | default "") "v2")}}-DKXCZ_CUSTOMER_V2{{end}}
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}\{{.ARCHIVE}}"
           -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"
@@ -106,6 +110,7 @@ tasks:
       - cmd: >-
           makensis
           -INPUTCHARSET UTF8
+          {{if and .COMPANY_ACCOUNT_URL (eq (.COMPANY_PROFILE_GENERATION | default "") "v2")}}-DKXCZ_CUSTOMER_V2{{end}}
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}/{{.ARCHIVE}}"
           -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"

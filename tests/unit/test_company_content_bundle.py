@@ -338,6 +338,32 @@ async def test_first_login_installs_and_members_join_without_automatic_upgrade(
     assert not any(path.startswith("download?") for path in requests)
 
 
+@pytest.mark.parametrize("other_member_installed", [False, True])
+async def test_older_account_catalog_explains_mismatch_and_revokes_login(
+    bundled_client, monkeypatch, other_member_installed
+):
+    from octop.infra.content.download import ContentDownload
+
+    http, server, _, _, _ = bundled_client
+    accounts = server.services.company_client
+    registry = server.app_runtime.agent_registry
+    if other_member_installed:
+        assert (await login(http, "fiction-member")).status_code == 200
+    prior = list(registry.list_rows())
+    active = set(accounts.checked)
+
+    async def older_release(self, uid, session):
+        return {"version": "0.9.0"}
+
+    monkeypatch.setattr(ContentDownload, "check", older_release)
+    response = await login(http)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "COMPANY_CONTENT_ACCOUNT_MISMATCH"
+    assert "access_token" not in response.json()
+    assert list(registry.list_rows()) == prior
+    assert set(accounts.checked) == active
+
+
 async def test_old_installer_fetches_current_published_release(bundled_client, source):
     http, server, publisher, _, requests = bundled_client
     publish(publisher, source, "1.0.1")

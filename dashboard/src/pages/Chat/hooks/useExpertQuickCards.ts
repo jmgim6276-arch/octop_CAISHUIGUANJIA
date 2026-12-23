@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { agentChatApi } from "../../../api/modules/agentChat";
 import type { OctopAgent } from "../../../context/AgentContext";
+import { CUSTOMER_ZH_ONLY } from "../../../utils/localePrefs";
 import { pickLocale, type LocalizedText } from "../../../utils/localizedText";
 import type { WelcomeQuickCard } from "../components/WelcomeScreen";
 
@@ -18,10 +19,11 @@ function mapQuickPrompts(
   prompts: WelcomePromptDto[] | undefined,
   locale: "zh" | "en",
 ): WelcomeQuickCard[] {
+  const options = { crossFallback: !CUSTOMER_ZH_ONLY };
   return (prompts ?? []).map((p) => ({
-    title: pickLocale(p.title, locale),
-    description: pickLocale(p.description, locale),
-    prompt: pickLocale(p.prompt, locale),
+    title: pickLocale(p.title, locale, options),
+    description: pickLocale(p.description, locale, options),
+    prompt: pickLocale(p.prompt, locale, options),
     color: p.color || "#e8f4ff",
     icon_name: p.icon_name ?? null,
     expertName: p.expert?.trim() || undefined,

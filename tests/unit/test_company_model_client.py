@@ -130,17 +130,22 @@ async def connected_models(authority, tmp_path, monkeypatch):  # noqa: F811
     db.close()
 
 
-@pytest.mark.parametrize("authority_url", ["https://company.example", "http://127.0.0.1"])
+@pytest.mark.parametrize(
+    "authority_url", ["https://company.example", "https://company.example/v2", "http://127.0.0.1"]
+)
 async def test_invitation_link_targets_pinned_https_authority(connected_models, authority_url):
     remote, _, _ = connected_models
     remote.url = authority_url
+    if authority_url.endswith("/v2"):
+        remote.transport.root_path = "/v2"
     user, ref = await remote.login("fiction-owner", "FictionalSecure617!")
     result = await remote.manage_membership(
         ref, user.id, {"action": "invite", "phone": "13800000005"}
     )
     if authority_url.startswith("https:"):
         assert (
-            result["invitation_url"] == authority_url + "/company-invite#token=" + result["token"]
+            result["invitation_url"]
+            == authority_url.removesuffix("/v2") + "/company-invite#token=" + result["token"]
         )
         assert "?token=" not in result["invitation_url"]
     else:

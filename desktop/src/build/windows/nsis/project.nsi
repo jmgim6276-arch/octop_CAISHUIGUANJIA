@@ -7,7 +7,27 @@ Unicode true
 
 # Written by stamp_version.py nsis-defines (pep440 display + X.X.X.X file version).
 !include /nonfatal "version_defines.nsh"
+# A fresh registration uses a separate per-user location even on a PC with the old client.
+!ifdef KXCZ_CUSTOMER_V2
+    !ifndef WAILS_INSTALL_SCOPE
+        !define WAILS_INSTALL_SCOPE "user"
+    !endif
+    !ifndef INFO_PRODUCTNAME
+        !define INFO_PRODUCTNAME "财税管家（新版）"
+    !endif
+    !ifndef UNINST_KEY_NAME
+        !define UNINST_KEY_NAME "KXCZCustomerV2"
+    !endif
+!endif
 !include "wails_tools.nsh"
+!ifdef KXCZ_CUSTOMER_V2
+    !if "${WAILS_INSTALL_SCOPE}" != "user"
+        !error "Fresh customer installations require per-user scope."
+    !endif
+    !if "${REQUEST_EXECUTION_LEVEL}" != "user"
+        !error "Fresh customer installations require a non-elevating launcher."
+    !endif
+!endif
 
 SetCompressor lzma
 
@@ -19,7 +39,14 @@ VIProductVersion "${INFO_FILEVERSION}"
 VIFileVersion    "${INFO_FILEVERSION}"
 
 VIAddVersionKey "CompanyName"     "${INFO_COMPANYNAME}"
-VIAddVersionKey "FileDescription" "${INFO_PRODUCTNAME} Installer"
+!ifdef KXCZ_CUSTOMER_V2
+    VIAddVersionKey "FileDescription" "${INFO_PRODUCTNAME}安装程序"
+    !define WAILS_WIN10_REQUIRED "本程序需要 Windows 10、Windows Server 2016 或更高版本。"
+    !define WAILS_ARCHITECTURE_NOT_SUPPORTED "此安装包不适用于当前系统架构，请使用适合本机的安装包。"
+    !define WAILS_INSTALL_WEBVIEW_DETAILPRINT "正在安装 WebView2 运行环境…"
+!else
+    VIAddVersionKey "FileDescription" "${INFO_PRODUCTNAME} Installer"
+!endif
 VIAddVersionKey "ProductVersion"  "${INFO_PRODUCTVERSION}"
 VIAddVersionKey "FileVersion"     "${INFO_PRODUCTVERSION}"
 VIAddVersionKey "LegalCopyright"  "${INFO_COPYRIGHT}"
@@ -43,8 +70,10 @@ ManifestDPIAware true
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "SimpChinese"
-!insertmacro MUI_LANGUAGE "English"
-!insertmacro MUI_RESERVEFILE_LANGDLL
+!ifndef KXCZ_CUSTOMER_V2
+    !insertmacro MUI_LANGUAGE "English"
+    !insertmacro MUI_RESERVEFILE_LANGDLL
+!endif
 
 Name "${INFO_PRODUCTNAME}"
 !ifndef INSTALLER_OUTFILE
@@ -160,9 +189,11 @@ Function BackupProgram
 FunctionEnd
 
 Function .onInit
-    IfSilent skipLang
-    !insertmacro MUI_LANGDLL_DISPLAY
-    skipLang:
+    !ifndef KXCZ_CUSTOMER_V2
+        IfSilent skipLang
+        !insertmacro MUI_LANGDLL_DISPLAY
+        skipLang:
+    !endif
     !insertmacro wails.checkArchitecture
 FunctionEnd
 
@@ -232,11 +263,19 @@ Section
         IfSilent restore_after_probe
         StrCpy $3 "$INSTDIR\portable\public-content\install-diagnostics.json"
         StrCpy $4 "$DOCUMENTS\财税管家安装诊断.json"
-        StrCpy $5 "JSON|*.json"
+        !ifdef KXCZ_CUSTOMER_V2
+            StrCpy $5 "诊断数据|*.json"
+        !else
+            StrCpy $5 "JSON|*.json"
+        !endif
         IfFileExists "$3" ask_export 0
         StrCpy $3 "$INSTDIR\runtime-prepare-error.log"
         StrCpy $4 "$DOCUMENTS\财税管家安装诊断.txt"
-        StrCpy $5 "Text|*.txt"
+        !ifdef KXCZ_CUSTOMER_V2
+            StrCpy $5 "诊断文本|*.txt"
+        !else
+            StrCpy $5 "Text|*.txt"
+        !endif
         IfFileExists "$3" 0 restore_after_probe
         ask_export:
         MessageBox MB_YESNO|MB_ICONEXCLAMATION "运行环境准备失败。是否导出本次安装诊断？" IDNO restore_after_probe
