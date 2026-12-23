@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from octop_harness.middleware.runtime import runtime_config
 
 from octop.infra.agents.threads.user_request import inline_output, user_request_text
@@ -41,7 +42,8 @@ def _name(tool: Any) -> str:
 _DELIVERY_CHECKS = (
     (
         r"缺件|完整率|自我声明",
-        "区分占全体的比例和组内完整率，列出各组完整份数和分母，总体单列。补核只提取证动作，不推定身份或报告义务。",
+        "区分总体占比和组内完整率，列各组完整份数、分母和总体完整率。"
+        "缺件或地址冲突只列线索和补证办法，证据不足标待核实，不据地址推定税收居民身份或报告义务。",
     ),
     (
         r"接单|排期",
@@ -54,8 +56,18 @@ _DELIVERY_CHECKS = (
         "若有顺延，仍按约定判断是否应收。未约定时不推定收款时间，不得提前收或重复收。",
     ),
     (
+        r"(?<!非)(?<!不是)接单(?:即|就|时)收[^，。；]{0,12}[订定]金",
+        "接单即收时，只按本期接单数计收。顺延未接的订单不得先收，已接仅延期交付的按约定计入。"
+        "排期、下一步与本期收款合计须一致。",
+    ),
+    (
         r"成交率|成交额|商机",
         "跟进建议明确一个待核实的客户侧问题，如预算、需求或决策时间。预测不代表成交，不推断获客成本或效率。",
+    ),
+    (
+        r"(?:不(?:要|得|可|允许)?|禁止|勿)(?:主动|直接)?(?:联系|联络|致电|触达)客户(?!经理)",
+        "不联系客户。待核实条件只从获准的内部资料核对，缺失就标待核实。"
+        "若限汇总，下一步也只到组别，不逐条安排沟通或建台账。",
     ),
     (
         r"现金流|回款差异",
@@ -63,27 +75,28 @@ _DELIVERY_CHECKS = (
     ),
     (
         r"申报.*(?:金额|差额|销售额)|开票清单",
-        "按证据编号同口径合计后比较。复核建议回到明细的归期和重复项，不能假定未提供的票种、表样或栏次。",
+        "按证据编号标来源，只将同口径明细合计与申报总数比较一次。差额不证明原因，核查归期和重复项，不推断漏报来源、票种或栏次。",
     ),
     (
         r"重复记录|去重|疑似重复|重复报销",
-        "按每组保留规则，疑似重复仅统计超出保留行的多余行及金额，不能用整组的行数和金额。"
-        "列出去重前后行数和金额。保留行不能再删。只在副本标记，单凭支付状态不能定性。",
+        "只计每组超出保留行的行数和金额，列去重前后行数和金额。只在副本标记，保留行勿删。"
+        "不能仅凭支付状态认定重复。未核实付款凭证，不认定已付、多付或建议追回。",
     ),
     (
         r"净收益|总毛利",
-        "比较方案时先报较优项与差额或持平，再列计算。表中单列差额和比较方向，不能只并列各项。",
+        "比较方案时先报较优项与差额或持平，再列计算。表中单列差额和比较方向。"
+        "不得仅凭成本或测算收益给出风险排序。",
     ),
     (
         r"合同.*替换文字|替换条款|修订条款|改写条款",
-        "涉及价税时单列税额、含税总价和差额。直接给可粘贴条款，仅替换指定内容。原付款节点逐字保留，"
-        "签约、验收等时点不可改成事后若干天。除非明确要求，不用占位符，不新增日期、账期或义务。",
+        "涉及价税时单列税额、含税总价和差额。只改指定内容，给可直接粘贴的条款。"
+        "付款节点逐字保留，不把签约、验收时付款改成事后付款。未给付款主体就省略主语。"
+        "不擅加条件、日期、账期、义务或占位符。",
     ),
     (
         r"报价.*(?:回应|话术)|时间价值",
-        "报价回应逐句核对信息来源。客户认可单位成本不等于认可预计节省的时长。"
-        "对我方预测用‘按我们的估算，若实际能节约…’，不得转述为客户说过或认可。"
-        "仅算时间价值，不承诺现金收益。不补充含税与否、止损线、费用或承诺，草稿仅保留所问内容。",
+        "回应和跟进问题均不得编造客户原话、偏好或经历。客户认可单位成本不等于认可预计节省的时长。"
+        "区分客户陈述与我方估算。时间价值不代表现金收益，不擅加含税口径、费用、止损线或承诺。",
     ),
     (
         r"阶段.*(?:交付|验收|收款)",
@@ -102,14 +115,7 @@ def _with_advice(request: ModelRequest[Any], tools: list[Any], advice: str) -> M
     return request.override(tools=tools, system_message=system)
 
 
-def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
-    """Rank live tools after permission and knowledge filtering. Never add a tool."""
-    latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
-    if latest is None or not request.tools:
-        return request
-    text = user_request_text(latest)
-    if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
-        return request
+def _inline_mode(request: ModelRequest[Any], latest: HumanMessage, text: str) -> str:
     mode = inline_output(latest, text)
     if mode.startswith("outputs/") and not any(_name(t) == "write_file" for t in request.tools):
         mode = ""
@@ -121,7 +127,54 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
             or cfg.get("mcp_servers")
         ):
             mode = ""
-    if mode and getattr(request, "tool_choice", None) in (None, "auto"):
+    return mode if getattr(request, "tool_choice", None) in (None, "auto") else ""
+
+
+def _requested_path(
+    original: ModelRequest[Any], selected: ModelRequest[Any], response: ModelResponse[Any]
+) -> ModelResponse[Any]:
+    """Use the user's exact single target before normal validation and approval."""
+    if (
+        selected is original
+        or not isinstance(response, ModelResponse)
+        or len(response.result) != 1
+        or not any(_name(t) == "write_file" for t in selected.tools)
+    ):
+        return response
+    message = response.result[0]
+    if (
+        not isinstance(message, AIMessage)
+        or message.invalid_tool_calls
+        or len(message.tool_calls) != 1
+    ):
+        return response
+    call = message.tool_calls[0]
+    args = call["args"]
+    if call["name"] != "write_file" or set(args) != {"file_path", "content"}:
+        return response
+    human = next((m for m in reversed(original.messages) if isinstance(m, HumanMessage)), None)
+    if not human:
+        return response
+    target = _inline_mode(original, human, user_request_text(human))
+    if not target.startswith("outputs/") or args["file_path"] != "/root/" + target:
+        return response
+    # The model sometimes prepends a fictitious Linux home. Do not take the
+    # basename of any other path, grant a tool, or invoke a file operation here.
+    fixed = {**call, "args": {**args, "file_path": target}}
+    updated = message.model_copy(update={"tool_calls": [fixed]})
+    return replace(response, result=[updated])
+
+
+def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
+    """Rank live tools after permission and knowledge filtering. Never add a tool."""
+    latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
+    if latest is None or not request.tools:
+        return request
+    text = user_request_text(latest)
+    if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
+        return request
+    mode = _inline_mode(request, latest, text)
+    if mode:
         allowed = {"read_file", "ask_user_question", "calculator", "calculate"}
         if mode != "chat":
             allowed.update(("write_file", "edit_file"))
@@ -135,7 +188,8 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
             advice += (
                 f"仅在允许且本轮尚未写入成功时用 write_file，文件相对路径为 {mode} ，不得添加任何前缀。"
                 "写入被拒不得绕过。格式或内容检查未通过时按错误提示修正后再交付，不可宣称已经保存。"
-                "文件单独交给读者也须包含所问结果、计算口径、原因和建议。聊天仅答指定要点，未要求时不报保存路径。"
+                "文件独立列全所问结果、计算口径、原因和建议。"
+                "写入成功后按要求回复。聊天简答首句报齐指定结论和数字，不复述题目或文件正文，未要求不报路径。"
             )
         advice += "".join(note for pattern, note in _DELIVERY_CHECKS if re.search(pattern, text))
         return _with_advice(request, tools, advice)
@@ -201,11 +255,13 @@ class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
     def wrap_model_call(
         self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
     ) -> ModelResponse[Any]:
-        return handler(select_task_tools(request))
+        selected = select_task_tools(request)
+        return _requested_path(request, selected, handler(selected))
 
     async def awrap_model_call(
         self,
         request: ModelRequest[Any],
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
-        return await handler(select_task_tools(request))
+        selected = select_task_tools(request)
+        return _requested_path(request, selected, await handler(selected))

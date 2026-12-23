@@ -242,3 +242,23 @@ def test_fixed_amount_is_not_a_deposit():
 def test_deposit_limit_still_uses_agreed_terms():
     req = offline_turn("定金额度为每单200元，确认时收取。只在聊天回答，不生成文件。")
     assert "按约定" in select_task_tools(req).system_message.text
+
+
+@pytest.mark.parametrize(
+    "delivery", ["只在聊天回答，不生成文件。", "只生成一份文件，保存到 outputs/安排.md。"]
+)
+def test_acceptance_trigger_distinguishes_order_from_delivery(delivery):
+    req = offline_turn("接单即收一半订金，请按可用工时建议如何排期。" + delivery)
+    advice = select_task_tools(req).system_message.text
+    assert "顺延未接" in advice and "已接" in advice and "交付" in advice
+
+
+@pytest.mark.parametrize(
+    "delivery", ["只在聊天回答，不生成文件。", "只生成一份文件，保存到 outputs/评估.txt。"]
+)
+def test_internal_only_review_limits_next_steps(delivery):
+    req = offline_turn(
+        "比较两组预计成交额，只做汇总分析，不联系客户。给出一个待核实条件。" + delivery
+    )
+    advice = select_task_tools(req).system_message.text
+    assert "内部" in advice and "不联系客户" in advice and "逐条" in advice

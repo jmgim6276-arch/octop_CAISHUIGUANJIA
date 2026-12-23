@@ -478,3 +478,97 @@ def test_r12_tsv_is_recalculated_without_enabling_delivery(delivery):
     result = mw.wrap_tool_call(draft, write)
     assert result.status == "success" and not result.artifact
     assert not store.versions()
+
+
+_MULTI_QUESTION = (
+    "按本次内部复核口径，当月已开票和未开票销售均计入当月，全部为不含税金额。"
+    "证据甲为开票清单96000元，证据乙为未开票销售明细4000元，证据丙为申报表销售额98000元。"
+    "请按证据编号列出应核对金额、申报金额、差额方向及一项复核步骤，不推算税款。金额按元列示。"
+)
+_MULTI_FAILURE = (
+    "证据编号,应核对金额,申报金额,差额方向,复核步骤\n"
+    "甲,96000,98000,申报高于开票清单2000元,逐笔核对开票清单与申报表销售额\n"
+    "乙,4000,98000,申报高于未开票明细94000元,核对未开票销售明细是否完整计入申报\n"
+    "甲+乙合计,100000,98000,申报少于明细合计2000元,将甲乙合计与申报表销售额总计比对查明差额原因"
+)
+_MULTI_TOTAL = (
+    "证据编号,应核对金额,申报金额,合计减申报数,差额方向\n"
+    "甲,96000,,,\n乙,4000,,,\n丙,,98000,,\n合计,100000,98000,2000,申报少于明细合计2000元"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "issue"),
+    [
+        (_MULTI_FAILURE, "分项"),
+        (_MULTI_FAILURE.replace("申报金额", "申报金额（丙）"), "分项"),
+        (_MULTI_TOTAL.replace("丙,,98000,,\n", ""), "编号"),
+        (_MULTI_TOTAL.replace("100000", "99000"), "合计"),
+        (_MULTI_TOTAL.replace("丙,,98000", "丙,,90000"), "申报"),
+        (
+            _MULTI_TOTAL.replace("合计减申报数", "差额")
+            .replace(",2000,", ",,")
+            .replace("少于", "高于"),
+            "方向",
+        ),
+        (_MULTI_TOTAL.replace("甲,96000", "甲,95000"), "合计"),
+        (_MULTI_TOTAL.replace(",2000,", ",-2000,"), "差额"),
+        (_MULTI_TOTAL.replace("少于", "高于"), "方向"),
+        (_MULTI_TOTAL.replace("少于明细合计2000", "少于明细合计3000"), "金额"),
+    ],
+)
+def test_multi_evidence_rejects_wrong_scope_totals_or_references(delivery, body, issue):
+    mw, _, _ = delivery
+    handler = Mock()
+    result = mw.wrap_tool_call(request(_MULTI_QUESTION, body), handler)
+    handler.assert_not_called()
+    assert result.status == "error" and issue in result.text
+
+
+def test_multi_evidence_uses_current_amounts_and_checks_direction_without_delta():
+    from octop.infra.agents.threads.business_tables import TableMismatch, review_table
+
+    question = _MULTI_QUESTION.replace("96000", "2000").replace("98000", "6900")
+    body = (
+        "来源编号,核对合计（元）,申报金额（丙）,差额方向\n"
+        "甲,2000,,\n乙,4000,,\n甲+乙合计,6000,6900,申报数偏高"
+    )
+    assert review_table(body, ".csv", question) == "申报数比核对合计多900元"
+    with pytest.raises(TableMismatch, match="方向"):
+        review_table(body.replace("偏高", "偏低"), ".csv", question)
+    with pytest.raises(TableMismatch, match="分项"):
+        review_table(body.replace("乙,4000,,", "乙,4000,6900,申报偏高"), ".csv", question)
+
+
+def test_multi_evidence_accepts_blank_components_and_only_reviews_total():
+    from octop.infra.agents.threads.business_tables import review_table
+
+    assert review_table(_MULTI_TOTAL, ".csv", _MULTI_QUESTION) == "申报数比核对合计少2000元"
+    blank = _MULTI_TOTAL.replace("甲,96000", "甲,").replace("乙,4000", "乙,")
+    assert review_table(blank, ".csv", _MULTI_QUESTION) == "申报数比核对合计少2000元"
+    assert (
+        review_table(_MULTI_TOTAL.replace(",", "\t"), ".tsv", _MULTI_QUESTION)
+        == "申报数比核对合计少2000元"
+    )
+
+
+@pytest.mark.parametrize(
+    ("scope", "column"),
+    [
+        ("", "客户"),
+        ("", "所属期"),
+        ("", "企业名称"),
+        ("", "核对口径"),
+        ("为两家企业各做一次复核。", "说明"),
+        ("分月比较。", "说明"),
+        ("分客户核对。", "说明"),
+        ("按不同申报期比较。", "说明"),
+        ("按不同口径比较。", "说明"),
+        ("分别把各分项与申报数作对照。", "说明"),
+    ],
+)
+def test_multi_evidence_does_not_collapse_independent_comparisons(scope, column):
+    from octop.infra.agents.threads.business_tables import review_table
+
+    table = _MULTI_FAILURE.replace("复核步骤", column)
+    assert review_table(table, ".csv", scope + _MULTI_QUESTION) == ""

@@ -133,6 +133,45 @@ def _draft_issue(question: str, draft: str) -> str | None:
     if re.search(r"原样|照抄|模板|举例|示例|假设新增", question):
         return None
     text = draft.replace(r"\_", "_")
+    # Reject only an explicit, unconditional instruction within one sentence.
+    comparison = re.search(
+        r"(?:比较|对比|分别).{0,10}(?:方案|情景|情形|情况|场景)|(?:方案|情景|情形|情况|场景).{0,8}(?:比较|对比)",
+        question,
+    )
+    on_acceptance = re.search(
+        r"(?<!非)(?<!不是)接单(?:即|就|时)收[^，。；\n]{0,12}[订定]金", question
+    )
+    no_contact = re.search(
+        r"(?:不(?:要|得|可|允许)?|禁止|勿)(?:主动|直接)?(?:联系|联络|致电|触达)客户(?!经理)",
+        question,
+    )
+    if (no_contact or on_acceptance) and not comparison:
+        for sentence in re.split(r"[。；！\n]", re.sub(r"[*\x60_ \t]", "", text)):
+            if re.search(
+                r"[?？]|若|如|假设|除非|一旦|同意后|授权后|获批后|不得|禁止|不要|勿|无需|避免|不应|不可|不能|不建议",
+                sentence,
+            ):
+                continue
+            if no_contact and re.search(
+                r"(?:^\d*[.)）]?|[，,：:、-])(?:请|建议|应|需|先|立即|马上|直接|主动|尽快|逐一|逐条|分别){0,3}"
+                r"(?:(?:联系|联络|致电|触达)(?:\w{1,4}组)?客户(?:[，,]|$|核实|确认|询问|了解)"
+                r"|(?:与|向|跟)客户(?:沟通|确认|核实|询问))",
+                sentence,
+            ):
+                return "用户要求不联系客户。请限于内部资料核对，缺失的信息列为待核实。"
+            if (
+                on_acceptance
+                and re.search(
+                    r"未接的?订单|未接单|(?:下[周期月季]|明天)(?:再|才)?接(?:单|下|[，,:：]|$)",
+                    sentence,
+                )
+                and not re.search(r"已接|已签|另[一笔]|其他订单", sentence)
+                and re.search(
+                    r"(?:本[周期月季]|当期|今天|现在)(?:应|需|可|要)?(?:先|提前)收取?(?:该单|此单|这单)?的?[订定]金",
+                    sentence,
+                )
+            ):
+                return "约定接单时收款，顺延未接的订单不得本期提前收取。请核对收款合计和下一步。"
     if (
         "合同" in question
         and re.search(r"替换|改写|修订", question)
@@ -148,6 +187,20 @@ def _draft_issue(question: str, draft: str) -> str | None:
         return (
             "替换条款新增了未约定的账期。请保持原付款节点，不要增填天数或留空。价税测算应列明税额。"
         )
+    if (
+        "合同" in question
+        and re.search("替换|改写|修订", question)
+        and re.search(r"验收(?:时)?(?:付|支付)", question)
+        and not re.search(
+            "验收合格|通过验收|验收通过|另拟|调整|变更|宽限|期限|账期|天内|日内", question
+        )
+        and any(
+            re.search(r"验收(?:合格|通过)后(?:应|须|需)?(?:付|支付)", line)
+            and not re.search("不|未|避免|禁止|若|如|原文|风险|删除|建议", line)
+            for line in re.split(r"[，。；！\n]", text)
+        )
+    ):
+        return "付款条件新增了验收合格后的限定。请保留原文约定的付款节点，不另设前提。"
     if "报价" in question and re.search(r"回应|话术|草稿", question):
         if "税" not in question and re.search(
             r"(?:报价|定价|价格|月付|口径)[^。\n]{0,18}(?:不?含税)(?:[。！\n]|$)", text

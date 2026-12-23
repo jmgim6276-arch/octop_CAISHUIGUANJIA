@@ -829,3 +829,35 @@ async def test_client_status_exposes_only_public_configuration(connected_models)
     assert "api_key" not in json.dumps(payload)
     assert "st-issued" not in json.dumps(payload)
     assert "remote_token" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize(
+    "failure,attempts", [(httpx.ReadTimeout, 2), (httpx.ConnectError, 2), (ValueError, 1)]
+)
+async def test_activity_recovers_only_from_transient_transport_errors(
+    connected_models, monkeypatch, failure, attempts
+):
+    from octop.infra.errors import ErrorCode
+
+    remote, _, _ = connected_models
+    user, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    original = remote.request
+    seen = []
+
+    async def simulate(path, **kwargs):
+        if path == "activity":
+            seen.append(kwargs["body"])
+            if len(seen) == 1:
+                raise OctopError(ErrorCode.COMPANY_AUTH_UNAVAILABLE, "unavailable") from failure(
+                    "test"
+                )
+        return await original(path, **kwargs)
+
+    monkeypatch.setattr(remote, "request", simulate)
+    if attempts == 1:
+        with pytest.raises(OctopError):
+            await remote._report_activity(user.id, 1, require_full=True)
+    else:
+        await remote._report_activity(user.id, 1, require_full=True)
+        assert seen[0] == seen[1]
+    assert len(seen) == attempts

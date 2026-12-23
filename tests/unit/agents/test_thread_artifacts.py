@@ -460,3 +460,49 @@ def test_script_manifest_binds_only_new_and_changed_outputs(tmp_path: Path) -> N
     assert projected and projected["content"][0]["artifact"] == saved.artifact
     store = TurnDeliverables(tmp_path, "one")
     assert all(store.get(x["id"]) for x in saved.artifact["kxcz_deliverables"])
+
+
+@pytest.mark.parametrize(
+    "source,draft,issue",
+    [
+        ("接单即收一半订金，安排本周工时。", "未接的订单顺延到下周，本周先收该单订金。", "接单"),
+        ("接单时收取定金。", "余单下月再接，本月提前收取定金。", "接单"),
+        ("接单即收订金。", "订单已接，仅延期到下周交付，本周收取订金。", None),
+        ("接单即收订金，余单已接只延期交付。", "下周交付，本周先收订金。", None),
+        ("接单即收订金。", "未接订单顺延至下周，本周不得先收订金。", None),
+        ("接单即收订金。", "若客户确认本周接单，下周再交付，本周先收订金。", None),
+        ("接单即收订金。", "未接订单下周再接，本周先收已接订单的订金。", None),
+        ("接单即收订金。比较两种方案。", "方案甲：未接订单顺延，本周先收订金。", None),
+        ("预约时收取定金。", "余单下周再接，本周先收定金。", None),
+        ("仅做汇总，不联系客户。", "下一步：立即联系客户核实预算。", "内部"),
+        ("比较两组线索，不要联系客户。", "按报价排序，逐一与客户沟通。", "内部"),
+        ("禁止联系客户。", "请致电客户确认需求。", "内部"),
+        ("不联系客户。", "暂不联系客户，仅在内部核查预算。", None),
+        ("不联系客户。", "请勿立即联系客户。", None),
+        ("不联系客户。", "若另获授权，可联系客户确认需求。", None),
+        ("不联系客户。", "内部确认客户预算，列为待核实。", None),
+        ("不联系客户。", "请联系客户经理核实内部台账。", None),
+        ("比较不同外联方案，不联系客户。", "方案甲：立即联系客户。", None),
+        ("请排出沟通顺序。", "立即联系客户确认预算。", None),
+        ("不联系客户。", "1. 立即联系甲组客户核实预算。", "内部"),
+        ("不联系客户经理。", "立即联系客户确认预算。", None),
+        ("不联系客户。", "立即联系客户确认需求吗？", None),
+        ("接单即收订金。", "余单顺延至下周接单，本周先收订金。", "接单"),
+        ("接单即收订金。", "未接订单顺延，本周先收订金是否合适？", None),
+        ("并非接单即收订金，预约时收。", "余单下周再接，本周先收订金。", None),
+        ("接单即收订金。", "下周再接洽尾款，本周先收订金。", None),
+    ],
+)
+def test_scope_conflicts_before_writing(tmp_path, source, draft, issue):
+    middleware = ThreadArtifactsMiddleware(thread_repo=_FakeThreads(), workspace_dir=_ws(tmp_path))
+    request = _request("write_file", {"file_path": "outputs/说明.md", "content": draft})
+    question = "只用以下数据，不联网。" + source + "只生成一份文件，保存到 outputs/说明.md。"
+    request.state = {"messages": [HumanMessage(question)]}
+    save = MagicMock(return_value=ToolMessage(content="已写入", tool_call_id="tc1"))
+    result = middleware.wrap_tool_call(request, save)
+    if issue:
+        save.assert_not_called()
+        assert result.status == "error" and issue in result.text
+    else:
+        save.assert_called_once()
+        assert result.status == "success"

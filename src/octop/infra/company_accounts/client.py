@@ -322,14 +322,29 @@ class CompanyClient:
         ref = self.services.settings_repo.get("company:active:" + str(user_id)) or ""
         identity = await self.verify(ref, user_id, force=True, allow_restricted=not require_full)
         binding = self.binding(ref, user_id)
-        await self.request(
-            "activity",
-            token=binding["remote_token"],
-            body={
-                "active_tasks": active_tasks,
-                "membership_version": identity.membership_version,
-            },
-        )
+        # This endpoint replaces the session's task count. Under the activity
+        # lock a single transport retry can send the same snapshot safely.
+        # Never replay a model request or retry a rejected authorization.
+        for attempt in range(2):
+            try:
+                await self.request(
+                    "activity",
+                    token=binding["remote_token"],
+                    body={
+                        "active_tasks": active_tasks,
+                        "membership_version": identity.membership_version,
+                    },
+                )
+                return
+            except OctopError as exc:
+                if (
+                    attempt
+                    or not require_full
+                    or exc.code != ErrorCode.COMPANY_AUTH_UNAVAILABLE
+                    or not isinstance(exc.__cause__, (httpx.TimeoutException, httpx.NetworkError))
+                ):
+                    raise
+                await asyncio.sleep(0.2)
 
     async def report_activity(self, user_id: int) -> None:
         await self.services.repos.company_task_activity.report_current(
