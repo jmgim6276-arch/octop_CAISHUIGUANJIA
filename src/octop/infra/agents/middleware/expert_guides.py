@@ -101,17 +101,22 @@ def guide_paths(prompt: str, text: str, skills: list[Any]) -> list[str]:
     except ContentError:
         return []
     suffix = f"{slug}/SKILL.md"
-    roots = {f"/skills/{suffix}", f"skills/{suffix}"}
-    visible = sum(
-        isinstance(skill, dict) and str(skill.get("path", "")).replace("\\", "/") in roots
+    # The client reports installed skills under /.kxcz/skills, not the legacy mount.
+    legacy = f"skills/{suffix}"
+    installed = f"/.kxcz/skills/{suffix}"
+    roots = {legacy: legacy, f"/{legacy}": legacy, installed: installed}
+    visible = [
+        roots[path]
         for skill in skills
-    )
-    if visible != 1:
+        if isinstance(skill, dict)
+        and (path := str(skill.get("path", "")).replace("\\", "/")) in roots
+    ]
+    if len(visible) != 1:
         return []
     paths = ["COMMON.md"]
     if start and start.group(1):
         paths.append("资料清单.md")
-    paths.append(f"tools/wuwen/{suffix}" if is_mount else f"skills/{suffix}")
+    paths.append(f"tools/wuwen/{suffix}" if is_mount else visible[0])
     return paths
 
 

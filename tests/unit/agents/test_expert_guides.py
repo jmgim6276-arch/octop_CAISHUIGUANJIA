@@ -176,7 +176,13 @@ def test_ambiguous_missing_or_unsafe_paths_leave_request_unchanged(entry):
 def test_visible_skill_must_be_unique_and_at_virtual_skills_root():
     mw = guide_middleware("kxcz-other", None)
     base = request_for()
-    for paths in [[f"/inbound/skills/{SKU}/SKILL.md"], [f"/skills/{SKU}/SKILL.md"] * 2]:
+    for paths in [
+        [f"/inbound/skills/{SKU}/SKILL.md"],
+        [f"/inbound/.kxcz/skills/{SKU}/SKILL.md"],
+        [f"//.kxcz/skills/{SKU}/SKILL.md"],
+        [f"/skills/{SKU}/SKILL.md"] * 2,
+        [f"/skills/{SKU}/SKILL.md", f"/.kxcz/skills/{SKU}/SKILL.md"],
+    ]:
         req = base.override(state={**base.state, "skills_metadata": [{"path": p} for p in paths]})
         assert mw.prepare(req) is req
 

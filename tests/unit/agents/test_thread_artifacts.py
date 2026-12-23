@@ -7,11 +7,12 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
 
 from octop.infra.agents.middleware.thread_artifacts import (
     ThreadArtifactsMiddleware,
+    _check_new_text,
     peer_room_thread_id,
 )
 from octop.infra.agents.threads.artifact import (
@@ -27,6 +28,53 @@ from octop.infra.db.repos.agents import AgentRepo
 from octop.infra.db.repos.threads import ThreadRepo
 from octop.infra.db.repos.users import UserRepo
 from octop.infra.utils.thread_artifact import ThreadArtifact
+
+
+@pytest.mark.parametrize(
+    "source,draft,issue",
+    [
+        ("合同签约付款，给出替换条款。", "甲方签约后 7 个工作日内付款。", "账期"),
+        ("合同验收付款，给出替换条款。", "验收后___日内支付。", "账期"),
+        ("合同验收付款，给出替换条款。", r"项目验收合格后 \_\_ 个工作日内支付。", "账期"),
+        ("合同约定签订后2日内付款，给出替换条款。", "签订后2日内付款。", None),
+        ("合同价款调整，拟新增账期，给出替换条款。", "建议验收后10日内支付。", None),
+        ("客户认可时薪，按预计节省的时间写报价回应。", "定价口径为含税。", "税费"),
+        ("客户认可时薪，按预计节省的时间写报价回应。", "按您说的每月省4小时计算。", "预计"),
+        ("客户说每月能省4小时，请写报价回应。", "按您说的每月省4小时计算。", None),
+        ("报价回应，预计每月减少2小时。", "预计节省2小时，含税与否待确认。", None),
+    ],
+)
+def test_self_contained_drafts_preserve_terms(tmp_path, source, draft, issue):
+    req = _request("write_file", {"file_path": "outputs/说明.md", "content": draft})
+    req.state = {
+        "messages": [
+            HumanMessage(
+                "只用以下数据，不联网。" + source + "只生成一份文件，保存到 outputs/说明.md。"
+            )
+        ]
+    }
+    result = _check_new_text(req, tmp_path)
+    if issue:
+        assert result and result.status == "error" and issue in result.text
+    else:
+        assert result is None
+
+
+def test_misdirected_write_is_rejected_before_tool_execution(tmp_path):
+    request = _request(
+        "write_file",
+        {"file_path": "/tmp/user/root/outputs/指标.csv", "content": "名称,数值\n利润,30\n"},
+    )
+    request.state = {
+        "messages": [
+            HumanMessage("只用以下数据，不联网。只生成一份文件，保存到 outputs/指标.csv。")
+        ]
+    }
+    result = _check_new_text(request, tmp_path)
+    assert result and result.status == "error" and "outputs/指标.csv" in result.text
+    assert request.tool_call["args"]["file_path"].startswith("/tmp/")
+    request.tool_call["args"]["file_path"] = "outputs/指标.csv"
+    assert _check_new_text(request, tmp_path) is None
 
 
 def _ws(tmp_path: Path) -> Path:

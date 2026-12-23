@@ -107,7 +107,9 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
                 if not visible and (first is None or probing):
                     start = "".join(pending) + content
                     probing = SAVED_LEAD.startswith(start)
-                    if probing or start.startswith((SAVED_LEAD + "。", SAVED_LEAD + "至")):
+                    if probing or start.startswith(
+                        (SAVED_LEAD + "。", SAVED_LEAD + "至", SAVED_LEAD + "到")
+                    ):
                         if first is None:
                             first = chunk
                         pending.append(content)

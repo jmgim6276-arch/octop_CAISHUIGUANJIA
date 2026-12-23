@@ -61,7 +61,12 @@ def test_explicit_output_requirements_are_preserved(question):
 
 
 @pytest.mark.parametrize(
-    "lead", ["文件已保存至 `outputs/销售复核.csv`。", "文件已保存至 销售复核.csv。"]
+    "lead",
+    [
+        "文件已保存至 `outputs/销售复核.csv`。",
+        "文件已保存至 销售复核.csv。",
+        "文件已保存到 `outputs/销售复核.csv`。",
+    ],
 )
 def test_only_a_matching_receipt_can_replace_the_file_location(lead):
     body = "**差额为 −2,000 元。**\n\n详见 `outputs/销售复核.csv`。"
@@ -116,7 +121,14 @@ def test_tools_and_machine_data_are_untouched():
     assert reply.tool_calls[0]["args"] == {"path": "outputs/销售复核.csv"}
 
 
-@pytest.mark.parametrize("lead", ["文件已保存。", "文件已保存至 `outputs/销售复核.csv`。"])
+@pytest.mark.parametrize(
+    "lead",
+    [
+        "文件已保存。",
+        "文件已保存至 `outputs/销售复核.csv`。",
+        "文件已保存到 `outputs/销售复核.csv`。",
+    ],
+)
 @pytest.mark.parametrize("whole", [True, False])
 async def test_provisional_confirmation_never_precedes_or_repeats_the_final_answer(lead, whole):
     answer = "申报少 2,000 元。"

@@ -35,7 +35,7 @@ from octop.infra.agents.threads.deliverables import (
     output_stamps,
 )
 from octop.infra.agents.threads.document_language import text_issue
-from octop.infra.agents.threads.user_request import user_request_text
+from octop.infra.agents.threads.user_request import inline_output, user_request_text
 from octop.infra.gateway.media.tool_media import _map_content_blocks, tool_name_base
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,45 @@ def _question(request: ToolCallRequest) -> str:
     return ""
 
 
+def _draft_issue(question: str, draft: str) -> str | None:
+    """Check newly drafted terms, never edit a customer's original or infer missing facts."""
+    if re.search(r"原样|照抄|模板|举例|示例|假设新增", question):
+        return None
+    text = draft.replace(r"\_", "_")
+    if (
+        "合同" in question
+        and re.search(r"替换|改写|修订", question)
+        and re.search(r"(?:签约|签订|验收).{0,8}(?:付|支付)", question)
+        and not re.search(
+            r"账期|期限|宽限|天内|日内|(?:变更|增加|调整|另拟).{0,6}(?:付款|节点)", question
+        )
+        and re.search(
+            r"(?:签约|签订|验收).{0,6}后\s*[\d_＿一二三四五六七八九十]+(?:\s*个)?\s*(?:工作|自然)?[日天]内.{0,14}(?:付|支付)",
+            text,
+        )
+    ):
+        return (
+            "替换条款新增了未约定的账期。请保持原付款节点，不要增填天数或留空。价税测算应列明税额。"
+        )
+    if "报价" in question and re.search(r"回应|话术|草稿", question):
+        if "税" not in question and re.search(
+            r"(?:报价|定价|价格|月付|口径)[^。\n]{0,18}(?:不?含税)(?:[。！\n]|$)", text
+        ):
+            return "报价未给税费口径。请移除自行添加的含税或不含税断言。"
+        if (
+            re.search(r"预计.{0,12}(?:省|减少|少占用)", question)
+            and not re.search(
+                r"客户(?:已)?(?:确认|认可|说|估计)[^，。]{0,10}(?:省|减少|少占用)", question
+            )
+            and re.search(
+                r"(?:按您说的|您(?:已)?(?:认可|确认)|客户(?:已)?认可)[^，。\n]{0,12}(?:省|减少|少占用)",
+                text,
+            )
+        ):
+            return "预计节约时间不能写成客户已确认。请将估计和客户认可的成本分别表述。"
+    return None
+
+
 def _check_new_text(request: ToolCallRequest, workspace: Path) -> ToolMessage | None:
     """Catch English drafts before writing, even for remote or shared experts."""
     call = request.tool_call
@@ -137,6 +176,29 @@ def _check_new_text(request: ToolCallRequest, workspace: Path) -> ToolMessage | 
     args = call.get("args") or {}
     path = _generated_path(args.get("file_path") or args.get("path"), workspace)
     content = args.get("content" if name == "write_file" else "new_string")
+    if name == "write_file" and isinstance(content, str):
+        state = getattr(request, "state", None) or {}
+        latest = next(
+            (m for m in reversed(state.get("messages") or []) if isinstance(m, HumanMessage)), None
+        )
+        if latest:
+            question = user_request_text(latest)
+            target = inline_output(latest, question)
+            if target.startswith("outputs/"):
+                problem = (
+                    f"路径不符。仅使用用户指定的相对路径 {target} ，不要添加临时目录或根目录。"
+                    if target != path
+                    else _draft_issue(question, content)
+                    if target.lower().endswith((".md", ".txt"))
+                    else None
+                )
+                if problem:
+                    return ToolMessage(
+                        name=call["name"],
+                        tool_call_id=call["id"],
+                        status="error",
+                        content=f"尚未写入文件。{problem}只修正本次生成内容，不改原件或重复执行业务。",
+                    )
     if not path or not isinstance(content, str):
         return None
     # A replacement in a customer row is not necessarily a column header.

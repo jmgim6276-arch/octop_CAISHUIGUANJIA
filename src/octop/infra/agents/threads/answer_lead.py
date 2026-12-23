@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from octop.infra.agents.threads.user_request import user_request_text
 
 SAVED_LEAD = "文件已保存"
-_CONFIRMATION = re.compile(r"文件已保存(?:至[ \t]*(?:`([^`\r\n]+)`|([^`。\r\n]+)))?。")
+_CONFIRMATION = re.compile(r"文件已保存(?:[至到][ \t]*(?:`([^`\r\n]+)`|([^`。\r\n]+)))?。")
 _PRESERVE = re.compile(
     r"路径|位置|文件名|在哪里|在哪儿|存到哪|保存在哪|保存至哪|保存了|已保存|保存成功|"
     r"是否|状态|回执|存好|保存好|(?:不要|不必|不许|勿|别|禁止|无需).{0,6}保存|"

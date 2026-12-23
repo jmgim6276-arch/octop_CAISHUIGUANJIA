@@ -47,7 +47,8 @@ def taxdesk_content():
         ("opportunity", "账户尽职调查", None),
     ],
 )
-def test_taxdesk_guide_uses_one_visible_runtime_path(taxdesk_content, role, topic, expected):
+@pytest.mark.parametrize("root", ["skills", ".kxcz/skills"])
+def test_taxdesk_guide_uses_one_visible_runtime_path(taxdesk_content, role, topic, expected, root):
     catalog, files = taxdesk_content
     expert = next(e for e in catalog.experts if e.id == f"kxcz-{role}")
     assets = {a.target: a.source for a in expert.assets}
@@ -55,15 +56,16 @@ def test_taxdesk_guide_uses_one_visible_runtime_path(taxdesk_content, role, topi
     packages = {p.id: p.skills for p in catalog.packages}
     ids = set(expert.skills).union(*(packages[p] for p in expert.packages))
     visible = [
-        {"path": f"/skills/{s.runtime_slug}/SKILL.md"} for s in catalog.skills if s.id in ids
+        {"path": f"/{root}/{s.runtime_slug}/SKILL.md"} for s in catalog.skills if s.id in ids
     ]
     if expected is None:
         assert not guide_paths(spec, topic, visible)
         return
     assert "COMMON.md" in assets
-    path = f"skills/{expected}/SKILL.md"
-    assert guide_paths(spec, topic, visible) == ["COMMON.md", path]
-    assert not guide_paths(spec, topic, [s for s in visible if s["path"] != "/" + path])
+    path = f"/{root}/{expected}/SKILL.md"
+    hint = path.removeprefix("/") if root == "skills" else path
+    assert guide_paths(spec, topic, visible) == ["COMMON.md", hint]
+    assert not guide_paths(spec, topic, [s for s in visible if s["path"] != path])
     assert not guide_paths(spec + "用户自定义说明", topic, visible)
 
 
