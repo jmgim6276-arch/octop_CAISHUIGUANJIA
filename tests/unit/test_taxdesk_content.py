@@ -8,6 +8,7 @@ from scripts.windows.build_taxdesk_content import OPPORTUNITY, SALARY, build
 
 from octop.config import OctopConfig
 from octop.infra.agents.manager import AgentManager
+from octop.infra.agents.middleware.expert_guides import guide_paths
 from octop.infra.content.release import inspect_archive
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
@@ -26,6 +27,44 @@ def taxdesk_content():
     assert inventory["skills"] == 67 and inventory["packages"] == 20
     assert "opportunity-expert-v1" in inventory["required_capabilities"]
     return catalog, files
+
+
+@pytest.mark.parametrize(
+    ("role", "topic", "expected"),
+    [
+        ("tax-consultant", "请整理本年度的税审底稿", "kxcz-tax-audit-papers"),
+        ("financial-analysis", "请整理经营分析报告", "kxcz-financial-analysis"),
+        ("accounting-standards", "核对适用的会计准则", "kxcz-accounting-standards"),
+        ("contract-tax-review", "合同涉税审查", "合同涉税审核"),
+        ("tax-planning", "税务筹划方案比较", "tax-planning-consultant"),
+        ("crs", "核对账户尽职调查材料", "kxcz-crs"),
+        ("solo-company", "制定一人公司经营计划", "kxcz-solo-company"),
+        ("tax-consulting-proposal", "用金字塔原理整理提案", "kxcz-pyramid-principle"),
+        ("tax-risk", "税费计算", "税费计算"),
+        ("tax-risk", "税务风险自查", None),  # Multiple versions with the same topic.
+        ("tax-consultant", "税务咨询和税审底稿", None),
+        ("tax-consultant", "检查一下这个文件", None),
+        ("opportunity", "账户尽职调查", None),
+    ],
+)
+def test_taxdesk_guide_uses_one_visible_runtime_path(taxdesk_content, role, topic, expected):
+    catalog, files = taxdesk_content
+    expert = next(e for e in catalog.experts if e.id == f"kxcz-{role}")
+    assets = {a.target: a.source for a in expert.assets}
+    spec = files[assets["AGENTS.md"]].decode()
+    packages = {p.id: p.skills for p in catalog.packages}
+    ids = set(expert.skills).union(*(packages[p] for p in expert.packages))
+    visible = [
+        {"path": f"/skills/{s.runtime_slug}/SKILL.md"} for s in catalog.skills if s.id in ids
+    ]
+    if expected is None:
+        assert not guide_paths(spec, topic, visible)
+        return
+    assert "COMMON.md" in assets
+    path = f"skills/{expected}/SKILL.md"
+    assert guide_paths(spec, topic, visible) == ["COMMON.md", path]
+    assert not guide_paths(spec, topic, [s for s in visible if s["path"] != "/" + path])
+    assert not guide_paths(spec + "用户自定义说明", topic, visible)
 
 
 def test_roster_excludes_old_scripts_and_restricts_contract_review(taxdesk_content):

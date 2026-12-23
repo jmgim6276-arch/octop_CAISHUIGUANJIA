@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.config import get_config
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
@@ -24,6 +24,7 @@ from octop.infra.agents.threads.artifact import (
     extract_artifact_paths,
     is_artifact_tool_name,
 )
+from octop.infra.agents.threads.business_tables import TableMismatch, review_table
 from octop.infra.agents.threads.deliverables import (
     REVIEW_TYPES,
     DocumentLanguageError,
@@ -34,6 +35,7 @@ from octop.infra.agents.threads.deliverables import (
     output_stamps,
 )
 from octop.infra.agents.threads.document_language import text_issue
+from octop.infra.agents.threads.user_request import user_request_text
 from octop.infra.gateway.media.tool_media import _map_content_blocks, tool_name_base
 
 logger = logging.getLogger(__name__)
@@ -118,6 +120,14 @@ def _generated_path(raw: Any, workspace: Path) -> str | None:
     return relative
 
 
+def _question(request: ToolCallRequest) -> str:
+    state = getattr(request, "state", None) or {}
+    for message in reversed(state.get("messages") or []):
+        if isinstance(message, HumanMessage):
+            return user_request_text(message)
+    return ""
+
+
 def _check_new_text(request: ToolCallRequest, workspace: Path) -> ToolMessage | None:
     """Catch English drafts before writing, even for remote or shared experts."""
     call = request.tool_call
@@ -135,6 +145,16 @@ def _check_new_text(request: ToolCallRequest, workspace: Path) -> ToolMessage | 
         return None
     issue = text_issue(content, Path(path).suffix)
     if not issue:
+        if name == "write_file" and Path(path).suffix.lower() in {".csv", ".tsv"}:
+            try:
+                review_table(content, Path(path).suffix, _question(request))
+            except TableMismatch as exc:
+                return ToolMessage(
+                    name=call["name"],
+                    tool_call_id=call["id"],
+                    status="error",
+                    content=f"尚未写入文件。{exc}只修正生成表，不改原件或重复执行业务。",
+                )
         return None
     return ToolMessage(
         name=call["name"],
@@ -200,6 +220,13 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                 call.get("id") or "attachment-review",
                 created=False,
                 review_only=True,
+            )
+        except TableMismatch as exc:
+            return ToolMessage(
+                name=call["name"],
+                tool_call_id=call["id"],
+                status="error",
+                content=f"附件尚未发送。{exc}请先修正生成表，勿重复执行业务。",
             )
         except DocumentLanguageError as exc:
             return ToolMessage(
@@ -316,9 +343,27 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
 
         def capture(relative: str, *, created: bool) -> dict[str, str] | None:
             try:
-                return store.capture(self._workspace_dir, relative, receipt, created=created)
+                entry = store.capture(
+                    self._workspace_dir,
+                    relative,
+                    receipt,
+                    created=created,
+                    question=_question(request),
+                )
+                if (
+                    entry
+                    and (summary := entry.pop("table_summary", ""))
+                    and request.tool_call["name"] in {"write_file", "edit_file"}
+                    and isinstance(result, ToolMessage)
+                    and isinstance(result.content, str)
+                ):
+                    result.content += f"\n仅按表内数字复算，{summary}。对照原始依据后用于主答，冲突时先修正，不能直接采用。"
+                return entry
+            except TableMismatch as exc:
+                issues.append(f"{delivery_name(Path(relative))}中{exc}")
+                return None
             except DocumentLanguageError as exc:
-                issues.append(f"{delivery_name(Path(relative))}的{exc}")
+                issues.append(f"{delivery_name(Path(relative))}的{exc}含未转成中文的说明")
                 return None
 
         try:
@@ -369,9 +414,9 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
             if issues:
                 result.status = "error"
                 result.content = (
-                    "文件已写入工作区，但下列位置含未转成中文的说明，相关附件暂未交付。"
+                    "文件已写入工作区，相关附件暂未交付。"
                     + "、".join(issues[:5])
-                    + "。请只更正生成文件中的可见文字并核验后交付，保留原始凭据、公式、数值及引用。"
+                    + "。请依据原始凭据只修正生成文件的问题并核验后交付，保留原始数据及引用。"
                     "不要重复执行原业务操作或修改客户原件。无法修正时用中文说明，不能声称已交付。"
                 )
             if entries and (result.artifact is None or isinstance(result.artifact, dict)):

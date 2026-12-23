@@ -14,10 +14,11 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResp
 from langchain_core.messages import HumanMessage, SystemMessage
 from octop_harness.middleware.runtime import runtime_config
 
+from octop.infra.agents.threads.user_request import user_request_text
 from octop.infra.company_accounts.model_client import COMPANY_PROVIDER
 from octop.infra.content.catalog import ContentError, distributable_path
 
-# Parse only the two published AGENTS.md conventions. The user supplies
+# Parse only published AGENTS.md conventions. The user supplies
 # the topic, never a path. Leave conditional or multi-skill instructions alone.
 _START = re.compile(
     r"^(?:开始任务)?先读取\s*`COMMON\.md`(?:\s*和\s*(`资料清单\.md`))?(?=[。，]|$)",
@@ -34,6 +35,23 @@ _ALIASES = {
     "tax-planning-consultant": r"税负|税率|税后|税收方案",
     "税费计算-wuwen": r"销项|进项|增值税|价税|含税|应纳税",
     "kxcz-financial-analysis": r"经营复盘|经营分析|财务分析|财报分析",
+}
+# Tax desk 1.0.6 lists no skill paths. Recognize its final instruction and
+# explicit business topics only. Runtime slugs must still be visible below.
+_TAXDESK_RULE = (
+    "先读 COMMON.md，按任务选择已挂载的技能和资料。仅向用户说明业务名称，不展示内部目录与来源标识。"
+)
+_TAXDESK_TOPICS = {
+    "kxcz-tax-audit-papers": "税审底稿、税审工作底稿、税务审计",
+    "kxcz-tax-consulting": "税务咨询",
+    "kxcz-accounting-standards": "会计准则",
+    "kxcz-crs": "CRS、账户尽职调查",
+    "kxcz-solo-company": "一人公司",
+    "kxcz-financial-analysis": "经营分析、财务分析、财报分析、经营复盘",
+    "kxcz-pyramid-principle": "金字塔原理",
+    "tax-planning-consultant": "税务筹划",
+    "合同涉税审核": "合同涉税审核、合同涉税审查",
+    "税费计算": "税费计算",
 }
 _SKIP = re.compile(
     r"(?:禁止|勿|不允许|不准|不要|不用|不得|无需|不能|不可|别|不必|不).{0,6}"
@@ -54,9 +72,12 @@ def guide_paths(prompt: str, text: str, skills: list[Any]) -> list[str]:
         return []
     prompt = prompt.replace("\r\n", "\n")
     start = _START.search(prompt)
-    if not start:
+    if start:
+        entries = _ENTRY.findall(prompt, start.end())
+    elif prompt.rstrip().endswith("\n\n" + _TAXDESK_RULE):
+        entries = [(topic, "", slug) for slug, topic in _TAXDESK_TOPICS.items()]
+    else:
         return []
-    entries = _ENTRY.findall(prompt, start.end())
     # Short fragments such as 清单 can refer to several business contexts.
     minimum = 2 if len(entries) == 1 else 3
     direct, related = set(), set()
@@ -88,7 +109,7 @@ def guide_paths(prompt: str, text: str, skills: list[Any]) -> list[str]:
     if visible != 1:
         return []
     paths = ["COMMON.md"]
-    if start.group(1):
+    if start and start.group(1):
         paths.append("资料清单.md")
     paths.append(f"tools/wuwen/{suffix}" if is_mount else f"skills/{suffix}")
     return paths
@@ -103,9 +124,8 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
         # unchanged; never claim a read succeeded or suppress a necessary retry.
         if not request.messages or not isinstance(request.messages[-1], HumanMessage):
             return request
-        human = request.messages[-1]
-        text = human.content
-        if not isinstance(text, str) or human.additional_kwargs.get("lc_source") == "summarization":
+        text = user_request_text(request.messages[-1])
+        if not text:
             return request
         cfg = runtime_config(request).get("configurable") or {}
         if (

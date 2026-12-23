@@ -6,6 +6,7 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
+from octop.infra.agents.threads.answer_lead import SAVED_LEAD
 from octop.infra.agents.threads.document_language import localize_comparisons, prose_issue
 
 # Detect even a single letter: providers routinely split a word across many deltas.
@@ -69,9 +70,11 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
     visible: list[str] = []
     pending: list[str] = []
     first: dict[str, Any] | None = None
+    probing = False
 
     def finish(final: str | None = None, *, notice: bool = True) -> dict[str, Any] | None:
-        nonlocal first
+        nonlocal first, probing
+        probing = False
         event = first
         first = None
         sent = "".join(visible)
@@ -98,6 +101,23 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
         if kind == "token":
             content = chunk.get("content")
             if isinstance(content, str) and content:
+                # A verified file card can replace this one lead in the committed
+                # answer. Probe at most its first few characters, and release a
+                # false match immediately (e.g. 文件已损坏).
+                if not visible and (first is None or probing):
+                    start = "".join(pending) + content
+                    probing = SAVED_LEAD.startswith(start)
+                    if probing or start.startswith((SAVED_LEAD + "。", SAVED_LEAD + "至")):
+                        if first is None:
+                            first = chunk
+                        pending.append(content)
+                        continue
+                    if first is not None:
+                        prefix = "".join(pending)
+                        visible.append(prefix)
+                        pending.clear()
+                        yield {**first, "content": prefix}
+                        first = None
                 if first is not None or _SUSPECT.search(content):
                     if first is None:
                         first = chunk

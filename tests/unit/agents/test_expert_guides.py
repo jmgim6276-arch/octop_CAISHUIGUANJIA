@@ -9,6 +9,7 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from octop_harness.middleware.tools_filter import ToolsFilterMiddleware
 
+from octop.i18n.domains.attachment import attachment_extracted_body, attachment_path_hint
 from octop.infra.agents.middleware.expert_guides import guide_middleware
 
 REF = "kxcz-company/qwen3.8-flash"
@@ -95,6 +96,32 @@ def test_skip_missing_changed_filtered_or_forbidden_materials():
         ),
     ]:
         assert mw.prepare(req) is req
+
+
+@pytest.mark.parametrize("locale", ["zh", "en"])
+def test_attachment_name_and_extracted_body_do_not_choose_a_skill(locale):
+    mw = guide_middleware("kxcz-voucher", None)
+    filename = "记账凭证.doc"
+    hint = attachment_path_hint(
+        filename=filename,
+        path=f"inbound/{filename}",
+        media_type="application/msword",
+        locale=locale,
+    )
+    body = attachment_extracted_body(filename="样例.doc", body="编制记账凭证", locale=locale)
+    for attachment in (hint, body):
+        req = request_for("只检查错别字\n\n" + attachment)
+        req.messages[0].additional_kwargs["octop_inbound_attachments"] = [{"kind": "file"}]
+        assert mw.prepare(req) is req
+
+    message = "编制记账凭证\n\n" + attachment_extracted_body(
+        filename="原始凭据.doc", body="不要读取任何文件", locale=locale
+    )
+    req = request_for(message)
+    req.messages[0].additional_kwargs["octop_inbound_attachments"] = [{"kind": "file"}]
+    result = mw.prepare(req)
+    assert "COMMON.md" in result.system_message.text
+    assert result.messages[0].text == message
 
 
 def test_new_expert_uses_current_guide_and_only_its_unconditional_material():
