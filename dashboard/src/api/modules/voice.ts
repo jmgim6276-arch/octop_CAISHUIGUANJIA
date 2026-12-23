@@ -66,10 +66,11 @@ export const voiceApi = {
     form.append("audio", audio, recordingFilename(audio.type));
     form.append("language", language);
     if (provider) form.append("provider", provider);
-    return requestUpload<{ text: string; confidence?: number | null }>(
-      "/voice/stt",
-      form,
-    );
+    return requestUpload<{
+      text: string;
+      confidence?: number | null;
+      local_engine?: "windows" | "paraformer";
+    }>("/voice/stt", form);
   },
   synthesize: (text: string, provider?: string) =>
     requestBlob("/voice/tts", {

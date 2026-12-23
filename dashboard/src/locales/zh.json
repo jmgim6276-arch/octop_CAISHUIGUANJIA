@@ -3342,6 +3342,8 @@
     "sttEmpty": "未识别到语音内容",
     "sttFailed": "语音识别失败",
     "windowsSttFailed": "Windows 离线语音识别暂时不可用。请检查系统语音语言包，或在设置中选择其他语音服务。",
+    "windowsSttFallback": "本次使用 Windows 备用听写。请核对文字，尤其是金额和税率。",
+    "reviewDraft": "语音已填入草稿，请核对数字和操作要求后再发送。",
     "windowsSttUncertain": "语音识别可能有误。发送前请核对金额和税率，可直接修改或重新录音。",
     "sttFallback": "服务端识别失败，已切换浏览器识别",
     "sttProviderRequired": "当前浏览器不支持原生语音识别，请配置腾讯云或 OpenAI STT",

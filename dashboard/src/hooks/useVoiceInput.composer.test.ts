@@ -28,9 +28,12 @@ afterEach(() => {
 });
 
 describe("composer microphone lifecycle", () => {
-  it.each([0.38, 0.85, null])(
+  it.each([0.38, 0.85, null, "windows", "paraformer"] as const)(
     "keeps desktop dictation local and editable with confidence %s",
-    async (confidence) => {
+    async (kind) => {
+      const confidence = typeof kind === "number" ? kind : null;
+      const local_engine = typeof kind === "string" ? kind : undefined;
+      const text = kind === "paraformer" ? "收入十二万三千元" : "查询发票";
       config.stt = "browser";
       config.stt_windows = true;
       const speech = vi.fn();
@@ -38,7 +41,7 @@ describe("composer microphone lifecycle", () => {
       const onText = vi.fn();
       const upload = vi
         .spyOn(voiceApi, "transcribe")
-        .mockResolvedValue({ text: "查询发票", confidence });
+        .mockResolvedValue({ text, confidence, local_engine });
       const onStart = vi.fn();
       let ready!: () => void;
       vi.spyOn(apiConfig, "getApiUrl").mockReturnValue("/api/voice/stt");
@@ -90,9 +93,10 @@ describe("composer microphone lifecycle", () => {
         expect.any(String),
         "browser",
       );
-      expect(onText).toHaveBeenCalledWith("查询发票");
+      expect(onText).toHaveBeenCalledWith(text);
+      if (kind === "paraformer") expect(message.info).toHaveBeenCalledOnce();
       expect(onText).toHaveBeenCalledOnce();
-      if (confidence === 0.38) {
+      if (confidence === 0.38 || kind === "windows") {
         expect(message.warning).toHaveBeenCalledOnce();
       } else {
         expect(message.warning).not.toHaveBeenCalled();

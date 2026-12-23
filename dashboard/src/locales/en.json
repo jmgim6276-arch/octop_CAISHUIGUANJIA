@@ -3341,6 +3341,8 @@
     "transcribing": "Transcribing…",
     "sttEmpty": "No speech detected",
     "windowsSttFailed": "Windows offline dictation is unavailable. Check the Windows speech language pack or select another voice service in Settings.",
+    "windowsSttFallback": "Using Windows offline dictation as a fallback. Check the transcript, especially amounts and tax rates.",
+    "reviewDraft": "Check numbers and instructions in the draft before sending.",
     "windowsSttUncertain": "Dictation may contain errors. Check amounts and tax rates before sending. You can edit the text or record again.",
     "sttFailed": "Speech recognition failed",
     "sttFallback": "Server STT failed — switched to browser recognition",

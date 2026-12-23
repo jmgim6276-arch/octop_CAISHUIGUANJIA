@@ -124,6 +124,10 @@ if [[ -n "$profile_generation" && ( "$profile_generation" != v2 || -z "$company_
   exit 1
 fi
 
+if [[ "$profile_generation" == v2 ]]; then
+  "$portable_python" -I "${REPO_ROOT}/desktop/portable/voice_bundle.py" --verify "$portable_zip"
+fi
+
 echo "[desktop-release] packaging Wails application"
 (
   cd "${REPO_ROOT}/desktop/src"

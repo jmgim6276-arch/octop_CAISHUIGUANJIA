@@ -14,6 +14,7 @@ from pathlib import Path
 
 from octop.config import OctopConfig
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.voice import paraformer
 from octop.infra.voice.adapters import STTResult
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -98,6 +99,11 @@ def _recognize(pcm: bytes, language: str) -> STTResult:
     if not _RECOGNIZER.acquire(blocking=False):
         raise OctopError(ErrorCode.VOICE_REALTIME_UNAVAILABLE, "Windows dictation is busy")
     try:
+        desktop_zh = language == "zh-CN" and bool(os.environ.get("OCTOP_GREEN_PACKAGES"))
+        if desktop_zh:
+            local = paraformer.recognize(pcm)
+            if local is not None:
+                return local
         shell = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         result = subprocess.run(
             [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _RECOGNIZE],
@@ -128,7 +134,9 @@ def _recognize(pcm: bytes, language: str) -> STTResult:
             scores.append(score)
         # One uncertain phrase can change an amount or a date in a longer request.
         return STTResult(
-            (" " if language == "en-US" else "，").join(phrases), min(scores, default=None)
+            (" " if language == "en-US" else "，").join(phrases),
+            min(scores, default=None),
+            local_engine="windows" if desktop_zh else None,
         )
     except (OSError, KeyError, ValueError, subprocess.SubprocessError):
         raise OctopError(ErrorCode.VOICE_BROWSER_ONLY, "Windows dictation unavailable") from None

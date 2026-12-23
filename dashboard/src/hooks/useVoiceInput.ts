@@ -494,7 +494,17 @@ export function useVoiceInput(options: VoiceInputOptions) {
         antMessage.info(t("voice.sttEmpty"));
       } else {
         optionsRef.current.onText(text);
-        if (
+        if (offline && result.local_engine === "windows") {
+          antMessage.warning(t("voice.windowsSttFallback"), 6);
+        } else if (
+          offline &&
+          result.local_engine === "paraformer" &&
+          /[零〇一二三四五六七八九十百千万亿两点0-9％%元]|不要|禁止|无需|不得/.test(
+            text,
+          )
+        ) {
+          antMessage.info(t("voice.reviewDraft"), 5);
+        } else if (
           offline &&
           result.confidence != null &&
           result.confidence < WINDOWS_REVIEW_THRESHOLD

@@ -175,7 +175,10 @@ async def transcribe_audio(
             raise OctopError(ErrorCode.VOICE_BROWSER_ONLY, "voice configuration changed")
         data = await audio.read(windows_stt.MAX_UPLOAD + 1)
         result = await windows_stt.transcribe(data, language)
-        return {"text": result.text, "confidence": result.confidence}
+        response: dict[str, Any] = {"text": result.text, "confidence": result.confidence}
+        if result.local_engine:
+            response["local_engine"] = result.local_engine
+        return response
     data = await audio.read()
     if not data:
         raise OctopError(ErrorCode.SLASH_BAD_ARGS, "audio file is empty")
