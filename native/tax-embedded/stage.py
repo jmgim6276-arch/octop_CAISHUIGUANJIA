@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from templates_adapter import adapt_templates
+
 # Result-only writes. In the two dual-purpose panels, the first writer saves
 # a blank import template. Exclude input data, raw invoices and email previews.
 CALCULATION_FILES = {
@@ -33,6 +35,16 @@ def between(text, first, last, replacement=""):
 
 
 def adapt(file, text):
+    if file == "socialcontributiondialog.cpp":
+        # The original lookup link has a 95 x 21 logical pixel cell directly
+        # beside the first field. Use pixel units like the other table buttons.
+        return change(
+            text,
+            "QPushButton{color:#0961d8;border:0;background:transparent;text-align:left;padding:0;}",
+            "QPushButton{color:#0961d8;border:0;background:transparent;text-align:left;padding:0;font-size:14px;}",
+        )
+    if file == "libraryworkspace.cpp":
+        return adapt_templates(file, text)
     if file in CALCULATION_FILES:
         expected = 2 if file in ("capitalreductionpanel.cpp", "monthlypayrollpanel.cpp") else 1
         if text.count("file.commit()") != expected:
@@ -236,7 +248,8 @@ def stage(source, target):
         out = target / file
         data = (source / file).read_bytes()
         if (
-            out.parent == target / "app" or file == "app/dialogs/calculatordialogsession.cpp"
+            out.parent == target / "app"
+            or file in ("app/dialogs/calculatordialogsession.cpp", "app/dialogs/socialcontributiondialog.cpp")
         ) and out.suffix in (".cpp", ".pro", ".h"):
             data = adapt(out.name, data.decode("utf-8")).encode("utf-8")
         if not out.exists() or out.read_bytes() != data:

@@ -8,7 +8,28 @@
 & ./.venv/Scripts/python.exe -B native/tax-embedded/check.py
 ```
 
-两个目标共用中间目录，请顺序构建。正式目标默认输出到 `.dev-state/tax-embedded.exe`，通过 `-Output` 可指定备用路径。测试目标 `tax-embedded-check.exe` 不随产品分发，仅接受本机回环地址。check.py 使用合成账号及只读工资条状态服务，运行股权结构样例，验证原生账号页、可发送与不可发送状态、自动归档、去重和会话隔离，不发送工资条。
+同一目录内的目标请顺序构建。正式目标默认输出到 `.dev-state/tax-embedded.exe`。指定 `-BuildRoot` 可隔离中间文件与输出，`-Output` 单独覆盖输出路径。测试目标 `tax-embedded-check.exe` 不随产品分发，仅接受本机回环地址。check.py 使用合成账号及只读工资条状态服务，运行股权结构样例，验证原生账号页、可发送与不可发送状态、自动归档、去重和会话隔离，不发送工资条。
+
+## 小窗口与合同模板回归
+
+在独立 PowerShell 会话中使用已暂存的 1219 资源。以下命令把测试程序及社保参数副本放在专用目录。测试窗口使用屏幕外的 Windows 宿主，建议在测试桌面运行。
+
+```powershell
+$out = Join-Path $PWD '.dev-state/viewport-qa'
+$program = Join-Path $PWD '.dev-state/tax-embedded-bundle/program'
+& ./native/tax-embedded/build.ps1 -BuildRoot $out -ViewportCheck
+$env:PATH = "$HOME/Qt/5.9/mingw53_32/bin;$HOME/Qt/Tools/mingw530_32/bin;$program;$env:PATH"
+$env:QT_PLUGIN_PATH = "$HOME/Qt/5.9/mingw53_32/plugins"
+$env:SYY_LIBRARY_PATH = "$program/library"
+Copy-Item -LiteralPath "$program/social-contribution" -Destination $out -Recurse -Force
+foreach ($dpi in 96,120,144,192) {
+    $env:TAX_VIEWPORT_TEST_DPI = "$dpi"
+    $process = Start-Process -FilePath "$out/tax-viewport-check.exe" -WorkingDirectory $out -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$out/check-$dpi.log"
+    if ($process.ExitCode) { throw "Viewport check failed at $dpi DPI" }
+}
+```
+
+仅该测试目标允许模拟 DPI。它核验五个主入口、报告中心、我的、四个计算器的各标签页、社保和税务参数窗口。合同测试使用离线清单，检查普通资料 1358 条、可填写模板 9 份、权限拒绝、取消和虚构 DOCX 副本回读。模板按内置文件名和摘要验证，填写沿用原版编辑器，其他隐藏项保持隐藏。正式程序不接受测试指令。
 
 安装或暂存完整桌面组件并同步校验摘要后，执行以下命令检查实际窗口嵌入、私有归档目录、云会话拒绝及到期、缩放和关闭。
 

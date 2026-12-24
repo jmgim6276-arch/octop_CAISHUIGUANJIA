@@ -1,6 +1,7 @@
 // Windows-only embedded entry. No standalone updater, login or credential storage.
 #include "archive.h"
 #include "cloud.h"
+#include "embeddedviewport.h"
 #include "mainwindow.h"
 #include "businessanalysiscontroller.h"
 #include "businessanalysisadapter.h"
@@ -59,42 +60,7 @@ QJsonObject takeMessage(QByteArray& buffer) {
     return QJsonDocument::fromJson(line).object();
 }
 
-// Older calculator pages are modeless QDialogs. Keep their close controls and
-// contain their native surfaces within the workspace, even when it is resized.
-class Calculators final : public QObject {
-    MainWindow& root;
-public:
-    explicit Calculators(MainWindow& window) : root(window) {}
-    bool eventFilter(QObject* obj, QEvent* event) override {
-        if (event->type() != QEvent::Show) return false;
-        auto* dialog = qobject_cast<QDialog*>(obj);
-        if (!dialog || dialog->isModal() || !dialog->isWindow() ||
-            dialog->parentWidget() != &root) return false;
-        const QByteArray type(dialog->metaObject()->className());
-        if (type != "QGZCHDlg" && type != "QLWBCDlg" && type != "QGTHDlg" && type != "QKPJSDlg")
-            return false;
-        dialog->winId();
-        dialog->windowHandle()->setParent(root.windowHandle());
-        fit(dialog);
-        return false;
-    }
-    void fit(QDialog* dialog) {
-        const HWND h = HWND(dialog->winId());
-        RECT rect = {};
-        GetClientRect(HWND(root.winId()), &rect);
-        LONG_PTR style = GetWindowLongPtr(h, GWL_STYLE);
-        SetWindowLongPtr(h, GWL_STYLE, (style & ~(WS_POPUP | WS_MAXIMIZEBOX | WS_MINIMIZEBOX))
-                          | WS_CHILD | WS_CAPTION | WS_SYSMENU);
-        SetWindowPos(h, HWND_TOP, 0, 0, rect.right, rect.bottom, SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    }
-    void resize() {
-        for (QDialog* dialog : root.findChildren<QDialog*>(QString(), Qt::FindDirectChildrenOnly))
-            if (dialog->isVisible() && dialog->windowHandle() &&
-                dialog->windowHandle()->parent() == root.windowHandle()) fit(dialog);
-    }
-};
-
-bool place(HWND parent, HWND child, const QJsonObject& message, Calculators& dialogs) {
+bool place(HWND parent, HWND child, const QJsonObject& message, EmbeddedViewport& dialogs) {
     RECT rect = {};
     if (!GetClientRect(parent, &rect) || GetParent(child) != parent) return false;
     if (IsIconic(parent) || rect.bottom <= 0 || rect.right <= 0) return true;
@@ -174,8 +140,7 @@ int main(int argc, char* argv[]) {
     window.SetAccountClient(&account.client,
         auth.Allows("purchase-sales-invoices") ? &account.payroll : nullptr);
     BusinessAnalysisController controller(&window, CreateBusinessAnalysisAdapter());
-    Calculators dialogs(window);
-    app.installEventFilter(&dialogs);
+    EmbeddedViewport dialogs(window);
     window.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     window.setAttribute(Qt::WA_ShowWithoutActivating);
     window.setMinimumSize(0, 0);
