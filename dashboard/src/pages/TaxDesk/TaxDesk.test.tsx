@@ -79,7 +79,7 @@ describe("tax desk", () => {
     await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
     expect(screen.queryByText("395,850.00")).toBeNull();
   }, 20000);
-  it("keeps the tax advisor sections, original customer archive and disabled launch when absent", async () => {
+  it("keeps the tax advisor sections, original customer archive without a secondary launch button", async () => {
     vi.mocked(request).mockResolvedValue([]);
     render(
       <MemoryRouter initialEntries={["/tax-desk"]}>
@@ -92,15 +92,8 @@ describe("tax desk", () => {
     expect(
       screen.getByRole("heading", { name: "taxDesk.title" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "taxDesk.open" })).toBeDisabled();
-    for (const key of [
-      "smart-tax",
-      "financial",
-      "invoice",
-      "library",
-      "contracts",
-      "reports",
-    ]) {
+    expect(screen.queryByRole("button", { name: "taxDesk.open" })).toBeNull();
+    for (const key of ["smart-tax", "financial", "invoice", "reports"]) {
       expect(
         screen.getByRole("button", { name: "taxDesk." + key }),
       ).toBeVisible();
@@ -108,30 +101,54 @@ describe("tax desk", () => {
     click("reports");
     expect(await screen.findByText("taxDesk.noReports")).toBeVisible();
   }, 20000);
-  it("opens the original app only by a click and sends no customer data", async () => {
+  it("mounts only in the desktop, reuses the surface and never launches a second app", async () => {
     vi.mocked(request).mockImplementation(async (path) => {
-      if (path.endsWith("/status")) return { native: true };
-      if (path.endsWith("/open")) return { opened: true };
+      if (path.endsWith("/status"))
+        return { native: true, version: "2.0.0.1219" };
+      if (path.endsWith("/embedded")) return { ok: true };
       return [{ id: "private", name: "Private account" }];
     });
-    render(
-      <MemoryRouter initialEntries={["/tax-desk?tab=library&customer=private"]}>
-        <TaxDesk />
-      </MemoryRouter>,
+    vi.stubGlobal("_wails", { invoke: vi.fn() });
+    vi.stubGlobal("__kxczAdvisorHostKey", "b".repeat(64));
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
     );
-    await waitFor(() =>
+    const getRect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(100, 44, 600, 400));
+    const commands = () =>
+      vi
+        .mocked(request)
+        .mock.calls.filter(([path]) => path.endsWith("/embedded"))
+        .map(([, init]) => JSON.parse(String(init?.body)));
+    try {
+      const page = render(
+        <MemoryRouter initialEntries={["/tax-desk"]}>
+          <TaxDesk />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(commands()[0]?.op).toBe("mount"), {
+        timeout: 5000,
+      });
+      expect(JSON.stringify(commands())).not.toContain("private");
+      click("connected");
+      await waitFor(() => expect(commands().at(-1)?.op).toBe("hide"));
+      click("original");
+      await waitFor(() => expect(commands().at(-1)?.op).toBe("place"));
+      page.unmount();
+      await waitFor(() => expect(commands().at(-1)?.op).toBe("close"));
+      expect(new Set(commands().map((c) => c.lease)).size).toBe(1);
       expect(
-        screen.getAllByRole("button", { name: "taxDesk.open" })[0],
-      ).toBeEnabled(),
-    );
-    const launches = () =>
-      vi.mocked(request).mock.calls.filter(([path]) => path.endsWith("/open"));
-    expect(launches()).toEqual([]);
-    fireEvent.click(screen.getAllByRole("button", { name: "taxDesk.open" })[0]);
-    expect(await screen.findByText("taxDesk.opened")).toBeVisible();
-    expect(launches()).toEqual([
-      ["/tax-desk/advisor/open", { method: "POST", body: "{}" }],
-    ]);
+        vi.mocked(request).mock.calls.some(([url]) => url.endsWith("/open")),
+      ).toBe(false);
+    } finally {
+      getRect.mockRestore();
+      vi.unstubAllGlobals();
+    }
   }, 20000);
   it("searches a scenario, converts units, saves only on request and never shares report text", async () => {
     vi.mocked(request).mockImplementation(async (path) => {

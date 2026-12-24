@@ -76,10 +76,10 @@ func startOctop(root string, port int) (*exec.Cmd, error) {
 }
 
 func startOctopWithHome(root string, port int, home string) (*exec.Cmd, error) {
-	return startBackend(root, port, home, nil)
+	return startBackend(root, port, home, nil, advisorHost{})
 }
 
-func startBackend(root string, port int, home string, bindFailure chan<- error) (*exec.Cmd, error) {
+func startBackend(root string, port int, home string, bindFailure chan<- error, advisor advisorHost) (*exec.Cmd, error) {
 	py := pythonExe(root)
 	launch := filepath.Join(root, "launch.py")
 	// Omit --host/--port. `octop run` writes those flags back to config.json.
@@ -87,7 +87,7 @@ func startBackend(root string, port int, home string, bindFailure chan<- error) 
 	cmd := exec.Command(py, launch, "run")
 	cmd.Dir = root
 	exe, _ := os.Executable()
-	base := os.Environ()
+	base := advisor.environment(os.Environ())
 	if home != octopHome() {
 		// Candidate health checks use an empty profile. Parent database, model
 		// and workspace overrides must never redirect them to customer data.

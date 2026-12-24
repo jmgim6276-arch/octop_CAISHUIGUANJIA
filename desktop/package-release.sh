@@ -117,8 +117,10 @@ fi
 # Recheck the exact archived files, including when --reuse-portable is used.
 if [[ -n "$company_url" && "$plat" == windows-amd64 ]]; then
   advisor_args=(--verify "$portable_zip")
-  if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}" ]]; then
+  if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}${KXCZ_TAX_EMBEDDED_EXE:-}${KXCZ_TAX_ADVISOR_OVERLAY:-}" ]]; then
     advisor_args+=(--cli "${KXCZ_TAX_ADVISOR_CLI:?set the tax-advisor-cli.exe build}"
+                   --embedded "${KXCZ_TAX_EMBEDDED_EXE:?set the tax-embedded.exe build}"
+                   --overlay "${KXCZ_TAX_ADVISOR_OVERLAY:?set the 1219 runtime overlay}"
                    --analysis "${KXCZ_TAX_ANALYSIS_EXE:?set the tax-analysis.exe build}")
   else
     advisor_args+=(--allow-absent)

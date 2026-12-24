@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from octop.api.deps import current_user
 from octop.api.routers.customers import archive
 from octop.infra.customers.service import CustomerArchive
-from octop.infra.taxdesk import runtime
+from octop.infra.taxdesk import embedded, runtime
 from octop.infra.taxdesk.advisor import Analysis, Calculation, Module, advisor_reports, save_report
 
 
@@ -99,7 +99,7 @@ def _errors() -> Iterator[None]:
         yield
     except runtime.AdvisorUnavailable as exc:
         detail = str(exc) or "advisor_unavailable"
-        raise HTTPException(409 if detail == "already_open" else 503, detail) from exc
+        raise HTTPException(409 if detail == "expired_surface" else 503, detail) from exc
     except ValueError as exc:
         detail = str(exc) if type(exc) is ValueError else "invalid_input"
         raise HTTPException(413 if detail == "file_too_large" else 422, detail) from exc
@@ -109,19 +109,29 @@ def _errors() -> Iterator[None]:
 def status(request: Request) -> AdvisorStatus:
     return AdvisorStatus(
         version=runtime.VERSION,
-        native=_local(request) and runtime.available("native"),
+        native=_local(request)
+        and embedded.Host.current() is not None
+        and runtime.available("native"),
         calculator=runtime.available("calculator"),
         analysis=runtime.available("analysis"),
     )
 
 
-@router.post("/open", summary="Open the bundled Tax Advisor window on this device")
-def open_advisor(request: Request) -> dict[str, bool]:
-    if not _local(request) or request.headers.get("sec-fetch-site") == "cross-site":
+@router.post("/embedded", summary="Control the authenticated desktop's embedded Tax Advisor")
+def embedded_advisor(
+    request: Request, body: embedded.Frame, user: Any = Depends(current_user)
+) -> dict[str, bool]:
+    host = embedded.Host.current()
+    if (
+        not _local(request)
+        or host is None
+        or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+        or not host.matches(request.headers.get("x-kxcz-advisor-host", ""))
+    ):
         raise HTTPException(403, "local_only")
     with _errors():
-        runtime.open_window()
-    return {"opened": True}
+        embedded.update(host, user.id, getattr(user, "username", ""), body)
+    return {"ok": True}
 
 
 @router.get(

@@ -72,13 +72,24 @@ export type AdvisorReport = Omit<AnalysisResult, "company"> & {
   kind: AnalysisKind | "smart-tax";
 };
 
+export type SurfaceCommand = {
+  op: "mount" | "place" | "hide" | "heartbeat" | "close";
+  lease: string;
+  sequence: number;
+  bounds?: number[];
+};
 const root = "/tax-desk/advisor";
 const customer = (id?: string) =>
   id ? "?customer_id=" + encodeURIComponent(id) : "";
 export const advisorApi = {
   status: () => request<AdvisorStatus>(root + "/status"),
-  open: () =>
-    request<{ opened: true }>(root + "/open", { method: "POST", body: "{}" }),
+  surface: (key: string, command: SurfaceCommand) =>
+    request<{ ok: true }>(root + "/embedded", {
+      method: "POST",
+      headers: { "X-KXCZ-Advisor-Host": key },
+      body: JSON.stringify(command),
+      keepalive: command.op === "close",
+    }),
   catalog: () => request<{ scenarios: TaxScenario[] }>(root + "/catalog"),
   options: () => request<AnalysisOptions>(root + "/options"),
   analyze: (data: FormData) =>

@@ -47,7 +47,7 @@ def compare(result, expected, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, default=STATE / "tax-advisor-cli.exe")
-    parser.add_argument("--source", type=Path, default=STATE / "tax-source")
+    parser.add_argument("--source", type=Path, default=STATE / "tax-current")
     parser.add_argument(
         "--full",
         action="store_true",
@@ -76,7 +76,7 @@ def main():
         )
         result = json.loads(response.stdout)
         if (
-            result["version"] != "8ef6731e"
+            result["version"] != "ecef32ca"
             or result["ok"] is not valid
             or (not valid and not result.get("error"))
         ):
@@ -85,7 +85,7 @@ def main():
 
     catalog = call({"op": "catalog"})
     scenarios = {s["id"]: s for s in catalog["scenarios"]}
-    if len(scenarios) != 54 or catalog["version"] != "8ef6731e":
+    if len(scenarios) != 54 or catalog["version"] != "ecef32ca":
         raise AssertionError("Unexpected engine or scenario count")
     for name, scenario in scenarios.items():
         request = example(scenario)

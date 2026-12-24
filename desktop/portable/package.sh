@@ -287,7 +287,7 @@ assemble_one() {
       exit 1
     fi
     mkdir -p "${staging}/company-content" "${staging}/company-node" "${staging}/node"
-    if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}" ]]; then
+    if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}${KXCZ_TAX_EMBEDDED_EXE:-}${KXCZ_TAX_ADVISOR_OVERLAY:-}" ]]; then
       if [[ "$plat" != windows-amd64 ]]; then
         echo "[package] tax advisor requires a Windows x64 customer build" >&2
         exit 1
@@ -296,6 +296,8 @@ assemble_one() {
         --source "${KXCZ_TAX_ADVISOR_SOURCE:?set the official tax advisor installation folder}" \
         --cli "${KXCZ_TAX_ADVISOR_CLI:?set the tax-advisor-cli.exe build}" \
         --analysis "${KXCZ_TAX_ANALYSIS_EXE:?set the tax-analysis.exe build}" \
+        --embedded "${KXCZ_TAX_EMBEDDED_EXE:?set the tax-embedded.exe build}" \
+        --overlay "${KXCZ_TAX_ADVISOR_OVERLAY:?set the 1219 runtime overlay}" \
         --output "${staging}/tax-advisor"
     fi
     # Explicit allowlists exclude npm credentials, local profiles and signing private keys.

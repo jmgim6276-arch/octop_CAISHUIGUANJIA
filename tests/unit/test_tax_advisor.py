@@ -11,7 +11,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.runtime import Runtime
 
-from octop.infra.taxdesk import runtime
+from octop.infra.taxdesk import embedded, runtime
 from octop.infra.taxdesk.advisor import Analysis
 from octop.infra.taxdesk.tools import TaxAdvisorApproval, analysis_tool, calculation_tools
 from tests.unit.test_customer_archive_integration import app_for, archive  # noqa: F401
@@ -26,7 +26,7 @@ def fake_engine(component, body):
         assert body["values"] == {"gross": 10000}
         return {
             "ok": True,
-            "version": "8ef6731e",
+            "version": "ecef32ca",
             "title": "个人股东分红",
             "rows": [{"label": "税后分红", "value": 8000, "percent": False}],
             "notes": [],
@@ -74,7 +74,7 @@ async def test_tax_advisor_calculation_and_report_permissions(archive, monkeypat
             ("/calculate", "post"),
             ("/analyze", "post"),
             ("/reports", "get"),
-            ("/open", "post"),
+            ("/embedded", "post"),
         )
     )
     async with httpx.AsyncClient(transport=httpx.ASGITransport(api), base_url="http://test") as c:
@@ -140,17 +140,71 @@ async def test_invoice_authorization_subject_and_temporary_inputs(archive, monke
         assert not (await c.get(ROOT + "/reports", params={"customer_id": first})).json()
 
 
-async def test_local_launch_only(archive, monkeypatch):  # noqa: F811
-    opened = []
-    monkeypatch.setattr(runtime, "open_window", lambda: opened.append(True))
+async def test_embedded_desktop_only(archive, monkeypatch):  # noqa: F811
+    calls = []
+    monkeypatch.setenv("KXCZ_ADVISOR_HOST_PID", "125")
+    monkeypatch.setenv("KXCZ_ADVISOR_HOST_HWND", "302")
+    monkeypatch.setattr(embedded, "_HOST_KEY", "b" * 64)
+    monkeypatch.setattr(embedded, "update", lambda *args: calls.append(args))
+    frame = {
+        "lease": "ddd5311a-6573-4bff-be83-d06a5b49a03a",
+        "sequence": 1,
+        "op": "mount",
+        "bounds": [0.1, 0.05, 1, 1],
+    }
+    headers = {"X-KXCZ-Advisor-Host": "b" * 64}
+    url = ROOT + "/embedded"
     for ip, code in (("192.0.2.10", 403), ("127.0.0.1", 200)):
         transport = httpx.ASGITransport(app_for(archive), client=(ip, 123))
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-            assert (await c.post(ROOT + "/open")).status_code == code
+            assert (await c.post(ROOT + "/open")).status_code == 404
+            assert (await c.post(url, json=frame, headers=headers)).status_code == code
+            assert (await c.post(url, json=frame)).status_code == 403
             assert (
-                await c.post(ROOT + "/open", headers={"Sec-Fetch-Site": "cross-site"})
+                await c.post(url, json=frame, headers={**headers, "Sec-Fetch-Site": "cross-site"})
             ).status_code == 403
-    assert opened == [True]
+            for extra in (
+                {"bounds": [0.2, 0.05, 1, 2]},
+                {"host": 123},
+                {"profile": 2},
+                {"modules": ["smart-tax"]},
+            ):
+                assert (
+                    await c.post(url, json={**frame, **extra}, headers=headers)
+                ).status_code == 422
+    assert len(calls) == 1 and calls[0][0] == embedded.Host(125, 302) and calls[0][1] == 1
+
+
+def test_surface_is_scoped_and_delayed_frames_do_not_revive_a_closed_view(monkeypatch):
+    host = embedded.Host(123, 456)
+    frame = embedded.Frame(
+        lease="d223225b-7c2f-4db0-b899-0e13b467964e",
+        sequence=1,
+        op="mount",
+        bounds=(0.2, 0.1, 1, 1),
+    )
+    sent = []
+    stopped = []
+    process = object()
+    monkeypatch.setattr(embedded, "_surface", None)
+    monkeypatch.setattr(embedded, "_start", lambda *args: process)
+    monkeypatch.setattr(embedded, "_send", lambda _, msg: sent.append(msg["op"]))
+    monkeypatch.setattr(embedded, "_finish", stopped.append)
+
+    def step(op, seq, uid=1):
+        embedded.update(host, uid, "user", frame.model_copy(update={"op": op, "sequence": seq}))
+
+    step("mount", 1)
+    step("hide", 3)
+    step("place", 2)
+    with pytest.raises(runtime.AdvisorUnavailable):
+        step("place", 4, 2)
+    step("close", 5, 2)
+    assert not stopped
+    step("close", 6)
+    with pytest.raises(runtime.AdvisorUnavailable):
+        step("place", 7)
+    assert sent == ["place", "hide"] and stopped == [process]
 
 
 def test_cleanup_after_native_error(monkeypatch):
