@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -196,7 +197,7 @@ def open_deliverable(
 ) -> dict[str, bool]:
     name, path = _thread_document(agent_id, thread_id, item, user, server)
     if (
-        os.name != "nt"
+        sys.platform != "win32"
         or not os.environ.get("OCTOP_DESKTOP_PROFILE_ID")
         or not request.client
         or request.client.host not in {"127.0.0.1", "::1"}

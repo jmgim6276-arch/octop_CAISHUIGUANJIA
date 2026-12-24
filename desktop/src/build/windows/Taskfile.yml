@@ -30,7 +30,7 @@ tasks:
       PRODUCTION: '{{.PRODUCTION | default "false"}}'
 
   stage:portable:
-    summary: Copies the green zip to bundled/portable.zip for go:embed
+    summary: Stages the portable zip for the Windows installer
     cmds:
       - cmd: >-
           powershell -NoProfile -Command
@@ -61,7 +61,8 @@ tasks:
           COMPANY_PROFILE_GENERATION: '{{.COMPANY_PROFILE_GENERATION | default ""}}'
           ARCH: "{{.ARCH}}"
           VERSION: "{{.VERSION}}"
-          PORTABLE_ZIP: "{{.PORTABLE_ZIP}}"
+          # makensis runs in build/windows/nsis, not the package task directory.
+          STAGED_PORTABLE_ZIP: '{{if eq OS "windows"}}{{.ROOT_DIR}}\bundled\portable.zip{{else}}{{.ROOT_DIR}}/bundled/portable.zip{{end}}'
       - cmd: >-
           powershell -NoProfile -Command
           "Remove-Item -Force '{{.BIN_DIR}}/{{.APP_NAME}}-Desktop-windows-{{.ARCH}}.zip' -ErrorAction SilentlyContinue;
@@ -103,7 +104,7 @@ tasks:
           {{if and .COMPANY_ACCOUNT_URL (eq (.COMPANY_PROFILE_GENERATION | default "") "v2")}}-DKXCZ_CUSTOMER_V2{{end}}
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}\{{.ARCHIVE}}"
-          -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"
+          -DARG_PORTABLE_ZIP="{{.STAGED_PORTABLE_ZIP | default .PORTABLE_ZIP}}"
           {{if and (eq .ARG_FLAG "AMD64") .KXCZ_VC_REDIST_X64}}-DARG_VC_REDIST_X64="{{.KXCZ_VC_REDIST_X64}}"{{end}}
           project.nsi
         platforms: [windows]
@@ -113,7 +114,7 @@ tasks:
           {{if and .COMPANY_ACCOUNT_URL (eq (.COMPANY_PROFILE_GENERATION | default "") "v2")}}-DKXCZ_CUSTOMER_V2{{end}}
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}/{{.ARCHIVE}}"
-          -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"
+          -DARG_PORTABLE_ZIP="{{.STAGED_PORTABLE_ZIP | default .PORTABLE_ZIP}}"
           project.nsi
         platforms: [linux, darwin]
     vars:
