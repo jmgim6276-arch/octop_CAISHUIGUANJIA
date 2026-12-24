@@ -124,15 +124,20 @@ assemble_one() {
   fi
 
   echo "[package] ${plat}: staging → ${staging}"
-  # Resolve before recursive replacement; a stale staging junction must not redirect it.
+  # macOS realpath lacks GNU -m. Only resolve an existing, unlinked directory.
   local release_root
-  release_root="$(cd "$GREEN_RELEASE" && pwd -P)"
-  if [[ "$(realpath -m "$staging")" != "${release_root}/KXCZ-${plat}" ]]; then
-    echo "[package] staging path escaped the selected release directory" >&2
-    exit 1
+  release_root="$(CDPATH= cd -P -- "$GREEN_RELEASE" && pwd -P)"
+  if [[ -L "$staging" || -e "$staging" ]]; then
+    if [[ -L "$staging" || ! -d "$staging" ]] ||
+        [[ "$(CDPATH= cd -P -- "$staging" && pwd -P)" != "${release_root}/KXCZ-${plat}" ]]; then
+      echo "[package] staging path escaped the selected release directory" >&2
+      exit 1
+    fi
+    rm -rf "$staging"
   fi
-  rm -rf "$staging"
-  mkdir -p "${staging}/packages"
+  # A path that appeared after the check must not be reused.
+  mkdir "$staging"
+  mkdir "${staging}/packages"
   cp -a "$runtime" "${staging}/runtime"
 
   local common_args=(
