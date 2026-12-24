@@ -11,7 +11,7 @@ from typing import Any
 from octop.infra.content.storage import atomic_json, content_lock
 from octop.infra.utils.json_file import read_json_object
 
-from .rules import CLOSED, Item, Scanner, date_field, priority, reviewer, scoped_id
+from .rules import CLOSED, MAX_ITEMS, Item, Scanner, date_field, priority, reviewer, scoped_id
 from .workbook import DILIGENCE, REVIEWS, STAGES, LedgerError, read_tables, template_bytes
 
 __all__ = ["OpportunityService", "template_bytes"]
@@ -107,8 +107,9 @@ class OpportunityService:
             ids = {i["id"]: scoped_id(target, i["_signal"]) for i in old["items"]}
             retained = []
             for item in old["items"]:
-                if item["_expires"] and (
-                    item["company"] != target_name.strip() or item["_expires"] < today
+                if (item["_expires"] or item["kind"] == "verification") and (
+                    item["company"] != target_name.strip()
+                    or (item["_expires"] and item["_expires"] < today)
                 ):
                     retained.append(item)
                     continue
@@ -142,6 +143,37 @@ class OpportunityService:
             else:
                 path.unlink()
 
+    def add_checks(self, customer_id: str, company: str, checks: list[Item]) -> list[Item]:
+        """Upsert only the events observed, keeping all prior follow-ups and unqueried pages."""
+        if (
+            not customer_id
+            or not company
+            or any(
+                r["customer_id"] != customer_id
+                or r["company"] != company
+                or r["kind"] != "verification"
+                or not r.get("_registry")
+                for r in checks
+            )
+        ):
+            raise LedgerError("工商记录与所选客户不符，未保存。")
+        with content_lock(self._root):
+            state = self._load(customer_id)
+            items = {r["id"]: r for r in state["items"]}
+            now = int(time.time())
+            for check in checks:
+                current = dict(check, updated_at=now)
+                previous = items.get(current["id"])
+                if previous and previous.get("_edited"):
+                    _inherit_followup(previous, current)
+                items[current["id"]] = current
+            if len(items) > MAX_ITEMS:
+                raise LedgerError("商机清单超过 5000 条，未新增工商记录。")
+            state.update(customer_id=customer_id, scanned=1, items=list(items.values()))
+            visible = {r["id"]: r for r in self._present(state, _today())["items"]}
+            atomic_json(self._path(customer_id), state)
+            return [visible[r["id"]] for r in checks]
+
     def scan(
         self,
         data: bytes,
@@ -161,11 +193,27 @@ class OpportunityService:
             for item in items:
                 previous = old.get(item["id"])
                 item["updated_at"] = now
+                if previous and previous.get("_registry"):
+                    item.update(
+                        _registry=previous["_registry"],
+                        _observed=previous["_observed"],
+                        source=previous["source"],
+                    )
                 if not previous or not previous.get("_edited"):
                     continue
                 if previous["_expires"] and date.fromisoformat(previous["_expires"]) < today:
                     continue
                 _inherit_followup(previous, item)
+            present = {r["id"] for r in items}
+            items.extend(
+                r
+                for key, r in old.items()
+                if key not in present
+                and r.get("_registry")
+                and r["company"] == customer_name.strip()
+            )
+            if len(items) > MAX_ITEMS:
+                raise LedgerError("合并工商记录后超过 5000 条，请分批扫描。")
             state = {
                 "customer_id": customer_id,
                 "items": items,

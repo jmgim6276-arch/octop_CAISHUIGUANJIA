@@ -1,11 +1,11 @@
 param(
-    [string]$Source = "$PSScriptRoot\..\..\.dev-state\tax-source",
+    [string]$Source = "$PSScriptRoot\..\..\.dev-state\tax-current",
     [string]$QtRoot = "$HOME\Qt\5.9\mingw53_32",
     [string]$MingwRoot = "$HOME\Qt\Tools\mingw530_32",
     [ValidateRange(1,16)][int]$Jobs = 2
 )
 $ErrorActionPreference = 'Stop'
-$expected = '8ef6731ec02398dae3fda15bdb3791197ed91491'
+$expected = 'ecef32cac72400e46f24c85cf405b12fd9231444'
 $Source = (Resolve-Path -LiteralPath $Source).Path
 if ((git -C $Source rev-parse HEAD) -ne $expected) {
     throw "Expected tax advisor source at $expected"
@@ -13,7 +13,7 @@ if ((git -C $Source rev-parse HEAD) -ne $expected) {
 git -C $Source diff --quiet HEAD -- app cwtjbase.cpp cwtjbase.h analysishelpers.cpp analysishelpers.h
 if ($LASTEXITCODE -ne 0) { throw 'Modified tax advisor source' }
 
-$build = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\.dev-state\tax-cli-build")
+$build = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\.dev-state\tax-cli-build-1219")
 [IO.Directory]::CreateDirectory($build) | Out-Null
 $oldPath = $env:Path
 Push-Location -LiteralPath $build

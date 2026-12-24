@@ -1,4 +1,4 @@
-// Adapter for the same 2.0.0.1208 analysis and invoice engines as the desktop UI.
+// Adapter for the same 2.0.0.1219 analysis and invoice engines as the desktop UI.
 // The host supplies temporary local input files. No workspace or report files are opened here.
 #include "analysisparameters.h"
 #include "legacybusinessanalysisadapter.h"
@@ -100,7 +100,7 @@ int main(int argc, char** argv)
     if (!input.open(stdin, QIODevice::ReadOnly)) return 1;
     const auto request = QJsonDocument::fromJson(input.readLine(65536)).object();
     auto output = analyze(request);
-    output.insert("version", "8ef6731e");
+    output.insert("version", "ecef32ca");
     const auto bytes = QJsonDocument(output).toJson(QJsonDocument::Compact);
     return fwrite(bytes.constData(), 1, bytes.size(), stdout) == size_t(bytes.size()) ? 0 : 1;
 }

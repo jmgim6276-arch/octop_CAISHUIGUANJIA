@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { request } from "../../api/request";
 import { Ask, money, root, download, ReportText } from "./shared";
 import { advisorApi, type AdvisorReport } from "../../api/modules/taxAdvisor";
+import { customersApi, type Customer } from "../../api/modules/customers";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
@@ -306,10 +307,110 @@ export function Annual({
   );
 }
 
-export function Reports({ cid }: { cid: string }) {
+function OriginalFile({ row }: { row: AdvisorReport }) {
+  const { t } = useTranslation();
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!row.filename) return null;
+  async function retrieve() {
+    if (!row.filename) return;
+    setError(false);
+    setBusy(true);
+    try {
+      download(await customersApi.file(row.id), row.filename);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Space wrap>
+      <Button onClick={retrieve} loading={busy}>
+        {t("taxDesk.originalDownload")}
+      </Button>
+      {error && <span role="alert">{t("taxDesk.loadError")}</span>}
+    </Space>
+  );
+}
+
+function ConfirmReport({
+  row,
+  customers,
+  refresh,
+}: {
+  row: AdvisorReport;
+  customers: Customer[];
+  refresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const [target, select] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function assign() {
+    if (!target) return;
+    setBusy(true);
+    setError(false);
+    try {
+      await customersApi.assign(row.id, [{ customer_id: target, excerpt: "" }]);
+      refresh();
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className={styles.report}>
+      <b>
+        {[row.title, row.company, row.credit_code, row.period]
+          .filter(Boolean)
+          .join(" · ")}
+      </b>
+      <p>{t("taxDesk.pendingReason." + (row.pending_reason || "unmatched"))}</p>
+      <Space wrap>
+        <OriginalFile row={row} />
+        <Select
+          style={{ width: 260, maxWidth: "100%" }}
+          showSearch
+          optionFilterProp="label"
+          placeholder={t("taxDesk.nativeCustomer")}
+          aria-label={t("taxDesk.nativeCustomer")}
+          options={customers.map((c) => ({
+            value: c.id,
+            label: c.name + (c.tax_id ? " · " + c.tax_id : ""),
+          }))}
+          value={target}
+          onChange={select}
+        />
+        <Button
+          type="primary"
+          disabled={!target}
+          onClick={assign}
+          loading={busy}
+        >
+          {t("taxDesk.confirmNative")}
+        </Button>
+      </Space>
+      {error && (
+        <Alert type="warning" message={t("taxDesk.customerMismatch")} />
+      )}
+    </div>
+  );
+}
+
+export function Reports({
+  cid,
+  customers = [],
+}: {
+  cid: string;
+  customers?: Customer[];
+}) {
   const { t } = useTranslation();
   const timezone = useServerTimezone();
   const [rows, setRows] = useState<(Report | AdvisorReport)[]>();
+  const [pending, setPending] = useState<AdvisorReport[]>([]);
+  const [revision, refresh] = useState(0);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
@@ -318,9 +419,15 @@ export function Reports({ cid }: { cid: string }) {
         root + "/reports?customer_id=" + encodeURIComponent(cid),
       ),
       advisorApi.reports(cid),
-    ]).then(([annual, advisor]) => {
+      cid ? Promise.resolve([]) : advisorApi.pending(),
+    ]).then(([annual, advisor, unassigned]) => {
       if (!active) return;
-      setFailed(annual.status === "rejected" || advisor.status === "rejected");
+      setFailed(
+        annual.status === "rejected" ||
+          advisor.status === "rejected" ||
+          unassigned.status === "rejected",
+      );
+      setPending(unassigned.status === "fulfilled" ? unassigned.value : []);
       setRows(
         [
           ...(annual.status === "fulfilled" ? annual.value : []),
@@ -331,13 +438,28 @@ export function Reports({ cid }: { cid: string }) {
     return () => {
       active = false;
     };
-  }, [cid]);
+  }, [cid, revision]);
   if (!rows) return <Spin />;
-  if (!rows.length && !failed)
+  if (!rows.length && !failed && !pending.length)
     return <Empty description={t("taxDesk.noReports")} />;
   return (
     <>
       {failed && <Alert type="error" message={t("taxDesk.loadError")} />}
+      {!!pending.length && (
+        <section>
+          <h3>
+            {t("taxDesk.pendingReports")} · {pending.length}
+          </h3>
+          {pending.map((row) => (
+            <ConfirmReport
+              key={row.id}
+              row={row}
+              customers={customers}
+              refresh={() => refresh((n) => n + 1)}
+            />
+          ))}
+        </section>
+      )}
       <p className={styles.hint}>{t("taxDesk.private")}</p>
       {rows.map((row) =>
         "kind" in row ? (
@@ -352,6 +474,7 @@ export function Reports({ cid }: { cid: string }) {
                 .filter(Boolean)
                 .join("　")}
             </summary>
+            <OriginalFile row={row} />
             <ReportText
               title={row.title}
               text={row.reportText}

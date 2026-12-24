@@ -10,7 +10,7 @@ import httpx
 from octop.infra.company_accounts.client import CompanyClient
 from octop.infra.errors import ErrorCode, OctopError
 
-from .catalog import ContentError, canonical_json, parse_json
+from .catalog import OPPORTUNITY_PUBLIC, ContentError, canonical_json, parse_json
 from .changes import ContentChanges, SignedChanges
 from .client import ReleaseCache
 from .release import MAX_MANIFEST_BYTES, VerifiedRelease, verify_descriptor, version_tuple
@@ -35,6 +35,8 @@ class ContentDownload:
             "Authorization": "Bearer " + binding["remote_token"],
             "X-KXCZ-App-Version": self.cache.app_version,
         }
+        if OPPORTUNITY_PUBLIC in self.cache.capabilities:
+            headers["X-KXCZ-Content-Features"] = OPPORTUNITY_PUBLIC
         try:
             async with (
                 httpx.AsyncClient(

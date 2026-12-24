@@ -105,7 +105,7 @@ export function Analysis({
         layout="vertical"
         requiredMark={false}
         disabled={busy}
-        onFinish={() => run()}
+        onFinish={() => run(cid)}
         onValuesChange={(changed) => {
           if (!("confirmed" in changed)) reset();
           else if (!changed.confirmed) setResult(undefined);
@@ -186,6 +186,7 @@ export function Analysis({
         >
           <Checkbox>{t("taxDesk.confirmFiles")}</Checkbox>
         </Form.Item>
+        {cid && <p className={styles.hint}>{t("taxDesk.autoSaveHint")}</p>}
         <Button loading={busy && !result} type="primary" htmlType="submit">
           {t("taxDesk.analyze")}
         </Button>

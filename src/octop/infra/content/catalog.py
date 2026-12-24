@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from octop.infra.utils.frontmatter import parse_frontmatter
 
 CONTENT_FORMAT: Literal[1] = 1
+OPPORTUNITY_PUBLIC = "opportunity-public-v1"
 MAX_CONTENT_FILES = 20_000
 MAX_CONTENT_BYTES = 512 * 1024 * 1024
 Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")]

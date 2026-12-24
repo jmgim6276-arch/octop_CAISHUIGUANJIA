@@ -244,7 +244,7 @@ function Calculation({
         generalPartner: values.targetType === 1 && data.has("partner" + row),
       }));
     }
-    void run(request);
+    void run(request, cid);
   }
   return (
     <div className={styles.sheet}>
@@ -361,7 +361,7 @@ function Calculation({
               setConfirmed(e.target.checked);
             }}
           >
-            {t("taxDesk.confirmInputs")}
+            {t("taxDesk.confirmInputs")} {cid && t("taxDesk.autoSaveHint")}
           </Checkbox>
         </div>
         <Button

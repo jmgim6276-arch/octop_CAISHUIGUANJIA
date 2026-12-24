@@ -70,15 +70,57 @@ export type AdvisorReport = Omit<AnalysisResult, "company"> & {
   created_at: number;
   name: string;
   kind: AnalysisKind | "smart-tax";
+  filename?: string;
+  native_kind?: string;
+  company?: string;
+  credit_code?: string;
+  pending_reason?: string;
 };
 
+export type SurfaceCommand = {
+  op: "mount" | "place" | "hide" | "heartbeat" | "close";
+  lease: string;
+  sequence: number;
+  bounds?: number[];
+  customer_id?: string;
+};
+export type ArchiveState = "saved" | "pending" | "retry" | "local";
+export type CloudState =
+  | "connecting"
+  | "connected"
+  | "unavailable"
+  | "disabled"
+  | "sso_not_bound"
+  | "entitlement_inactive"
+  | "device_limit_reached"
+  | "busy";
 const root = "/tax-desk/advisor";
 const customer = (id?: string) =>
   id ? "?customer_id=" + encodeURIComponent(id) : "";
 export const advisorApi = {
   status: () => request<AdvisorStatus>(root + "/status"),
-  open: () =>
-    request<{ opened: true }>(root + "/open", { method: "POST", body: "{}" }),
+  surface: (key: string, command: SurfaceCommand) =>
+    request<{
+      ok: true;
+      report?: string;
+      archive?: ArchiveState;
+      cloud_error?: string;
+    }>(root + "/embedded", {
+      method: "POST",
+      headers: { "X-KXCZ-Advisor-Host": key },
+      body: JSON.stringify(command),
+      keepalive: command.op === "close",
+    }),
+  cloud: (key: string, lease: string) =>
+    request<{ state: CloudState; expires_at?: number }>(
+      root + "/embedded/cloud",
+      {
+        method: "POST",
+        headers: { "X-KXCZ-Advisor-Host": key },
+        body: JSON.stringify({ lease }),
+      },
+    ),
+  pending: () => request<AdvisorReport[]>(root + "/pending"),
   catalog: () => request<{ scenarios: TaxScenario[] }>(root + "/catalog"),
   options: () => request<AnalysisOptions>(root + "/options"),
   analyze: (data: FormData) =>

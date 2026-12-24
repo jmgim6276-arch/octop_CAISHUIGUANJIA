@@ -27,6 +27,7 @@ def taxdesk_content():
     assert inventory["version"] == catalog.version
     assert inventory["skills"] == 67 and inventory["packages"] == 20
     assert "opportunity-expert-v1" in inventory["required_capabilities"]
+    assert "opportunity-public-v1" in inventory["required_capabilities"]
     return catalog, files
 
 
@@ -93,6 +94,26 @@ def test_roster_excludes_old_scripts_and_restricts_contract_review(taxdesk_conte
             assert "财税工作台 → 商机管理" not in visible and "商机管理页" not in visible, key
 
 
+def test_opportunity_lookup_refreshes_same_version_capability_cache(tmp_path, monkeypatch):
+    from octop.infra.content import runtime
+
+    (tmp_path / "launch.py").write_bytes(b"")
+    (tmp_path / "VERSION.txt").write_bytes(b"1.0.6")
+    bundle = tmp_path / "company-content"
+    feature = "opportunity-public-v1"
+    with monkeypatch.context() as previous:
+        previous.setattr(
+            runtime, "_BUILTIN_CAPABILITIES", runtime._BUILTIN_CAPABILITIES - {feature}
+        )
+        runtime.save_capabilities(tmp_path, {"opportunity-expert-v1"})
+    monkeypatch.setattr(runtime, "_probe", lambda *args: True)
+    monkeypatch.delenv("KXCZ_NODE_RUNTIME", raising=False)
+    available = runtime.bundle_capabilities(bundle, runtime.capabilities)
+    assert {"opportunity-expert-v1", feature} <= available
+    runtime.save_capabilities(tmp_path, available)
+    assert runtime.bundle_capabilities(bundle, lambda: set()) == available
+
+
 def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
     catalog, files = taxdesk_content
     leads = next(p.skills for p in catalog.packages if p.id == OPPORTUNITY)
@@ -121,22 +142,34 @@ def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
     assert all(not asset.target.startswith("tools/") for asset in owner.assets)
     for expert in catalog.experts:
         assert ("opportunity-expert-v1" in expert.required_capabilities) == (expert == owner)
+        assert ("opportunity-public-v1" in expert.required_capabilities) == (expert == owner)
         assert (OPPORTUNITY in expert.packages) == (expert == owner)
         assert not set(leads).intersection(expert.skills)
     assets = {a.target: files[a.source] for a in owner.assets}
     prompts = json.loads(assets[".kxcz/manifest.json"])["quick_prompts"]
     assert [item["title"]["zh"] for item in prompts] == [
+        "查企业变更",
         "领取台账模板",
         "筛选尽调与代账商机",
         "查看跟进清单",
     ]
     guide = assets["AGENTS.md"].decode()
-    for action in ("template", "scan", "list", "follow"):
+    for action in (
+        "template",
+        "scan",
+        "list",
+        "follow",
+        "public_sources",
+        "public_search",
+        "public_changes",
+    ):
         assert f'action="{action}"' in guide
     assert "商机台账/台账.xlsx" in guide and "inbound/" not in guide
     assert "不要在对话中上传或粘贴" in guide
     assert "复扫会替换" in guide and "审批卡" in guide
     assert "confirmed=true" in guide and "authorized=true" in guide
+    assert "public_approved=true" in guide and "page_limit" in guide
+    assert "qxy-open" in guide and "qcc-open" in guide
 
 
 def test_harness_registers_private_tools_only_for_their_designated_experts(
@@ -214,7 +247,7 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
                 assert set(approval["allowed_decisions"]) == {"approve", "reject"}
                 from types import SimpleNamespace
 
-                for action in ("template", "scan", "follow"):
+                for action in ("template", "scan", "follow", "public_search", "public_changes"):
                     request = SimpleNamespace(
                         tool_call={"name": "manage_opportunities", "args": {"action": action}},
                         state={"action_review": {}},

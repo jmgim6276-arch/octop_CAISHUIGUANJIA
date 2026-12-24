@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 from octop.infra.content.catalog import (
+    OPPORTUNITY_PUBLIC,
     ContentError,
     canonical_json,
     parse_json,
@@ -115,7 +116,7 @@ def build(version: str) -> tuple[bytes, dict]:
         if eid not in COACHES | {OPPORTUNITY, "kxcz-crs"}:
             guide.append(text(DESK / "advisor.md"))
         if eid == OPPORTUNITY:
-            capabilities.append("opportunity-expert-v1")
+            capabilities.extend(["opportunity-expert-v1", OPPORTUNITY_PUBLIC])
             guide.append(text(DESK / "opportunity-tool.md"))
 
         def mount(name: str, target: str, data: bytes) -> None:

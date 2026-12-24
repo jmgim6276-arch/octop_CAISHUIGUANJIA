@@ -9,7 +9,7 @@
 #include <cstdio>
 
 namespace {
-const QString version = QStringLiteral("8ef6731e");
+const QString version = QStringLiteral("ecef32ca");
 using Numbers = QMap<QString, double>;
 
 QJsonObject error(const QString& message, const QString& field = {})

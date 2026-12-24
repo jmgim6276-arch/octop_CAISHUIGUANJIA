@@ -284,3 +284,77 @@ async def test_compatible_head_for_two_app_versions_on_one_account(system, sourc
     assert (await client.get(latest, headers=headers)).status_code == 400
     accounts.logout(token)
     assert (await client.get(latest, headers=headers)).status_code == 401
+
+
+async def test_public_opportunity_content_requires_device_support_on_same_version(
+    system, source, tmp_path
+):
+    client, content, _, _, account, token, _, app = system
+    pub = content.publisher
+    pubkey = pub.signing_key.public_key()
+    feature = "opportunity-public-v1"
+    headers = {"Authorization": "Bearer " + token, "X-KXCZ-App-Version": "1.0.6"}
+    path = source / "catalog.json"
+
+    def publish(version, requires_lookup):
+        spec = json.loads(path.read_bytes())
+        spec.update(version=version, min_app_version="1.0.6")
+        if requires_lookup:
+            spec["experts"][0]["required_capabilities"].append(feature)
+        path.write_bytes(canonical_json(spec))
+        payload, _ = build_release(source, pub.signing_key)
+        draft = pub.import_draft(payload)
+        pub.publish_test(draft["id"], draft["revision"], notes="offline fixture")
+
+    def desktop(*, supports_lookup):
+        cache = ReleaseCache(
+            tmp_path / ("new" if supports_lookup else "old"),
+            {key_id(pubkey): pubkey},
+            app_version="1.0.6",
+            capabilities={"python", feature} if supports_lookup else {"python"},
+        )
+        return ContentDownload(
+            SimpleNamespace(
+                url="http://test",
+                transport=httpx.ASGITransport(app=app),
+                binding=lambda *_: {"remote_token": token},
+            ),
+            cache,
+        )
+
+    publish("1.0.1", False)
+    pub.transition("1.0.1", "promote")
+    old, new = desktop(supports_lookup=False), desktop(supports_lookup=True)
+    assert (await new.download(1, "local", "1.0.1")).catalog.version == "1.0.1"
+    publish("1.0.2", True)
+    assert (await new.check(1, "local"))["version"] == "1.0.1"
+    pub.set_pilot("1.0.2", [account["account_id"]], pub.overview()["sequence"])
+    for phase in ("pilot", "stable"):
+        if phase == "stable":
+            pub.transition("1.0.2", "promote")
+        assert (await old.check(1, "local"))["version"] == "1.0.1"
+        assert (await new.check(1, "local"))["version"] == "1.0.2"
+        assert (await new.changes(1, "local", "1.0.1", "1.0.2")).to_version == "1.0.2"
+        assert (await new.download(1, "local", "1.0.2")).catalog.version == "1.0.2"
+        assert (await old.download(1, "local", "1.0.1")).catalog.version == "1.0.1"
+        for endpoint in ("changes", "release", "download"):
+            res = await client.get(
+                "/api/company-content/" + endpoint + "?version=1.0.2", headers=headers
+            )
+            assert res.status_code == 400
+        assert [
+            item["version"] for item in (await old.history(1, "local", "1.0.3"))["releases"]
+        ] == ["1.0.1"]
+    assert (await new.history(1, "local", "1.0.3"))["releases"][0]["version"] == "1.0.2"
+    unsupported = {**headers, "X-KXCZ-Content-Features": "opportunity-public-v10"}
+    assert (await client.get("/api/company-content/latest", headers=unsupported)).json()["release"][
+        "version"
+    ] == "1.0.1"
+    assert (
+        await client.get(
+            "/api/company-content/latest", headers={"X-KXCZ-Content-Features": feature}
+        )
+    ).status_code == 401
+    pub.transition("1.0.1", "withdraw")
+    assert await old.check(1, "local") is None
+    assert (await new.check(1, "local"))["version"] == "1.0.2"

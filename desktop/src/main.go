@@ -44,6 +44,7 @@ type App struct {
 	trayClickTimer *time.Timer
 	drops          dropServer
 	ownsListenPort bool
+	advisor        advisorHost
 }
 
 func (a *App) ServiceName() string { return "desktop" }
@@ -59,6 +60,7 @@ func (a *App) ServiceShutdown() error {
 		}
 		cmd := a.cmd
 		a.cmd = nil
+		a.advisor = advisorHost{}
 		ownsPort := a.ownsListenPort
 		a.ownsListenPort = false
 		a.mu.Unlock()
@@ -280,6 +282,7 @@ func (a *App) boot() {
 	}
 	stopOctop(a.cmd)
 	a.cmd = nil
+	a.advisor = advisorHost{}
 	a.mu.Unlock()
 	host, preferred := resolveListen()
 	if existing := findRunningDashboard(host, preferred); existing != "" {
@@ -298,6 +301,7 @@ func (a *App) boot() {
 	defer cancel()
 	var port int
 	var base string
+	var advisor advisorHost
 	for attempt := 1; ; attempt++ {
 		port, err = firstFreePort(preferred, func(candidate int) (bool, error) {
 			if candidate < start {
@@ -332,14 +336,15 @@ func (a *App) boot() {
 			return
 		}
 		failures := make(chan error, 1)
-		cmd, startErr := startBackend(root, port, octopHome(), failures)
+		base = dashboardURL(host, port)
+		advisor = a.advisorFor(base)
+		cmd, startErr := startBackend(root, port, octopHome(), failures, advisor)
 		a.cmd = cmd
 		a.mu.Unlock()
 		if startErr != nil {
 			a.setBootError(startErr, "服务未能启动，请重新打开财税管家。如仍无法启动，请联系管理员。")
 			return
 		}
-		base = dashboardURL(host, port)
 		a.setStatus(desktopText(locale, copyStatusStartingService))
 		var bindErr error
 		for bindErr == nil && !octopAlreadyRunning(base) {
@@ -374,6 +379,7 @@ func (a *App) boot() {
 		a.mu.Unlock()
 		return
 	}
+	a.advisor = advisor
 	err = writeDesktopPort(port)
 	if err == nil {
 		a.ownsListenPort = true
@@ -591,6 +597,9 @@ func main() {
 	installDragOverlay := func(_ *application.WindowEvent) { api.scheduleDragOverlay() }
 	win.OnWindowEvent(events.Mac.WebViewDidFinishNavigation, installDragOverlay)
 	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, installDragOverlay)
+	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(_ *application.WindowEvent) {
+		api.installAdvisorHost()
+	})
 	win.OnWindowEvent(events.Linux.WindowLoadFinished, installDragOverlay)
 	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "财税管家设置",

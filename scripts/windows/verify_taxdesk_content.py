@@ -22,7 +22,7 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     from octop import __version__
     from octop.config import OctopConfig
     from octop.infra.agents.manager import AgentManager
-    from octop.infra.content.catalog import ContentError, sha256
+    from octop.infra.content.catalog import OPPORTUNITY_PUBLIC, ContentError, sha256
     from octop.infra.content.client import ReleaseCache
     from octop.infra.content.install import ContentInstaller
     from octop.infra.content.publisher import ContentPublisher
@@ -36,12 +36,13 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     from octop.infra.utils.paths import PathLayout
 
     runtime = {"company-content-v1", "company-skills-python", "company-skills-node"}
+    previous_runtime = runtime | {"taxdesk-v1", "opportunity-expert-v1"}
     old = verify_release(
         (baseline / "content.zip").read_bytes(),
         (baseline / "release.json").read_bytes(),
         trusted_keys(trust),
         app_version=__version__,
-        capabilities=runtime,
+        capabilities=previous_runtime,
     )
     new = candidate.read_bytes()
     ephemeral = Ed25519PrivateKey.generate()
@@ -52,14 +53,14 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     folder = qa / "authority/releases" / release["version"]
     payload = (folder / "content.zip").read_bytes()
     descriptor = (folder / "release.json").read_bytes()
-    required = runtime | {"taxdesk-v1", "opportunity-expert-v1"}
+    required = previous_runtime | {OPPORTUNITY_PUBLIC}
     try:
         verify_release(payload, descriptor, keys, app_version="1.0.5", capabilities=required)
     except ContentError as exc:
         assert str(exc) == "application upgrade required"
     else:
         raise AssertionError("Content must require a 1.0.6 client")
-    for unsupported in (runtime, runtime | {"taxdesk-v1"}):
+    for unsupported in (runtime, runtime | {"taxdesk-v1"}, previous_runtime):
         try:
             verify_release(
                 payload, descriptor, keys, app_version=__version__, capabilities=unsupported

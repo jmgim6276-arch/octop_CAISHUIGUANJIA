@@ -86,8 +86,8 @@
       "en": "Opportunity Management"
     },
     "description": {
-      "zh": "从授权的尽调和代账资料中筛选商机，查看清单并跟进。台账请放在工作区的「商机台账」文件夹，勿发到聊天里。",
-      "en": "Screen authorized due diligence and bookkeeping records and track follow-ups. Save the workbook in the workspace’s 商机台账 folder. Keep it out of chat."
+      "zh": "核对一家企业的公开工商变更，或从尽调和代账资料中筛选服务需求。台账请放在工作区的「商机台账」文件夹，勿发到聊天里。",
+      "en": "Check a company's public registration changes or screen authorized business records. Save workbooks in the workspace’s 商机台账 folder. Keep them out of chat."
     },
     "packages": [
       "kxcz-opportunity"
@@ -95,6 +95,16 @@
     "skills": [],
     "guide": "单户尽调用 kxcz-lead-scan，存量客户批量筛选用 kxcz-lead-batch，代账差异用 kxcz-lead-finance。根据主题选用政策日历、跨境、资质或关联企业技能。使用 kxcz-lead-follow 区分待核实、正在跟进和已结束的事项。暂停、成交、排除和失单不再推销。不得臆测责任人、到期日或成交额。",
     "prompts": [
+      {
+        "title": {
+          "zh": "查企业变更",
+          "en": "Check company changes"
+        },
+        "prompt": {
+          "zh": "我想查一家企业的公开登记变化。请先确认企业和可用数据源，说明查询次数，等我同意后再联网。给我核实依据、下一步和一句可以直接问客户的话。",
+          "en": "Help me check a company's public registration changes. Confirm the company, source and request limit before looking it up. Give me the evidence, next action and a question to ask the client."
+        }
+      },
       {
         "title": {
           "zh": "领取台账模板",

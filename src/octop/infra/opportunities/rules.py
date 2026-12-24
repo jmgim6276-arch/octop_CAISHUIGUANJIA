@@ -8,6 +8,7 @@ import re
 from datetime import date
 from typing import Any
 
+from .change_signals import classify_change
 from .workbook import CHECKS, DILIGENCE, PRODUCTS, REVIEWS, STAGES, LedgerError, Row, Tables
 
 CLOSED = frozenset(("成交", "失单", "排除", "已办理", "已解除", "正常解释"))
@@ -105,6 +106,56 @@ def reviewer(value: str) -> str:
 
 def _period(value: str) -> bool:
     return bool(re.fullmatch(r"\d{4}(?:-(?:0[1-9]|1[0-2]))?", value))
+
+
+def change_check(row: Row, customer_id: str, today: date) -> Item | None:
+    """Project one sourced event to a check. Never store supplier text as an instruction."""
+    signal = classify_change(row["变更事项"])
+    try:
+        changed = date.fromisoformat(row["变更日期"])
+    except ValueError:
+        return None
+    before, after = row["变更前"], row["变更后"]
+    if (
+        not signal
+        or not row["资料来源"]
+        or changed > today
+        or not before
+        or not after
+        or before == after
+    ):
+        return None
+    company = row["企业全称"]
+    token = _key(
+        "registration",
+        "" if customer_id else row["客户编号"],
+        company,
+        changed.isoformat(),
+        signal.category,
+        before,
+        after,
+    )
+    return {
+        "id": scoped_id(customer_id, token),
+        "customer_id": customer_id,
+        "company": company,
+        "kind": "verification",
+        "category": signal.category,
+        "title": signal.title,
+        "period": changed.isoformat(),
+        "reason": f"{changed.isoformat()} 有{signal.category}变更记录。",
+        "action": signal.check,
+        "question": signal.question,
+        "owner": signal.owner,
+        "status": "待核实",
+        "score": 0,
+        "next_date": "",
+        "note": "",
+        "_base": 0,
+        "_expires": "",
+        "_review": "",
+        "_signal": token,
+    }
 
 
 class Scanner:
@@ -320,6 +371,17 @@ class Scanner:
             raise LedgerError("所选客户与台账不一致。请仅导入该客户且确保企业全称与档案相同。")
         for client in clients.values():
             self._public(client)
+        for row in self.tables.get("工商变更", []):
+            bound = clients.get(row["客户编号"])
+            if not bound or row["企业全称"] != bound["企业全称"]:
+                raise LedgerError("工商变更的客户编号和企业全称须与客户表一致。")
+            check = change_check(row, self.customer_id, self.today)
+            if check is None:
+                self.issues.append("已跳过无法判断的工商变更，请核对日期、事项、前后内容和来源。")
+                continue
+            self.items[check["id"]] = check
+            if len(self.items) > MAX_ITEMS:
+                raise LedgerError("本批事项超过 5000 条，请分批扫描。")
         for name, field in (("授权账表", ""), ("尽职调查", "核查事项"), ("专业预警", "指标编号")):
             for row in self.tables[name]:
                 code, period = row["客户编号"], row["期间"]

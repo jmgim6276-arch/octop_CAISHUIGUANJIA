@@ -13,7 +13,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool
 from octop_harness.backends.workspace import BackendWorkspace
-from pydantic import StrictBool
+from pydantic import StrictBool, StrictInt
 
 from octop.infra.agents.security.hitl_session import parse_hitl_session_policy
 from octop.infra.agents.workspace.file_policy import WorkspaceFilePolicy
@@ -22,16 +22,20 @@ from octop.infra.db.services import SharedServices
 from octop.infra.errors import OctopError
 
 from . import OpportunityService, template_bytes
+from .change_signals import classify_change
+from .registry import candidates, connection, lookup, sources
 from .workbook import MAX_SIZE, PRODUCTS, STAGES, LedgerError
 
 _INBOX = "商机台账"
 _PAGE = 20
+_READ_ONLY = {"list", "public_sources"}
+_QUERIES = {"public_search", "public_changes"}
 
 
 def needs_approval(request: Any) -> bool:
     """Require a real approval before a write, even with global approvals off."""
     args = request.tool_call.get("args") or {}
-    return bool(args.get("action", "list") != "list")
+    return bool(args.get("action", "list") not in _READ_ONLY)
 
 
 def _template(ws: BackendWorkspace, policy: WorkspaceFilePolicy) -> dict[str, Any]:
@@ -74,15 +78,27 @@ def _source(ws: BackendWorkspace, policy: WorkspaceFilePolicy, path: str) -> byt
     return data
 
 
+def _safe_row(item: dict[str, Any]) -> dict[str, Any]:
+    row = {key: item[key] for key in ("id", "kind", "status", "score", "next_date")}
+    if item["title"] in PRODUCTS.values():
+        row["title"] = item["title"]
+    if item["kind"] == "verification" and (signal := classify_change(item["category"])):
+        row.update(
+            title=signal.title,
+            category=signal.category,
+            period=item["period"],
+            action=signal.check,
+            question=signal.question,
+            suggested_owner=signal.owner,
+            source=item.get("source", "本机工商变更台账"),
+        )
+    return row
+
+
 def _summary(snapshot: dict[str, Any], cid: str, offset: int) -> dict[str, Any]:
     # Free-form fields (even issue text and custom product names) can identify clients.
     items = snapshot["items"]
-    page = []
-    for item in items[offset : offset + _PAGE]:
-        row = {key: item[key] for key in ("id", "kind", "status", "score", "next_date")}
-        if item["title"] in PRODUCTS.values():
-            row["title"] = item["title"]
-        page.append(row)
+    page = [_safe_row(item) for item in items[offset : offset + _PAGE]]
     return {
         "scope": "customer" if cid else "batch",
         "scanned": snapshot["scanned"],
@@ -99,7 +115,15 @@ def opportunity_tool(
 ) -> StructuredTool:
     def manage_opportunities(
         config: RunnableConfig,
-        action: Literal["template", "list", "scan", "follow"] = "list",
+        action: Literal[
+            "template",
+            "list",
+            "scan",
+            "follow",
+            "public_sources",
+            "public_search",
+            "public_changes",
+        ] = "list",
         confirmed: StrictBool = False,
         source_path: str = "",
         authorized: StrictBool = False,
@@ -107,13 +131,21 @@ def opportunity_tool(
         status: str = "",
         next_date: str | None = None,
         offset: int = 0,
+        company: str = "",
+        provider: Literal["qcc-open", "qxy-open", ""] = "",
+        page_limit: StrictInt = 1,
+        public_approved: StrictBool = False,
         messages: Annotated[list[Any] | None, InjectedState("messages")] = None,
     ) -> dict[str, Any]:
         """查看、导入和跟进当前客户或本人批量商机。默认 list，每页 20 项。
         template 在工作区生成空白模板。scan 仅接受商机台账/台账.xlsx 等相对路径，勿发聊天附件。
-        先说明复扫将替换当前范围的清单，仅保留仍匹配的有效跟进。本次另获授权才传 authorized=true。
+        台账复扫替换本范围台账项，保留绑定客户的联网核实项。另获授权才传 authorized=true。
         follow 按 item_id 更新 status，暂停需未来的 next_date。专业复核须线下更新原表后复扫。
-        除 list 外，须经用户确认才传 confirmed=true。不要用其他工具读取或发送原表。
+        public_sources 本机查看可用商事连接器。public_search 仅在未绑定时用 qcc-open 查简称候选。
+        public_changes 用 company 全称或信用代码查一家，绑定时只接受档案全称，并将核实项加入该户。
+        外查先确认本次外发的企业、provider（qxy-open 企享云或 qcc-open 企查查）、付费上限。
+        获批才传 public_approved=true，搜索一次，查变更先核验一次再查 page_limit 页（1 至 3）。
+        除 list 和 public_sources 外均须 confirmed=true 及逐次审批。勿发送原表或索取密钥。
         """
         cfg = config.get("configurable") or {}
         thread = services.thread_repo.get(str(cfg.get("thread_id") or ""))
@@ -136,21 +168,46 @@ def opportunity_tool(
         cid = str(turn.additional_kwargs.get("customer_id") or "")
         if str(cfg.get("customer_id", cid) or "") != cid:
             return {"error": "客户范围已变化，请重新选择后再试。"}
-        if action != "list" and (
+        if action not in _READ_ONLY and (
             not confirmed
             or cfg.get("conversation_mode", thread.conversation_mode or "craft") != "craft"
         ):
-            return {
-                "error": "请在执行模式下确认操作。复扫将替换当前范围清单，仅保留仍匹配的有效跟进。"
-            }
+            return {"error": "请在执行模式下确认本次操作。"}
         # The gateway can auto-resume an approval if a user set a sticky bypass.
-        if action != "list" and parse_hitl_session_policy(thread.hitl_policy).allows(
+        if action not in _READ_ONLY and parse_hitl_session_policy(thread.hitl_policy).allows(
             "manage_opportunities"
         ):
-            return {"error": "商机写入需要逐次审批，请关闭本会话的自动批准后重试。"}
+            return {"error": "外部查询和商机写入需要逐次审批，请关闭本会话的自动批准后重试。"}
         service = OpportunityService(services.paths.customers_dir.parent, uid)
         try:
             name = CustomerArchive(services).require("customers", uid, cid)["name"] if cid else ""
+            if action == "public_sources":
+                return {"providers": sorted({s.kind for s in sources(services, uid)})}
+            if action in _QUERIES:
+                if not public_approved or not provider:
+                    raise LedgerError(
+                        "请先确认本次查询企业、服务商与费用上限。台账授权不可代替外查授权。"
+                    )
+                if cid and (action == "public_search" or company.strip() != name.strip()):
+                    raise LedgerError(
+                        "绑定客户只可用该户全称查询。若需查找候选，请先取消客户选择。"
+                    )
+                client = connection(services, uid, provider)
+                if action == "public_search":
+                    from .qcc_open import QccOpen
+
+                    if not isinstance(client, QccOpen):
+                        raise LedgerError("简称搜索仅支持企查查，请提供完整企业名称或信用代码。")
+                    return candidates(client, company)
+                report = lookup(client, company, page_limit, cid, provider=provider)
+                checks = report.pop("items")
+                saved = False
+                if cid and checks:
+                    if CustomerArchive(services).require("customers", uid, cid)["name"] != name:
+                        raise LedgerError("客户范围已变化，结果未保存。请先核对查询记录。")
+                    checks = service.add_checks(cid, name, checks)
+                    saved = True
+                return {**report, "saved": saved, "items": [_safe_row(item) for item in checks]}
             if action == "template":
                 return _template(ws, policy)
             if action == "scan":

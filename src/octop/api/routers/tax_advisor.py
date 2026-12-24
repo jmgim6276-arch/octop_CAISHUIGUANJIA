@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ipaddress import ip_address
 from typing import Any, BinaryIO, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from octop.api.deps import current_user
+from octop.api.deps import company_session_reference, current_user, extract_raw_token, get_server
 from octop.api.routers.customers import archive
+from octop.infra.company_accounts.client import client_for
 from octop.infra.customers.service import CustomerArchive
-from octop.infra.taxdesk import runtime
+from octop.infra.taxdesk import cloud, embedded, runtime
 from octop.infra.taxdesk.advisor import Analysis, Calculation, Module, advisor_reports, save_report
+from octop.infra.taxdesk.archive import pending_reports
 
 
 class AdvisorStatus(BaseModel):
@@ -65,6 +69,11 @@ class Archived(Result):
     name: str
     customer_id: str
     created_at: int
+    filename: str | None = None
+    company: str | None = None
+    credit_code: str | None = None
+    native_kind: str | None = None
+    pending_reason: str | None = None
 
 
 class AnalysisResult(Result):
@@ -99,7 +108,7 @@ def _errors() -> Iterator[None]:
         yield
     except runtime.AdvisorUnavailable as exc:
         detail = str(exc) or "advisor_unavailable"
-        raise HTTPException(409 if detail == "already_open" else 503, detail) from exc
+        raise HTTPException(409 if detail == "expired_surface" else 503, detail) from exc
     except ValueError as exc:
         detail = str(exc) if type(exc) is ValueError else "invalid_input"
         raise HTTPException(413 if detail == "file_too_large" else 422, detail) from exc
@@ -109,19 +118,70 @@ def _errors() -> Iterator[None]:
 def status(request: Request) -> AdvisorStatus:
     return AdvisorStatus(
         version=runtime.VERSION,
-        native=_local(request) and runtime.available("native"),
+        native=_local(request)
+        and embedded.Host.current() is not None
+        and runtime.available("native"),
         calculator=runtime.available("calculator"),
         analysis=runtime.available("analysis"),
     )
 
 
-@router.post("/open", summary="Open the bundled Tax Advisor window on this device")
-def open_advisor(request: Request) -> dict[str, bool]:
-    if not _local(request) or request.headers.get("sec-fetch-site") == "cross-site":
+def _desktop(request: Request) -> embedded.Host:
+    host = embedded.Host.current()
+    if (
+        not _local(request)
+        or host is None
+        or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+        or not host.matches(request.headers.get("x-kxcz-advisor-host", ""))
+    ):
         raise HTTPException(403, "local_only")
+    return host
+
+
+@router.post("/embedded", summary="Control the authenticated desktop's embedded Tax Advisor")
+def embedded_advisor(
+    body: embedded.Frame,
+    host: embedded.Host = Depends(_desktop),
+    user: Any = Depends(current_user),
+    svc: CustomerArchive = Depends(archive),
+) -> dict[str, Any]:
     with _errors():
-        runtime.open_window()
-    return {"opened": True}
+        info = embedded.update(host, user.id, getattr(user, "username", ""), body, svc)
+    return {"ok": True, **(info or {})}
+
+
+class Link(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lease: UUID
+
+
+@router.post(
+    "/embedded/cloud",
+    dependencies=[Depends(_desktop)],
+    summary="Connect this native view to its company member",
+)
+async def cloud_session(
+    request: Request,
+    body: Link,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    client = client_for(server)
+    if not client:
+        return {"state": "disabled"}
+    raw = extract_raw_token(authorization=request.headers.get("authorization")) or ""
+    ref = company_session_reference(server, raw)
+    with _errors():
+        if not await asyncio.to_thread(embedded.begin_connection, user.id, body.lease):
+            return {"state": "busy"}
+        grant = None
+        try:
+            state, grant = await cloud.connect(client, ref, user.id)
+        finally:
+            delivered = await asyncio.to_thread(embedded.deliver, user.id, body.lease, grant)
+    if not delivered:
+        raise HTTPException(409, "expired_surface")
+    return {"state": state, "expires_at": grant.expires_at if grant else 0}
 
 
 @router.get(
@@ -197,10 +257,29 @@ def analyze(
         return save_report(svc, user.id, customer_id, result) if customer_id else result
 
 
-@router.get("/reports", response_model=list[Archived], summary="List private Tax Advisor snapshots")
+@router.get(
+    "/pending",
+    response_model=list[Archived],
+    response_model_exclude_none=True,
+    summary="Reports awaiting customer verification",
+)
+def pending(
+    user: Any = Depends(current_user), svc: CustomerArchive = Depends(archive)
+) -> list[dict[str, Any]]:
+    with _errors():
+        return pending_reports(svc, user.id)
+
+
+@router.get(
+    "/reports",
+    response_model=list[Archived],
+    response_model_exclude_none=True,
+    summary="List private Tax Advisor snapshots",
+)
 def history(
     customer_id: str = "",
     user: Any = Depends(current_user),
     svc: CustomerArchive = Depends(archive),
 ) -> list[dict[str, Any]]:
-    return advisor_reports(svc, user.id, customer_id)
+    with _errors():
+        return advisor_reports(svc, user.id, customer_id)

@@ -12,19 +12,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-VERSION = "2.0.0.1208"
-_REVISION = "8ef6731e"
+VERSION = "2.0.0.1219"
+SOURCE = "ecef32cac72400e46f24c85cf405b12fd9231444"
+_REVISION = SOURCE[:8]
 _MANIFEST = "f7528cd7fe28fb69cb2afc54f162a01f0dc1f3e2acd73da32526f9965825e5eb"
-_SHELL = "c4437af33ab4b2473524c9071d8b3903d97dd38e6ea90f7b76e111680ce27b28"
 Component = Literal["native", "calculator", "analysis"]
 _FILES: dict[Component, str] = {
-    "native": "caishui-ui-shell.exe",
+    "native": "tax-embedded.exe",
     "calculator": "tax-advisor-cli.exe",
     "analysis": "tax-analysis.exe",
 }
 _slots = threading.BoundedSemaphore(2)
-_launch = threading.Lock()
-_window: subprocess.Popen[bytes] | None = None
 
 
 class AdvisorUnavailable(Exception):
@@ -34,7 +32,7 @@ class AdvisorUnavailable(Exception):
 def bundle() -> Path:
     repo = Path(__file__).resolve().parents[4]
     if (repo / "src/octop/infra/taxdesk/runtime.py").resolve() == Path(__file__).resolve():
-        return repo / ".dev-state" / "tax-advisor"
+        return repo / ".dev-state" / "tax-embedded-bundle"
     return Path(sys.executable).resolve().parent.parent / "tax-advisor"
 
 
@@ -57,10 +55,10 @@ def executable(component: Component) -> Path:
     try:
         if not _matches(root / "manifest.json", _MANIFEST):
             raise AdvisorUnavailable
-        digest = _SHELL
-        if component != "native":
-            checksum = "cli.sha256" if component == "calculator" else "analysis.sha256"
-            digest = (root / checksum).read_text(encoding="ascii").strip()
+        if (root / "revision.txt").read_text(encoding="ascii").strip() != SOURCE:
+            raise AdvisorUnavailable
+        checksum = {"native": "embedded", "calculator": "cli", "analysis": "analysis"}[component]
+        digest = (root / (checksum + ".sha256")).read_text(encoding="ascii").strip()
         if not _matches(target, digest):
             raise AdvisorUnavailable
     except (OSError, UnicodeError) as exc:
@@ -101,25 +99,6 @@ def _environment(folder: Path) -> dict[str, str]:
     system = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
     env["PATH"] = os.pathsep.join(map(str, (folder, system / "System32", system)))
     return env
-
-
-def open_window() -> None:
-    global _window
-    path = executable("native")
-    with _launch:
-        if _window is not None and _window.poll() is None:
-            raise AdvisorUnavailable("already_open")
-        try:
-            _window = subprocess.Popen(
-                [str(path)],
-                cwd=path.parent,
-                env=_environment(path.parent),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError as exc:
-            raise AdvisorUnavailable from exc
 
 
 def invoke(component: Literal["calculator", "analysis"], payload: dict[str, Any]) -> dict[str, Any]:

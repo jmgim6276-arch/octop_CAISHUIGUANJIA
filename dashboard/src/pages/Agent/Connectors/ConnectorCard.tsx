@@ -20,6 +20,7 @@ export const ConnectorCard = memo(function ConnectorCard({
   const { t } = useTranslation();
   const accent = connectorAccent(entry);
   const disabled = entry.phase !== "available";
+  const isPrivate = entry.mcp_mode === "private";
 
   return (
     <div
@@ -68,14 +69,20 @@ export const ConnectorCard = memo(function ConnectorCard({
             className={styles.connectionState}
             data-connected={!!configured}
           >
-            {t(
-              configured
-                ? "workbenchBar.configured"
-                : "workbenchBar.disconnected",
-            )}
+            {isPrivate && !configured
+              ? t("connectors.unconfigured", "未配置")
+              : t(
+                  configured
+                    ? "workbenchBar.configured"
+                    : "workbenchBar.disconnected",
+                )}
           </span>
           <div className={styles.typeCardHint}>
-            {t(configured ? "workbenchBar.add" : "connectors.clickToConnect")}
+            {isPrivate
+              ? t("connectors.privateCredentials", "配置个人凭据")
+              : t(
+                  configured ? "workbenchBar.add" : "connectors.clickToConnect",
+                )}
           </div>
         </div>
       ) : (

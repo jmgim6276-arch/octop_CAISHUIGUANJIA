@@ -100,6 +100,8 @@ def build_http_mcp_spec(
     creds: dict[str, Any],
     config: OctopConfig,
 ) -> dict[str, Any]:
+    if entry.mcp_mode == "private":
+        raise ValueError("private credential stores cannot serve MCP tools")
     if entry.mcp_mode == "remote":
         return _build_remote_spec(entry, creds)
     if entry.mcp_mode == "stdio":
@@ -473,6 +475,13 @@ def validate_create_credentials(
         }
 
     if entry.auth_kind == "custom_fields":
+        if entry.mcp_mode == "private":
+            for field in entry.credential_fields:
+                value = credentials.get(field.key)
+                if not isinstance(value, str) or not re.fullmatch(r"[!-~]{1,1024}", value.strip()):
+                    raise ValueError(f"invalid {field.key}")
+                out[field.key] = value.strip()
+            return out
         if entry.kind == "agently-cli":
             # A caller must never select another instance's CLI credential directory.
             return {"internal_token": new_internal_token(), "cli_config_key": new_ulid()}
@@ -561,7 +570,7 @@ def _iter_active_connectors(
         if inst.status != "active":
             continue
         entry = get_catalog_entry(inst.kind)
-        if entry is None:
+        if entry is None or entry.mcp_mode == "private":
             continue
         creds = svc.decrypt(inst.instance_id)
         if not creds:

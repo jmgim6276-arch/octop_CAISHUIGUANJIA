@@ -369,8 +369,9 @@ export function ConnectorConfigDrawer({
   const selectedMailProvider = mailProviderById(String(mailProvider));
   // Chat keeps only the task draft. Credentials and the connector page’s
   // sharing preferences must stay out of this one-task authorization.
+  const isPrivate = entry?.mcp_mode === "private";
   const draftScope =
-    !fromChat && entry
+    !fromChat && entry && !isPrivate
       ? instance
         ? `connector:${instance.instance_id}`
         : `connector:new:${entry.kind}`
@@ -387,7 +388,7 @@ export function ConnectorConfigDrawer({
   }, [draftScope, form]);
 
   useEffect(() => {
-    if (!open || !entry) return;
+    if (!open || !entry || (isPrivate && fromChat)) return;
     setShowManual(false);
     setAuthInfo(null);
     setInstanceDetail(null);
@@ -462,7 +463,7 @@ export function ConnectorConfigDrawer({
     } else {
       applyConnectorDraft();
     }
-  }, [open, entry, instance, form, applyConnectorDraft]);
+  }, [open, entry, instance, form, applyConnectorDraft, isPrivate, fromChat]);
 
   const openUrl = (url: string | null | undefined) => {
     if (!url) return;
@@ -1098,7 +1099,14 @@ export function ConnectorConfigDrawer({
             kind: entry.kind,
             credentials: buildCredentials(entry, values),
           });
-      if (r.ok) {
+      if (r.ok && (isPrivate || r.local_only)) {
+        message.success(
+          t(
+            "connectors.localCheckPassed",
+            "凭据格式检查通过，未访问服务商，未验证接口权限。",
+          ),
+        );
+      } else if (r.ok) {
         const tools = r.tools ?? [];
         setProbeResult(tools);
         if (canUseStored) {
@@ -1114,7 +1122,7 @@ export function ConnectorConfigDrawer({
         message.error(r.error ?? t("connectors.probeFailed", "探测失败"));
       }
     } catch (e) {
-      console.error(e);
+      if (!isPrivate) console.error(e);
       message.error(
         apiErrorMessage(e, t("connectors.probeFailed", "探测失败"), t),
       );
@@ -1156,8 +1164,8 @@ export function ConnectorConfigDrawer({
           description: values.description as string,
           credentials: payload,
           ...(!fromChat && {
-            default_open: values.default_open === true,
-            shared: values.shared === true,
+            default_open: !isPrivate && values.default_open === true,
+            shared: !isPrivate && values.shared === true,
           }),
         });
       } else {
@@ -1166,8 +1174,8 @@ export function ConnectorConfigDrawer({
           display_name: values.display_name as string,
           description: values.description as string,
           credentials: payload,
-          default_open: values.default_open === true,
-          shared: values.shared === true,
+          default_open: !isPrivate && values.default_open === true,
+          shared: !isPrivate && values.shared === true,
         });
         if (entry.kind === "agently-cli" || entry.kind === "dingtalk-cli") {
           clearFormDraft(draftScope);
@@ -1185,7 +1193,7 @@ export function ConnectorConfigDrawer({
       onSaved();
       onClose();
     } catch (e) {
-      console.error(e);
+      if (!isPrivate) console.error(e);
       message.error(
         apiErrorMessage(e, t("connectors.createFailed", "创建失败"), t),
       );
@@ -1194,7 +1202,7 @@ export function ConnectorConfigDrawer({
     }
   };
 
-  if (!entry) return null;
+  if (!entry || (isPrivate && fromChat)) return null;
 
   const hasOAuthPopup =
     entry.auth_kind === "oauth2" &&
@@ -1252,7 +1260,9 @@ export function ConnectorConfigDrawer({
             disabled={entry.kind === "agently-cli" && !hasStoredCredentials}
             onClick={() => void handleProbe()}
           >
-            {t("connectors.probe", "探测")}
+            {isPrivate
+              ? t("connectors.localCheck", "本地检查")
+              : t("connectors.probe", "探测")}
           </Button>
           <Button
             type="primary"
@@ -1642,6 +1652,7 @@ export function ConnectorConfigDrawer({
               const isSecret = field.secret || field.field_type === "password";
               const input = isSecret ? (
                 <Input.Password
+                  autoComplete={isPrivate ? "new-password" : undefined}
                   placeholder={
                     hasStoredCredentials && field.secret
                       ? t("connectors.secretPlaceholder", "留空表示不修改")
@@ -2191,7 +2202,7 @@ export function ConnectorConfigDrawer({
           )}
 
           <Form.Item
-            hidden={fromChat}
+            hidden={fromChat || isPrivate}
             name="shared"
             label={t("connectors.shared", "是否共享")}
             valuePropName="checked"
@@ -2204,7 +2215,7 @@ export function ConnectorConfigDrawer({
           </Form.Item>
 
           <Form.Item
-            hidden={fromChat}
+            hidden={fromChat || isPrivate}
             name="default_open"
             label={t("connectors.defaultEnabled", "是否默认开启")}
             valuePropName="checked"
@@ -2219,7 +2230,7 @@ export function ConnectorConfigDrawer({
           >
             <Switch />
           </Form.Item>
-          {!fromChat && defaultOpen ? (
+          {!fromChat && !isPrivate && defaultOpen ? (
             <Alert
               type="warning"
               showIcon
