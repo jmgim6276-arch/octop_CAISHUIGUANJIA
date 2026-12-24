@@ -171,7 +171,7 @@ async def test_embedded_desktop_only(archive, monkeypatch):  # noqa: F811
             ):
                 assert (
                     await c.post(url, json={**frame, **extra}, headers=headers)
-                ).status_code == 422
+                ).status_code == (403 if code == 403 else 422)
     assert len(calls) == 1 and calls[0][0] == embedded.Host(125, 302) and calls[0][1] == 1
 
 

@@ -16,7 +16,12 @@ import {
   isDesktopShell,
   DESKTOP_DRAG_REGION_CLASS,
 } from "../../utils/desktopChrome";
-import { advisorApi, type AdvisorStatus } from "../../api/modules/taxAdvisor";
+import {
+  advisorApi,
+  type AdvisorStatus,
+  type ArchiveState,
+  type CloudState,
+} from "../../api/modules/taxAdvisor";
 import { customersApi, type Customer } from "../../api/modules/customers";
 import { Annual, Reports } from "./Annual";
 import { SmartTax } from "./SmartTax";
@@ -49,6 +54,11 @@ function AdvisorDesk() {
   const native = isDesktopShell() && !!status?.native;
   const original = native && !params.has("tab") && !cid;
   const [visited, setVisited] = useState(false);
+  const [nativeCustomer, setNativeCustomer] = useState("");
+  const [nextCustomer, setNextCustomer] = useState<string>();
+  const [cloud, setCloud] = useState<CloudState>("connecting");
+  const [archived, setArchived] = useState<ArchiveState>();
+  const [reconnect, setReconnect] = useState(0);
   useEffect(() => {
     if (original) setVisited(true);
   }, [original]);
@@ -86,6 +96,14 @@ function AdvisorDesk() {
     setParams({ tab, ...(customer ? { customer } : {}) });
   };
   const selected = customers?.find((c) => c.id === cid);
+  function showOriginal(id: string) {
+    if (visited && id !== nativeCustomer) {
+      setNextCustomer(id);
+      return;
+    }
+    setNativeCustomer(id);
+    setParams({});
+  }
   const reportActions = {
     cid: selected?.id ?? "",
     openReports: () => change("reports"),
@@ -116,21 +134,90 @@ function AdvisorDesk() {
           <button
             type="button"
             aria-pressed={original}
-            onClick={() => setParams({})}
+            onClick={() =>
+              showOriginal(original ? nativeCustomer : selected?.id ?? "")
+            }
           >
             {t("taxDesk.original")}
           </button>
           <button
             type="button"
             aria-pressed={!original}
-            onClick={() => change("smart-tax")}
+            onClick={() => change("smart-tax", original ? nativeCustomer : cid)}
           >
             {t("taxDesk.connected")}
           </button>
-          <span>{status?.version}</span>
+          {original && (
+            <>
+              <Select
+                className={styles.archivePick}
+                aria-label={t("taxDesk.nativeCustomer")}
+                placeholder={t("taxDesk.autoMatch")}
+                value={nativeCustomer || undefined}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                size="small"
+                disabled={!customers}
+                options={customers?.map((c) => ({
+                  value: c.id,
+                  label: c.name + (c.tax_id ? " · " + c.tax_id : ""),
+                }))}
+                onChange={(id?: string) => showOriginal(id || "")}
+              />
+              {archived && (
+                <button
+                  type="button"
+                  className={styles.archiveNotice}
+                  onClick={() => change("reports", "")}
+                  aria-live="polite"
+                >
+                  {t("taxDesk.archiveState." + archived)}
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.cloudStatus}
+                title={t("taxDesk.cloudHint." + cloud)}
+                disabled={cloud === "connected" || cloud === "connecting"}
+                onClick={() => setReconnect((n) => n + 1)}
+              >
+                {t("taxDesk.cloud." + cloud)}
+              </button>
+            </>
+          )}
+          {!original && <span>{status?.version}</span>}
         </div>
       )}
-      {native && (original || visited) && <Embedded visible={original} />}
+      {native && (original || visited) && (
+        <Embedded
+          key={nativeCustomer}
+          visible={original}
+          customer={nativeCustomer}
+          onCloud={setCloud}
+          onArchive={setArchived}
+          reconnect={reconnect}
+        />
+      )}
+      {nextCustomer !== undefined && (
+        <Modal
+          open
+          title={t("taxDesk.changeNativeCustomer")}
+          okText={t("taxDesk.switchCustomer")}
+          onCancel={() => setNextCustomer(undefined)}
+          onOk={() => {
+            setNativeCustomer(nextCustomer);
+            setNextCustomer(undefined);
+            setParams({});
+          }}
+        >
+          <p>{t("taxDesk.restartWarning")}</p>
+          <b>
+            {customers?.find((c) => c.id === nextCustomer)?.name ||
+              t("taxDesk.autoMatch")}
+          </b>
+        </Modal>
+      )}
       {!original && (
         <>
           <header
@@ -225,7 +312,7 @@ function AdvisorDesk() {
                 )}
                 {tab === "annual" && <Annual {...reportActions} />}
                 {tab === "reports" && (!cid || selected) && (
-                  <Reports key={cid} cid={cid} />
+                  <Reports key={cid} cid={cid} customers={customers ?? []} />
                 )}
                 {tab === "smart-tax" &&
                   (status === undefined ? (

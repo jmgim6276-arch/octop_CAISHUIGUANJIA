@@ -14,7 +14,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from octop.infra.taxdesk import runtime
+from octop.infra.customers.service import CustomerArchive
+from octop.infra.taxdesk import archive, runtime
+from octop.infra.taxdesk.cloud import Grant
 
 _HOST_KEY = os.environ.pop("KXCZ_ADVISOR_HOST_KEY", "")
 
@@ -36,9 +38,12 @@ class Frame(BaseModel):
     sequence: int = Field(gt=0, le=2**53 - 1, strict=True)
     op: Literal["mount", "place", "close", "heartbeat", "hide"]
     bounds: tuple[float, float, float, float] | None = None
+    customer_id: str = Field(default="", max_length=80)
 
     @model_validator(mode="after")
     def validate_bounds(self) -> Frame:
+        if self.customer_id and self.op != "mount":
+            raise ValueError("customer_locked")
         if self.op in ("mount", "place"):
             if self.bounds is None:
                 raise ValueError("missing_bounds")
@@ -93,8 +98,17 @@ def _finish(proc: subprocess.Popen[bytes]) -> None:
         proc.stdout.close()
 
 
-def _start(host: Host, uid: int, name: str) -> subprocess.Popen[bytes]:
+def _start(
+    host: Host, uid: int, name: str, svc: CustomerArchive | None, customer: str
+) -> subprocess.Popen[bytes]:
     path = runtime.executable("native")
+    directory = ""
+    if svc is not None:
+        try:
+            directory = str(archive.archive_dir(svc, uid, customer))
+            archive.recover(svc, uid)
+        except (OSError, ValueError) as exc:
+            raise runtime.AdvisorUnavailable("archive_unavailable") from exc
     proc = subprocess.Popen(
         [str(path)],
         cwd=path.parent,
@@ -113,6 +127,8 @@ def _start(host: Host, uid: int, name: str) -> subprocess.Popen[bytes]:
                 "profile": str(uid),
                 "name": name[:128],
                 "modules": _LOCAL_MODULES,
+                "archive_dir": directory,
+                "customer_id": customer,
             },
         )
         ready = threading.Event()
@@ -140,37 +156,140 @@ class _Surface:
     lease: UUID
     sequence: int
     process: subprocess.Popen[bytes]
+    grant: Grant | None = None
+    connecting: bool = False
+    last_report: str = ""
+    archive_state: str = ""
+    cloud_error: str = ""
+
+
+def _receive(surface: _Surface, svc: CustomerArchive, customer: str) -> None:
+    """Read events from this child only. Its archive owner can never change."""
+    output = surface.process.stdout
+    assert output is not None
+    try:
+        while line := output.readline(16448):
+            if line.startswith(b"CLOUD_ERROR "):
+                surface.cloud_error = "unavailable"
+                continue
+            if line.startswith(b"REPORT_ERROR "):
+                surface.archive_state = "local"
+                continue
+            if not line.startswith(b"REPORT ") or not line.endswith(b"\n"):
+                continue
+            try:
+                event = json.loads(line[7:])
+                if not isinstance(event, dict):
+                    continue
+                report = archive.ingest(svc, surface.owner, event, customer)
+                if report:
+                    surface.last_report = report["id"]
+                    surface.archive_state = "saved" if report["customer_id"] else "pending"
+            except Exception:
+                # The durable receipt is retried at the next mount, even after a crash.
+                surface.archive_state = "retry"
+    except (OSError, ValueError):
+        pass
+    finally:
+        with _lock:
+            old, surface.grant = surface.grant, None
+        if old:
+            old.revoke()
 
 
 _lock = threading.Lock()
 _surface: _Surface | None = None
 
 
-def update(host: Host, uid: int, name: str, frame: Frame) -> None:
+def update(
+    host: Host, uid: int, name: str, frame: Frame, svc: CustomerArchive | None = None
+) -> dict[str, str] | None:
     global _surface
     with _lock:
         try:
             surface = _surface
             if surface and (surface.lease, surface.owner) == (frame.lease, uid):
                 if frame.sequence <= surface.sequence:
-                    return
+                    return None
             elif frame.op != "mount":
                 if frame.op == "close":
-                    return
+                    return None
                 raise runtime.AdvisorUnavailable("expired_surface")
             if frame.op == "mount":
+                if frame.customer_id:
+                    if svc is None:
+                        raise ValueError("invalid_customer")
+                    svc.require("customers", uid, frame.customer_id)
                 _surface = None
                 if surface:
                     _finish(surface.process)
-                surface = _surface = _Surface(uid, frame.lease, 0, _start(host, uid, name))
+                surface = _surface = _Surface(
+                    uid, frame.lease, 0, _start(host, uid, name, svc, frame.customer_id)
+                )
+                if svc is not None:
+                    threading.Thread(
+                        target=_receive, args=(surface, svc, frame.customer_id), daemon=True
+                    ).start()
             if surface is None:
                 raise runtime.AdvisorUnavailable
             if frame.op == "close":
                 _surface = None
                 _finish(surface.process)
-                return
+                return None
             op = "place" if frame.op == "mount" else frame.op
             _send(surface.process, {"op": op, "bounds": frame.bounds})
             surface.sequence = frame.sequence
+            return {
+                "report": surface.last_report,
+                "archive": surface.archive_state,
+                "cloud_error": surface.cloud_error,
+            }
         except (OSError, subprocess.SubprocessError) as exc:
             raise runtime.AdvisorUnavailable("embedding_failed") from exc
+
+
+def begin_connection(uid: int, lease: UUID) -> bool:
+    with _lock:
+        if not _surface or (_surface.owner, _surface.lease) != (uid, lease):
+            raise runtime.AdvisorUnavailable("expired_surface")
+        if _surface.connecting:
+            return False
+        _surface.connecting = True
+        return True
+
+
+def deliver(uid: int, lease: UUID, grant: Grant | None) -> bool:
+    """Re-check ownership after the remote call, including close and account switches."""
+    delivered = False
+    old = None
+    with _lock:
+        surface = _surface
+        if surface and (surface.owner, surface.lease) == (uid, lease):
+            surface.connecting = False
+            old, surface.grant = surface.grant, None
+            surface.cloud_error = ""
+            try:
+                _send(
+                    surface.process,
+                    {
+                        "op": "cloud",
+                        "cloud": grant.model_dump(mode="json") if grant else {},
+                    },
+                )
+                surface.grant = grant
+                delivered = True
+            except (OSError, runtime.AdvisorUnavailable):
+                pass
+    if grant and not delivered:
+        grant.revoke()
+    if old and (not grant or old.access_token != grant.access_token):
+        old.revoke()
+    return delivered
+
+
+def logout(uid: int) -> None:
+    global _surface
+    with _lock:
+        if _surface and _surface.owner == uid:
+            previous, _surface = _surface, None
+            _finish(previous.process)

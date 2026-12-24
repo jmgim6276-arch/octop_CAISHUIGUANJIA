@@ -7272,6 +7272,49 @@
     "title": "Skill recording guide"
   },
   "taxDesk": {
+    "bindingId": "Tax Advisor binding ID",
+    "nativeCustomer": "Report customer",
+    "autoMatch": "Match report automatically",
+    "changeNativeCustomer": "Change the report customer",
+    "switchCustomer": "Change customer",
+    "restartWarning": "This reopens Tax Advisor. Save your work before changing the customer.",
+    "originalDownload": "Download original",
+    "confirmNative": "Confirm filing",
+    "pendingReports": "Reports needing confirmation",
+    "pendingReason": {
+      "unmatched": "No matching customer. Check the name, aliases and tax ID.",
+      "no_subject": "Select the customer for this report.",
+      "ambiguous": "Multiple customers match. Verify the correct one.",
+      "conflict": "Report details conflict with the customer file. Check the customer record first.",
+      "customer_missing": "The previous customer is unavailable. Verify the correct customer."
+    },
+    "archiveState": {
+      "saved": "Filed automatically",
+      "pending": "Review customer",
+      "retry": "Filing failed. Reopen to retry",
+      "local": "Saved locally only"
+    },
+    "cloud": {
+      "connecting": "Connecting",
+      "connected": "Cloud connected",
+      "sso_not_bound": "Account not linked",
+      "entitlement_inactive": "Inactive entitlement",
+      "device_limit_reached": "Device limit reached",
+      "disabled": "Local mode",
+      "busy": "Connecting",
+      "unavailable": "Reconnect"
+    },
+    "cloudHint": {
+      "connecting": "Verifying your account",
+      "connected": "Connected with your current account. Payroll sending requires cloud permission.",
+      "sso_not_bound": "Ask your administrator to link this member to Tax Advisor, then retry.",
+      "entitlement_inactive": "Check your Tax Advisor subscription, then retry.",
+      "device_limit_reached": "Remove an unused device from Tax Advisor and retry.",
+      "disabled": "Cloud services are disabled here. Local features and report filing remain available.",
+      "busy": "Please wait",
+      "unavailable": "Could not reach the account service. Click to retry."
+    },
+    "autoSaveHint": "This report will be filed automatically under the selected customer.",
     "connected": "Customers and experts",
     "original": "Full Tax Advisor",
     "retry": "Retry",

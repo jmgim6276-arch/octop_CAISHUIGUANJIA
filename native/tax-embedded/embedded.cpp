@@ -1,4 +1,6 @@
-// Windows-only embedded entry. The standalone updater and account store are not part of this build.
+// Windows-only embedded entry. No standalone updater, login or credential storage.
+#include "archive.h"
+#include "cloud.h"
 #include "mainwindow.h"
 #include "businessanalysiscontroller.h"
 #include "businessanalysisadapter.h"
@@ -25,6 +27,12 @@
 #include <windows.h>
 
 namespace {
+void cloudFailure(bool expired) {
+    const QByteArray line = expired ? "CLOUD_ERROR expired\n" : "CLOUD_ERROR rejected\n";
+    DWORD sent = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line.constData(), DWORD(line.size()), &sent, nullptr);
+}
+
 bool validHost(HWND host, DWORD pid) {
     DWORD actual = 0;
     return host && pid && GetWindowThreadProcessId(host, &actual) &&
@@ -122,7 +130,7 @@ int main(int argc, char* argv[]) {
         if (!readPipe(pipe, buffer)) return 4;
         if (!buffer.contains('\n')) Sleep(10);
     }
-    const auto initial = takeMessage(buffer);
+    auto initial = takeMessage(buffer);
     const HWND host = HWND(quintptr(initial["host"].toString().toULongLong()));
     const DWORD pid = initial["pid"].toInt();
     const QString profile = initial["profile"].toString();
@@ -156,13 +164,16 @@ int main(int argc, char* argv[]) {
     // Local work is scoped to the authenticated, continuously renewed host session.
     auth.Grant(modules, 15000);
     if (!auth.BeginSession()) return 7;
+    const auto customer = initial["customer_id"].toString();
+    const auto archiveDir = initial["archive_dir"].toString();
+    if (!archiveDir.isEmpty() && !EmbeddedArchive::initialize(archiveDir, customer)) return 10;
+    EmbeddedAccount account(&auth, customer);
+    const bool initialCloud = !initial["cloud"].toObject().isEmpty();
+    if (initialCloud) account.apply(initial.take("cloud").toObject());
     MainWindow window(nullptr, &auth, false, false);
+    window.SetAccountClient(&account.client,
+        auth.Allows("purchase-sales-invoices") ? &account.payroll : nullptr);
     BusinessAnalysisController controller(&window, CreateBusinessAnalysisAdapter());
-    if (auto* message = window.findChild<QLabel*>("accountUnavailableMessage")) {
-        message->setTextFormat(Qt::PlainText);
-        message->setText(QStringLiteral("当前使用财税管家账号  %1\n税参谋 %2\n\n请在财税管家切换账号或退出登录。")
-                         .arg(initial["name"].toString(), app.applicationVersion()));
-    }
     Calculators dialogs(window);
     app.installEventFilter(&dialogs);
     window.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
@@ -175,12 +186,20 @@ int main(int argc, char* argv[]) {
     lease.start();
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &app, [&]() {
+        const bool connected = account.client.HasSession();
+        account.checkExpiry();
+        if (connected && !account.client.HasSession()) cloudFailure(true);
         bool alive = validHost(host, pid) && GetParent(child) == host && lease.elapsed() < 20000
                      && readPipe(pipe, buffer);
         while (alive && buffer.contains('\n')) {
             const QJsonObject msg = takeMessage(buffer);
             const auto op = msg["op"].toString();
             if (op == "hide") window.hide();
+            else if (op == "cloud") {
+                const auto cloud = msg["cloud"].toObject();
+                account.apply(cloud);
+                if (!cloud.isEmpty() && !account.client.HasSession()) cloudFailure(false);
+            }
             else if (op == "place") {
                 alive = place(host, child, msg, dialogs);
                 if (alive && !window.isVisible()) {
@@ -193,6 +212,7 @@ int main(int argc, char* argv[]) {
         if (!alive) {
             timer.stop();
             auth.Deny();
+            account.clear();
             window.hide();
             app.quit();
         }
@@ -202,6 +222,7 @@ int main(int argc, char* argv[]) {
     DWORD sent = 0;
     if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), receipt.constData(), DWORD(receipt.size()), &sent, nullptr))
         return 9;
+    if (initialCloud && !account.client.HasSession()) cloudFailure(false);
     const int code = app.exec();
     app.removeEventFilter(&dialogs);
     return code;

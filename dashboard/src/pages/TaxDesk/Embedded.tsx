@@ -1,14 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Spin } from "antd";
 import { useTranslation } from "react-i18next";
-import { advisorApi, type SurfaceCommand } from "../../api/modules/taxAdvisor";
+import {
+  advisorApi,
+  type SurfaceCommand,
+  type CloudState,
+  type ArchiveState,
+} from "../../api/modules/taxAdvisor";
 import styles from "./index.module.less";
 
 type Host = Window & { __kxczAdvisorHostKey?: string };
 
 // Preserve native form state while the user visits the connected customer view.
 // Never pass a window handle, a customer record or a login token to the child.
-export function Embedded({ visible }: { visible: boolean }) {
+export function Embedded({
+  visible,
+  customer,
+  onCloud,
+  onArchive,
+  reconnect,
+}: {
+  visible: boolean;
+  customer: string;
+  onCloud: (value: CloudState) => void;
+  onArchive: (state: ArchiveState | undefined) => void;
+  reconnect: number;
+}) {
   const { t } = useTranslation();
   const target = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
@@ -16,6 +33,10 @@ export function Embedded({ visible }: { visible: boolean }) {
   const [attempt, retry] = useState(0);
   const showing = useRef(visible);
   const sync = useRef<() => void>(() => {});
+  const connect = useRef<() => void>(() => {});
+  useEffect(() => {
+    connect.current();
+  }, [reconnect]);
   useEffect(() => {
     showing.current = visible;
     sync.current();
@@ -32,17 +53,57 @@ export function Embedded({ visible }: { visible: boolean }) {
     let queue = Promise.resolve();
     let key = "";
     const deadline = Date.now() + 10000;
+    let renewal = 0,
+      linking = false;
+    onCloud("connecting");
+    onArchive(undefined);
+    async function authorize() {
+      if (stopped || failed || linking || !mounted) return;
+      linking = true;
+      window.clearTimeout(renewal);
+      onCloud("connecting");
+      let waitMs = 60000;
+      try {
+        const res = await advisorApi.cloud(key, lease);
+        if (stopped || failed) return;
+        onCloud(res.state || "unavailable");
+        if (res.state === "connected" && res.expires_at) {
+          waitMs = Math.max(10000, res.expires_at * 1000 - Date.now() - 60000);
+        } else if (res.state === "disabled") return;
+        else if (res.state === "busy") waitMs = 5000;
+      } catch {
+        if (stopped || failed) return;
+        onCloud("unavailable");
+      } finally {
+        linking = false;
+      }
+      renewal = window.setTimeout(authorize, waitMs);
+    }
     function send(op: SurfaceCommand["op"], bounds?: number[]) {
-      const command = { op, bounds, lease, sequence: ++sequence };
+      const command = {
+        op,
+        bounds,
+        lease,
+        sequence: ++sequence,
+        ...(op === "mount" && customer ? { customer_id: customer } : {}),
+      };
       queue = queue
         .then(async () => {
           if ((stopped || failed) && op !== "close") return;
-          await advisorApi.surface(key, command);
-          if (op === "mount" && !stopped) setReady(true);
+          const result = await advisorApi.surface(key, command);
+          if (stopped || failed) return;
+          if (result.archive) onArchive(result.archive);
+          if (result.cloud_error && !linking) onCloud("unavailable");
+          if (op === "mount") {
+            setReady(true);
+            connect.current = authorize;
+            void authorize();
+          }
         })
         .catch(() => {
           if (!stopped && !failed) {
             failed = true;
+            onCloud("unavailable");
             setError(true);
             if (mounted) send("close");
           }
@@ -72,7 +133,7 @@ export function Embedded({ visible }: { visible: boolean }) {
         rect.top < h &&
         rect.left < w &&
         !document.querySelector(
-          '.octop-modal-wrap:not([style*="display: none"]), .octop-drawer-open, .octop-dropdown:not(.octop-dropdown-hidden), .octop-popover:not(.octop-popover-hidden)',
+          '.octop-modal-wrap:not([style*="display: none"]), .octop-drawer-open, .octop-dropdown:not(.octop-dropdown-hidden), .octop-popover:not(.octop-popover-hidden), .octop-select-dropdown:not(.octop-select-dropdown-hidden)',
         );
       if (!active) {
         if (mounted && (last || heartbeat)) send(last ? "hide" : "heartbeat");
@@ -125,6 +186,8 @@ export function Embedded({ visible }: { visible: boolean }) {
       }
       window.clearInterval(wait);
       window.clearInterval(pulse);
+      window.clearTimeout(renewal);
+      connect.current = () => {};
       resize.disconnect();
       overlays.disconnect();
       window.removeEventListener("resize", schedule);
@@ -138,7 +201,7 @@ export function Embedded({ visible }: { visible: boolean }) {
     window.addEventListener("octop:auth-clearing", dispose);
     schedule();
     return dispose;
-  }, [attempt]);
+  }, [attempt, customer, onArchive, onCloud]);
   return (
     <div
       ref={target}

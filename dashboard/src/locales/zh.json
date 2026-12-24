@@ -7272,6 +7272,49 @@
     "title": "技能录制引导"
   },
   "taxDesk": {
+    "bindingId": "税参谋绑定编号",
+    "nativeCustomer": "报告归档客户",
+    "autoMatch": "按报告主体自动匹配",
+    "changeNativeCustomer": "切换报告归档客户",
+    "switchCustomer": "切换客户",
+    "restartWarning": "切换客户会重新打开税参谋。请先保存正在编辑的内容，再确认新的归档方式。",
+    "originalDownload": "下载原件",
+    "confirmNative": "确认归档",
+    "pendingReports": "待确认的税参谋报告",
+    "pendingReason": {
+      "unmatched": "未找到对应客户。请核对客户名称、别名或纳税人识别号。",
+      "no_subject": "报告没有标明主体，请选择对应的客户。",
+      "ambiguous": "有多个客户符合报告信息，请核对后选择。",
+      "conflict": "报告主体与客户信息不一致。请先核对客户档案。",
+      "customer_missing": "原客户已不可用，请重新核对报告归属。"
+    },
+    "archiveState": {
+      "saved": "已自动归档",
+      "pending": "待确认归属",
+      "retry": "归档失败，重开时重试",
+      "local": "仅保存在本机"
+    },
+    "cloud": {
+      "connecting": "正连接云端",
+      "connected": "云服务已连接",
+      "sso_not_bound": "待绑定账号",
+      "entitlement_inactive": "云端权益未生效",
+      "device_limit_reached": "设备数已满",
+      "disabled": "本地模式",
+      "busy": "正在连接",
+      "unavailable": "重连云服务"
+    },
+    "cloudHint": {
+      "connecting": "正在核验管家账号",
+      "connected": "当前管家账号已连接税参谋。工资条发送以云端权限为准。",
+      "sso_not_bound": "请管理员将当前管家成员绑定到税参谋账号，绑定后点击重试。",
+      "entitlement_inactive": "请核对税参谋账号状态和有效期，点击重试。",
+      "device_limit_reached": "请在税参谋中解除闲置设备绑定后重试。",
+      "disabled": "当前环境未启用公司云服务。本机功能和报告归档可继续使用。",
+      "busy": "请稍候",
+      "unavailable": "暂时无法连接账号服务，请点击重试。"
+    },
+    "autoSaveHint": "本次生成的报告会自动归档到所选客户。",
     "connected": "客户与专家",
     "original": "完整税参谋",
     "retry": "重试",

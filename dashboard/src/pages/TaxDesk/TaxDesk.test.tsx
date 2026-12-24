@@ -105,7 +105,12 @@ describe("tax desk", () => {
     vi.mocked(request).mockImplementation(async (path) => {
       if (path.endsWith("/status"))
         return { native: true, version: "2.0.0.1219" };
-      if (path.endsWith("/embedded")) return { ok: true };
+      if (path.endsWith("/embedded/cloud"))
+        return {
+          state: "connected",
+          expires_at: Math.floor(Date.now() / 1000) + 600,
+        };
+      if (path.endsWith("/embedded")) return { ok: true, archive: "saved" };
       return [{ id: "private", name: "Private account" }];
     });
     vi.stubGlobal("_wails", { invoke: vi.fn() });
@@ -135,6 +140,15 @@ describe("tax desk", () => {
         timeout: 5000,
       });
       expect(JSON.stringify(commands())).not.toContain("private");
+      expect(await screen.findByText("taxDesk.cloud.connected")).toBeVisible();
+      expect(screen.getByText("taxDesk.archiveState.saved")).toBeVisible();
+      const cloud = vi
+        .mocked(request)
+        .mock.calls.filter(([url]) => url.endsWith("/embedded/cloud"));
+      expect(cloud).toHaveLength(1);
+      expect(JSON.parse(String(cloud[0][1]?.body))).toEqual({
+        lease: commands()[0].lease,
+      });
       click("connected");
       await waitFor(() => expect(commands().at(-1)?.op).toBe("hide"));
       click("original");
@@ -150,7 +164,7 @@ describe("tax desk", () => {
       vi.unstubAllGlobals();
     }
   }, 20000);
-  it("searches a scenario, converts units, saves only on request and never shares report text", async () => {
+  it("files the confirmed result under the selected customer without sharing report text", async () => {
     vi.mocked(request).mockImplementation(async (path) => {
       if (path.endsWith("/status")) return { native: true, calculator: true };
       if (path.endsWith("/catalog"))
@@ -231,23 +245,22 @@ describe("tax desk", () => {
         .mocked(request)
         .mock.calls.filter(([path]) => path.includes("/calculate"));
     expect(calls()).toHaveLength(1);
-    expect(calls()[0][0]).toEqual("/tax-desk/advisor/calculate");
+    expect(calls()[0][0]).toEqual("/tax-desk/advisor/calculate?customer_id=c1");
     expect(JSON.parse(String(calls()[0][1]?.body))).toEqual({
       scenarioId: "bonus",
       values: { bonus: 6, date: 20250515, region: 20 },
       unit: "万元",
       confirmed: true,
     });
-    click("archive");
     expect(await screen.findByText("taxDesk.saved")).toBeVisible();
-    expect(calls()[1][0]).toEqual("/tax-desk/advisor/calculate?customer_id=c1");
+    expect(calls()).toHaveLength(1);
     click("ask");
     const summary = await screen.findByLabelText("taxDesk.summary");
     expect((summary as HTMLTextAreaElement).value).not.toMatch(
       /Private|My Customer/,
     );
   }, 20000);
-  it("allows sales-only imports, requires approval and omits customer id until archiving", async () => {
+  it("files a sales-only report once after confirmation", async () => {
     vi.mocked(request).mockImplementation(async (path) => {
       if (path.endsWith("/status")) return { analysis: true };
       if (path.endsWith("/options"))
@@ -283,13 +296,13 @@ describe("tax desk", () => {
     expect(Object.fromEntries(calls[0][1])).toEqual({
       second: file,
       module: "invoice",
+      customer_id: "c1",
       industry: "retail",
       confirmed: "true",
     });
-    click("archive");
     await screen.findByText("taxDesk.saved");
-    expect(calls[1][1].get("customer_id")).toBe("c1");
-    expect(calls[1][1].get("first")).toBeNull();
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1].get("first")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "taxDesk.remove" }));
     expect(screen.queryByText("Invoice totals")).toBeNull();
     expect(screen.getByRole("checkbox")).not.toBeChecked();
@@ -325,6 +338,59 @@ describe("tax desk", () => {
         "/tax-desk/reports?customer_id=c1",
       ]),
     );
+  }, 20000);
+  it("keeps ambiguous reports out of client files until a customer is confirmed", async () => {
+    let assigned = false;
+    vi.mocked(request).mockImplementation(async (path, opts) => {
+      if (path === "/customers")
+        return [{ id: "c1", name: "Archive Co", tax_id: "A7" }];
+      if (path.endsWith("/advisor/pending"))
+        return assigned
+          ? []
+          : [
+              {
+                id: "p1",
+                kind: "invoice",
+                company: "Archive",
+                title: "VAT report",
+                filename: "VAT.docx",
+                pending_reason: "ambiguous",
+                name: "",
+                customer_id: "",
+              },
+            ];
+      if (path === "/customer-archive/items/p1/associations") {
+        expect(JSON.parse(String(opts?.body))).toEqual({
+          associations: [{ customer_id: "c1", excerpt: "" }],
+        });
+        assigned = true;
+      }
+      return [];
+    });
+    render(
+      <MemoryRouter initialEntries={["/tax-desk?tab=reports"]}>
+        <TaxDesk />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText("taxDesk.pendingReason.ambiguous"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "taxDesk.confirmNative" }),
+    ).toBeDisabled();
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "taxDesk.nativeCustomer" }),
+    );
+    fireEvent.click((await screen.findAllByText("Archive Co · A7")).at(-1)!);
+    click("confirmNative");
+    await waitFor(
+      () =>
+        expect(
+          screen.queryByText("taxDesk.pendingReason.ambiguous"),
+        ).toBeNull(),
+      { timeout: 5000 },
+    );
+    expect(assigned).toBe(true);
   }, 20000);
   it("redirects former opportunity links without loading private customer data", async () => {
     render(
