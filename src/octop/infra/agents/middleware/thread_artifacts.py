@@ -145,6 +145,22 @@ def _draft_issue(question: str, draft: str) -> str | None:
         r"(?:不(?:要|得|可|允许)?|禁止|勿)(?:主动|直接)?(?:联系|联络|致电|触达)客户(?!经理)",
         question,
     )
+    if (
+        on_acceptance
+        and "正常工时" in question
+        and not re.search("成本|外包|加班", question)
+        and re.search("成本不划算|无额外成本|不影响客户体验|已覆盖.{0,8}现金流", text)
+    ):
+        return "未提供额外成本、客户体验或现金支出数据。请只依据已给工时、金额和收款条件说明排期。"
+    if (
+        no_contact
+        and "汇总" in question
+        and "成交" in question
+        and re.search("待核实条件|待核实的条件", question)
+        and not re.search("预算|需求|决策时间|决策周期|决策日期", text)
+        and not re.search(r"只核对报价|不涉及预算|不要建议", question)
+    ):
+        return "请补充会影响预计成交的具体条件，例如预算是否落实。仅提示核实报价口径不足。只用获准的内部汇总资料，不安排外联。"
     if (no_contact or on_acceptance) and not comparison:
         for sentence in re.split(r"[。；！\n]", re.sub(r"[*\x60_ \t]", "", text)):
             if re.search(

@@ -7,11 +7,15 @@ from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+from octop.infra.agents.threads.answer_scope import check_answer_scope
+from octop.infra.agents.threads.answer_tables import check_answer_tables
+from octop.infra.agents.threads.business_checks import check_order_schedule, supporting_facts
 from octop.infra.agents.threads.business_tables import check_sales_reply
-from octop.infra.agents.threads.user_request import user_request_text
+from octop.infra.agents.threads.contract_summary import check_contract_summary
+from octop.infra.agents.threads.user_request import plain_text_task, user_request_text
 
-SAVED_LEAD = "文件已保存"
-_CONFIRMATION = re.compile(r"文件已保存(?:[至到][ \t]*(?:`([^`\r\n]+)`|([^`。\r\n]+)))?。")
+_SAVED = ("文件已保存", "已保存")
+_CONFIRMATION = re.compile(r"(?:文件)?已保存(?:[至到][ \t]*(?:`([^`\r\n]+)`|([^`。\r\n]+)))?。")
 _PRESERVE = re.compile(
     r"路径|位置|文件名|在哪里|在哪儿|存到哪|保存在哪|保存至哪|保存了|已保存|保存成功|"
     r"是否|状态|回执|存好|保存好|(?:不要|不必|不许|勿|别|禁止|无需).{0,6}保存|"
@@ -24,6 +28,14 @@ _UNCERTAIN = re.compile(
     r"^(?:但|不过)?尚未|(?:附件|文件|报告|表格|下载|发送).{0,6}尚未|"
     r"尚未.{0,6}(?:附件|文件|交付|保存|上传|下载|发送|写入)"
 )
+
+
+def saved_lead_pending(start: str) -> tuple[bool, bool]:
+    """Keep incremental tokens and the final receipt matcher in sync."""
+    return (
+        any(lead.startswith(start) for lead in _SAVED),
+        any(start.startswith(lead + mark) for lead in _SAVED for mark in "。至到"),
+    )
 
 
 def _matches_receipt(message: ToolMessage, location: str | None) -> bool:
@@ -68,12 +80,45 @@ def sales_summary(message: BaseMessage) -> str:
     return ""
 
 
+def review_question(messages: object) -> str:
+    """Only hold self-contained tasks where a local check can change the answer."""
+    if not isinstance(messages, (list, tuple)) or not messages:
+        return ""
+    human = messages[-1]
+    if not isinstance(human, HumanMessage):
+        return ""
+    text = user_request_text(human)
+    if not plain_text_task(human, text) or re.search(
+        "原话|原文|照抄|原样|逐字|引用|翻译|按模板|润色|生成.{0,4}文件.{0,12}保存|按上文|刚才|上一轮",
+        text,
+    ):
+        return ""
+    if len(messages) > 1 and not re.search("只用以下|仅用以下|仅依据以下|只用下列", text):
+        return ""
+    if re.search(r"时间价值|汇总.{0,50}不联系|声明.{0,80}地址", text, re.S):
+        return text
+    if re.search(r"去重|[订定]金|含税", text) and supporting_facts(text):
+        return text
+    return ""
+
+
+def review_generated_answer(question: str, text: str) -> str:
+    if not question or not text.strip() or len(text) > 24000 or "```" in text or "~~~" in text:
+        return text
+    text = check_answer_scope(question, text)
+    text = check_answer_tables(question, text)
+    text = check_order_schedule(question, text)
+    return check_contract_summary(question, text)
+
+
 def business_reply_text(messages: Sequence[BaseMessage], reply: AIMessage) -> str:
     """Use only this turn's latest file card to check a conclusion or omit a save notice."""
     text = reply.text
     match = _CONFIRMATION.match(text)
     if reply.tool_calls or reply.invalid_tool_calls:
         return text
+    if question := review_question(messages):
+        return review_generated_answer(question, text)
     body = text[match.end() :].lstrip() if match else text
     preserve = (
         not match

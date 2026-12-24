@@ -129,3 +129,25 @@ def test_keep_identifier_adjacent_to_chinese():
     )
     result = ChineseOutputMiddleware().wrap_model_call(request_for(), handler)
     assert result.result[0].text == "请核对发票号INV-86。"
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "The user is asking me to analyze this month.\nLet me look in the outbound directory.",
+        "<thinking>Check the workspace.</thinking>",
+        "<analysis>Review the raw memory</analysis>",
+        "Let me check the financial files.",
+    ],
+)
+def test_private_plan_is_not_translated_or_repeated_to_customer(draft):
+    answer = "本月收入与支出还需补充明细。"
+    mw = ChineseOutputMiddleware()
+    handler = Mock(return_value=answered(draft + "\n\n" + answer))
+    out = mw.wrap_model_call(request_for(), handler)
+    assert out.result[0].text == answer and handler.call_count == 1
+    tool = {"name": "ls", "args": {"path": "reports"}, "id": "call1"}
+    handler = Mock(return_value=answered(draft, tool_calls=[tool]))
+    result = mw.wrap_model_call(request_for(), handler).result[0]
+    assert result.text == "正在处理。" and result.tool_calls[0]["args"] == tool["args"]
+    assert handler.call_count == 1

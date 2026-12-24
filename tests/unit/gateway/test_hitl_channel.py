@@ -751,3 +751,16 @@ async def test_slash_outcome_completed_turn() -> None:
     ):
         pass
     assert outcome.completed_turn is True
+
+
+async def test_company_channel_never_forwards_provider_drafts():
+    from types import SimpleNamespace
+
+    async def chunks(*args):
+        yield {"type": "reasoning", "content": "Let me check the files."}
+        yield {"type": "token", "content": "收入待核对。"}
+
+    agent = SimpleNamespace(stream=chunks, octop_config=SimpleNamespace(company_auth_mode="client"))
+    received = [event async for event in project_stream(agent, "a", {})]
+    assert len(received) == 1 and "收入待核对" in str(received[0])
+    assert "Let me" not in str(received)

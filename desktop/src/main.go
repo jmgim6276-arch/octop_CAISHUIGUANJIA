@@ -36,6 +36,7 @@ type App struct {
 	quitting       bool
 	bootCtx        context.Context
 	cancelBoot     context.CancelFunc
+	shell          *startupWindow
 	shutdownOnce   sync.Once
 
 	trayClickMu    sync.Mutex
@@ -202,7 +203,11 @@ func (a *App) setStatus(msg string) {
 	if a.app == nil {
 		return
 	}
-	a.app.Event.Emit("desktop:status", msg)
+	a.shell.post(func() {
+		if !a.isQuitting() {
+			a.app.Event.Emit("desktop:status", msg)
+		}
+	})
 }
 
 func desktopShellURL(settings bool) string {
@@ -259,7 +264,7 @@ func (a *App) boot() {
 	if waited {
 		// The owning helper starts the verified/restored app. This waiting
 		// shortcut must not race it by opening another backend on the same DB.
-		a.requestQuit()
+		a.shell.post(a.requestQuit)
 		return
 	}
 	a.setStatus(desktopText(locale, copyStatusCheckingRuntime))
@@ -381,6 +386,10 @@ func (a *App) boot() {
 }
 
 func (a *App) showDashboard(base string) {
+	a.shell.post(func() { a.navigateDashboard(base) })
+}
+
+func (a *App) navigateDashboard(base string) {
 	if a.window == nil || a.isQuitting() {
 		return
 	}
@@ -645,8 +654,12 @@ func main() {
 		log.Printf("enable sleep prevention: %v", err)
 	}
 
-	// Navigation can complete before WebView2 has created its controller on a
-	// fast backend reconnect. Start boot only after the shell runtime is ready.
+	// Start one owned backend alongside WebView2 on Windows. Even a fast
+	// reconnect must wait for the controller before touching the window.
+	if runtime.GOOS == "windows" && freshCompanyProfile() {
+		api.shell = &startupWindow{}
+		go api.boot()
+	}
 	var bootOnce sync.Once
 	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 		bootOnce.Do(func() {
@@ -655,7 +668,11 @@ func main() {
 					restoreMainAfterDockClick(win, settingsWin)
 				}
 			})
-			go api.boot()
+			if api.shell != nil {
+				go api.shell.open()
+			} else {
+				go api.boot()
+			}
 		})
 	})
 

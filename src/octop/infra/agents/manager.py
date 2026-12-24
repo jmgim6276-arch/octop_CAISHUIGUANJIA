@@ -1992,7 +1992,7 @@ class AgentManager:
             ):
                 try:
                     chunks = self._harness_manager.stream(agent_id, cast(Any, req))
-                    async for chunk in chinese_reply_stream(chunks):
+                    async for chunk in chinese_reply_stream(chunks, messages=req.get("messages")):
                         if isinstance(chunk, dict) and chunk.get("type") == "error":
                             status = "error"
                         if isinstance(chunk, dict) and chunk.get("type") == "hitl_required":

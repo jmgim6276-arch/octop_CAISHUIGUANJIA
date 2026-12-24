@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from octop.api.common.agent import require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
 from octop.api.deps import current_user, get_server
+from octop.api.routers.chat.customer_progress import customer_history
 from octop.api.routers.chat.models import ForkThreadBody, RebindSessionBody, RenameThreadBody
 from octop.api.routers.chat.resume_stream import resuming
 from octop.api.routers.chat.serialize import (
@@ -382,7 +383,7 @@ async def get_thread_history(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
-    """Return recent messages for a thread, including tool calls and thinking blocks.
+    """Return recent messages for a thread, including tool calls and customer-visible progress.
 
     ``turn_active`` reports whether a turn is still streaming server-side, so a
     client that reloaded (or navigated away) can re-subscribe over the chat
@@ -498,7 +499,7 @@ async def get_thread_history(
     workspace_dir = _agent_facing_workspace_dir(server, agent_id)
     return {
         "thread_id": thread_id,
-        "messages": messages,
+        "messages": customer_history(server, messages),
         "has_more": has_more,
         "limit": page_limit,
         "offset": page_offset,

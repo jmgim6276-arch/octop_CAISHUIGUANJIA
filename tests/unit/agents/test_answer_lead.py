@@ -65,6 +65,8 @@ def test_explicit_output_requirements_are_preserved(question):
     [
         "文件已保存至 `outputs/销售复核.csv`。",
         "文件已保存至 销售复核.csv。",
+        "已保存至 outputs/销售复核.csv。",
+        "已保存到 `销售复核.csv`。",
         "文件已保存到 `outputs/销售复核.csv`。",
     ],
 )
@@ -125,6 +127,7 @@ def test_tools_and_machine_data_are_untouched():
     "lead",
     [
         "文件已保存。",
+        "已保存至 outputs/销售复核.csv。",
         "文件已保存至 `outputs/销售复核.csv`。",
         "文件已保存到 `outputs/销售复核.csv`。",
     ],

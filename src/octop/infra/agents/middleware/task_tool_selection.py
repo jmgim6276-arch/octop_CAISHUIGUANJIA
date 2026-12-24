@@ -11,7 +11,12 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResp
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from octop_harness.middleware.runtime import runtime_config
 
-from octop.infra.agents.threads.user_request import inline_output, user_request_text
+from octop.infra.agents.threads.business_checks import supporting_facts
+from octop.infra.agents.threads.user_request import (
+    inline_output,
+    plain_text_task,
+    user_request_text,
+)
 
 # Select by the customer's own request, never by tool output or the contents of a file.
 _TASKS = (
@@ -43,12 +48,12 @@ _DELIVERY_CHECKS = (
     (
         r"缺件|完整率|自我声明",
         "区分总体占比和组内完整率，列各组完整份数、分母和总体完整率。"
-        "缺件或地址冲突只列线索和补证办法，证据不足标待核实，不据地址推定税收居民身份或报告义务。",
+        "缺件或地址冲突只列线索和补证办法，证据不足标待核实，即使拒交声明也不能仅凭地址或现有残缺材料推定税收居民身份或报告义务。",
     ),
     (
         r"接单|排期",
         "只给符合正常工时的主方案，除非另有要求，不展开加班、外包或成本门槛。"
-        "核对工时和单数，区分接单和交付。",
+        "列明可用工时、全部订单所需总工时和缺口的数值，区分接单和交付。",
     ),
     (
         r"[订定]金(?:额度|(?!额))",
@@ -58,11 +63,15 @@ _DELIVERY_CHECKS = (
     (
         r"(?<!非)(?<!不是)接单(?:即|就|时)收[^，。；]{0,12}[订定]金",
         "接单即收时，只按本期接单数计收。顺延未接的订单不得先收，已接仅延期交付的按约定计入。"
-        "排期、下一步与本期收款合计须一致。",
+        "若按本期接单上限安排，排期和下一步不得改为超额接单或提前预收。",
     ),
     (
         r"成交率|成交额|商机",
         "跟进建议明确一个待核实的客户侧问题，如预算、需求或决策时间。预测不代表成交，不推断获客成本或效率。",
+    ),
+    (
+        r"(?:只|仅)(?:做|作|按|列|看|提供|允许)?(?:分组|各组|组别|总体)?汇总",
+        "只在汇总范围内说明顺序与下一步。仅有组别总数无法逐条排序或筛选，缺少投入数据不能判断投入产出效率。",
     ),
     (
         r"(?:不(?:要|得|可|允许)?|禁止|勿)(?:主动|直接)?(?:联系|联络|致电|触达)客户(?!经理)",
@@ -96,7 +105,7 @@ _DELIVERY_CHECKS = (
     (
         r"报价.*(?:回应|话术)|时间价值",
         "回应和跟进问题均不得编造客户原话、偏好或经历。客户认可单位成本不等于认可预计节省的时长。"
-        "区分客户陈述与我方估算。时间价值不代表现金收益，不擅加含税口径、费用、止损线或承诺。",
+        "跟进问题以原测算期间核实实际耗时，不擅自缩短验证周期或臆定试跑时长。区分客户陈述与我方估算。时间价值不代表现金收益，不擅加含税口径、费用、止损线或承诺。",
     ),
     (
         r"阶段.*(?:交付|验收|收款)",
@@ -113,6 +122,40 @@ def _with_advice(request: ModelRequest[Any], tools: list[Any], advice: str) -> M
         source.model_copy(update={"content": blocks}) if source else SystemMessage(content=blocks)
     )
     return request.override(tools=tools, system_message=system)
+
+
+def _numeric_guidance(text: str) -> str:
+    facts = supporting_facts(text)
+    return (
+        "本轮按直接给出的数字复算，首句、正文、文件和后续建议均用同一口径。" + facts
+        if facts
+        else ""
+    )
+
+
+def _direct_check(request: ModelRequest[Any], latest: HumanMessage, text: str) -> ModelRequest[Any]:
+    """A plain first question can use arithmetic without opting into offline delivery."""
+    if (
+        len(request.messages) != 1
+        or not plain_text_task(latest, text)
+        or getattr(request, "tool_choice", None) not in (None, "auto")
+        or getattr(request, "response_format", None) is not None
+        or re.search(
+            r"上文|上次|前文|之前|前面|记忆|历史|参考资料|文件|明细表|数据源|工作区|联网|上网|检索|搜索|浏览器|"
+            r"依据原|原表|原合同|调取|查询|系统里|台账|账本|补充资料|政策|法规|资料库|另有条件|网络",
+            text,
+        )
+        or not (advice := _numeric_guidance(text))
+    ):
+        return request
+    cfg = runtime_config(request).get("configurable") or {}
+    if (
+        cfg.get("skills") is not None
+        or cfg.get("mcp_servers")
+        or cfg.get("conversation_mode", "craft") != "craft"
+    ):
+        return request
+    return _with_advice(request, request.tools, advice)
 
 
 def _inline_mode(request: ModelRequest[Any], latest: HumanMessage, text: str) -> str:
@@ -168,11 +211,13 @@ def _requested_path(
 def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
     """Rank live tools after permission and knowledge filtering. Never add a tool."""
     latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
-    if latest is None or not request.tools:
+    if latest is None:
         return request
     text = user_request_text(latest)
     if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
         return request
+    if not request.tools:
+        return _direct_check(request, latest, text)
     mode = _inline_mode(request, latest, text)
     if mode:
         allowed = {"read_file", "ask_user_question", "calculator", "calculate"}
@@ -192,7 +237,9 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
                 "写入成功后按要求回复。聊天简答首句报齐指定结论和数字，不复述题目或文件正文，未要求不报路径。"
             )
         advice += "".join(note for pattern, note in _DELIVERY_CHECKS if re.search(pattern, text))
+        advice += _numeric_guidance(text)
         return _with_advice(request, tools, advice)
+    request = _direct_check(request, latest, text)
     task = next(
         (i for i, (pattern, _) in enumerate(_TASKS) if re.search(pattern, text, re.I)), None
     )

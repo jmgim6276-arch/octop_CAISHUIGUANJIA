@@ -6,10 +6,6 @@ from datetime import date, datetime
 from io import BytesIO
 from zipfile import ZipFile
 
-from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font, PatternFill
-from openpyxl.worksheet.datavalidation import DataValidation
-
 FIELDS = {
     "客户": "客户编号 企业全称 行业 地区 资料来源 资料日期 经营变化 资质名称 证照到期 关联动态 出海动态 已购服务 决策角色 下次跟进",
     "授权账表": "客户编号 期间 授权依据 授权到期 收入 上期收入 经营现金流 上期经营现金流 应收 一年以上应收 研发投入 辅助账 存货周转率 上期周转率 股东借款余额",
@@ -56,6 +52,10 @@ type Tables = dict[str, list[Row]]
 
 def template_bytes() -> bytes:
     """Write only fixed schema/instructions. No service data or last upload is reused."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+
     book = Workbook()
     book.remove(book.active)
     for name, header in FIELDS.items():
@@ -153,6 +153,8 @@ def _check_container(data: bytes) -> None:
 
 def read_tables(data: bytes, authorized: bool, today: date, issues: list[str]) -> Tables:
     """Do not load restricted sheets without consent or project arbitrary cells into output."""
+    from openpyxl import load_workbook
+
     tables: Tables = {key: [] for key in FIELDS}
     try:
         _check_container(data)

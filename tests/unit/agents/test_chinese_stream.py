@@ -196,6 +196,14 @@ async def test_cut_word_does_not_leak_before_an_interruption_or_end_of_stream():
     assert "Operat" not in visible(items) and "中文" in visible(items)
 
 
+async def test_inline_thought_split_between_deltas_never_reaches_visible_prose():
+    raw = "<think>Let me check the workspace.</think>本月毛利为 4 万元。"
+    state = {"type": "state_update", "data": {"messages": [AIMessage(raw)]}}
+    items = [item async for item in chinese_reply_stream(events(*(token(c) for c in raw), state))]
+    assert visible(items) == "本月毛利为 4 万元。"
+    assert items[-1] is state
+
+
 async def test_midstream_error_is_not_converted_to_an_extra_model_response():
     async def failed():
         yield token("请核对。")

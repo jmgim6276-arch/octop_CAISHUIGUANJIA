@@ -19,6 +19,7 @@ from octop.infra.agents.threads.document_language import (
     SOURCE_LABEL,
     localize_comparisons,
     prose_issue,
+    visible_prose,
 )
 
 _RULE = (
@@ -31,7 +32,7 @@ _RULE = (
     "不用保存通知开场，不追加无关追问。查位置、问进度、索要原文或指定格式时按要求交付。"
     "复杂汇报和方案按结论、分组理由、证据组织，可用时按需使用金字塔原理技能。"
     "回复、追问、进度、小标题、链接标签和附件说明均用中文；不用英文、双语对照或外文缩写。"
-    "不展示工具日志、内部路径和调用参数。"
+    "不输出思考草稿、内心独白、工具日志、内部路径或调用参数。工具调用前后也只写必要的中文进展。"
     "新建文件名用中文，保留真实扩展名。文档正文、目录、页眉页脚、工作表名、表头、图表、图例和批注均用中文。"
     "引用外文时用中文转述，不得篡改原始数据、专有标识、链接目标或来源。"
     "工具参数、代码、格式、公式和机器字段保持有效。"
@@ -113,6 +114,12 @@ def _prepare_reply(
     if len(response.result) != 1 or not isinstance(response.result[0], AIMessage):
         return response, None
     reply = response.result[0]
+    visible = visible_prose(reply.text)
+    if visible != reply.text:
+        reply = _replace_text(
+            reply, visible or ("正在处理。" if reply.tool_calls else _UNAVAILABLE)
+        )
+        response = replace(response, result=[reply])
     text = localize_comparisons(business_reply_text(request.messages, reply))
     if text != reply.text:
         reply = _replace_text(reply, text)
@@ -177,7 +184,7 @@ def _finish(
     text = "正在处理。" if reply.tool_calls else _UNAVAILABLE
     if rewrite and len(rewrite.result) == 1 and isinstance(rewrite.result[0], AIMessage):
         other = rewrite.result[0]
-        revised = localize_comparisons(other.text)
+        revised = localize_comparisons(visible_prose(other.text))
         if (
             revised.strip()
             and not other.tool_calls

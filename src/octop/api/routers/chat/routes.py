@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 
 from octop.api.common.agent import assert_agent_access
 from octop.api.deps import current_user, get_server
+from octop.api.routers.chat.customer_progress import CustomerProgress
 from octop.api.routers.chat.models import HitlResumeBody, PolishBody
 from octop.api.routers.chat.resume_stream import start_resume, stop_resume
 from octop.api.routers.chat.sse import format_sse
@@ -159,6 +160,7 @@ async def iter_dashboard_hitl_resume_sse(
         session_key=session_key,
         channel_type=channel_type,
     )
+    progress = CustomerProgress(server)
     disconnected = False
     followup_pause = False
     # Clear the in-memory pause before the (possibly long) resume stream so
@@ -186,7 +188,9 @@ async def iter_dashboard_hitl_resume_sse(
                     request_payload["pending_id"] = record.pending_id
                     chunk["request"] = request_payload
             if not disconnected:
-                yield format_sse("chunk", chunk)
+                visible = progress(chunk)
+                if visible is not None:
+                    yield format_sse("chunk", visible)
         # A new approval card is still pending. Draining now would start a
         # turn that expires that card. Keep the queue until a resume finishes
         # without another pause. A plain ``done`` would also make the

@@ -6,9 +6,18 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
-from octop.infra.agents.threads.answer_lead import SAVED_LEAD, sales_summary
+from octop.infra.agents.threads.answer_lead import (
+    review_generated_answer,
+    review_question,
+    sales_summary,
+    saved_lead_pending,
+)
 from octop.infra.agents.threads.business_tables import check_sales_reply
-from octop.infra.agents.threads.document_language import localize_comparisons, prose_issue
+from octop.infra.agents.threads.document_language import (
+    localize_comparisons,
+    prose_issue,
+    visible_prose,
+)
 
 # Detect even a single letter: providers routinely split a word across many deltas.
 # This is only a buffering decision; the full prose policy preserves literal data.
@@ -61,7 +70,9 @@ def _remaining(sent: str, final: str) -> str:
     return ("\n" if sent and not sent.endswith("\n") else "") + final
 
 
-async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]:
+async def chinese_reply_stream(
+    chunks: AsyncIterator[Any], *, messages: object = None
+) -> AsyncIterator[Any]:
     """Stream Chinese immediately; hold a suspected draft until the graph commits.
 
     The draft and a corrective model call can both emit tokens, including separate
@@ -73,6 +84,7 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
     first: dict[str, Any] | None = None
     probing = False
     summary = ""
+    review = review_question(messages)
 
     def finish(final: str | None = None, *, notice: bool = True) -> dict[str, Any] | None:
         nonlocal first, probing
@@ -84,7 +96,8 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
         if event is None:
             return None
         held = "".join(pending)
-        text = localize_comparisons(final if final is not None else sent + held)
+        text = final if final is not None else sent + held
+        text = localize_comparisons(visible_prose(text))
         pending.clear()
         # A broken connection can cut off an English word before it forms a
         # detectable sentence. Never release that incomplete draft as a reply.
@@ -92,6 +105,11 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
             if not notice:
                 return None
             text = _UNAVAILABLE
+        if review and final is None:
+            if not notice:
+                return None
+            if text != _UNAVAILABLE:
+                text = review_generated_answer(review, text)
         if summary and final is None:
             if not notice:
                 return None
@@ -107,7 +125,7 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
         if kind == "token":
             content = chunk.get("content")
             if isinstance(content, str) and content:
-                if summary:
+                if summary or review:
                     if first is None:
                         first = chunk
                     pending.append(content)
@@ -117,10 +135,8 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
                 # false match immediately (e.g. 文件已损坏).
                 if not visible and (first is None or probing):
                     start = "".join(pending) + content
-                    probing = SAVED_LEAD.startswith(start)
-                    if probing or start.startswith(
-                        (SAVED_LEAD + "。", SAVED_LEAD + "至", SAVED_LEAD + "到")
-                    ):
+                    probing, receipt = saved_lead_pending(start)
+                    if probing or receipt:
                         if first is None:
                             first = chunk
                         pending.append(content)
@@ -131,7 +147,7 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
                         pending.clear()
                         yield {**first, "content": prefix}
                         first = None
-                if first is not None or _SUSPECT.search(content):
+                if first is not None or "<" in content or _SUSPECT.search(content):
                     if first is None:
                         first = chunk
                     pending.append(content)
@@ -147,9 +163,10 @@ async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]
             if tail := finish(notice=kind == "done"):
                 yield tail
             if kind == "tool_result":
-                messages = chunk.get("messages")
+                review = ""
+                results = chunk.get("messages")
                 summary = (
-                    sales_summary(messages[-1]) if isinstance(messages, list) and messages else ""
+                    sales_summary(results[-1]) if isinstance(results, list) and results else ""
                 )
         yield chunk
 

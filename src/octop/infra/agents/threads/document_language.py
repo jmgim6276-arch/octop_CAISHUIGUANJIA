@@ -12,6 +12,8 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
+from octop.infra.utils.llm_text import strip_thinking
+
 _HTML = {".html", ".htm", ".xhtml"}
 _TEXT = _HTML | {".txt", ".md", ".markdown", ".csv", ".tsv"}
 _MIB = 1024 * 1024
@@ -59,7 +61,7 @@ _CODE_LINE = re.compile(
 _GAP = r"[ \t\u00a0\u3000]"
 _VALUE = (
     r"(?>[+−-]?(?:[0-9]{1,18}(?:,[0-9]{3}){0,6}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})"
-    rf"(?:{_GAP}*(?:[%％]|(?:万亿|[千万亿])元?|元))?)"
+    rf"(?:{_GAP}*(?:[%％]|(?:万亿|[千万亿])元?|元)(?:[/／](?:条|月|单|笔|人|年|天|件|次|小时))?)?)"
 )
 # Consume literals before looking for a connector. Refuse embedded identifiers
 # such as A50VS20 and 50VS20, and leave both numbers and their spacing untouched.
@@ -67,7 +69,7 @@ _COMPARISON = re.compile(
     _LITERAL.pattern
     # A dot before a digit can be a decimal point. Never consume it as punctuation.
     + rf"|(?<![0-9],)(?<![a-z0-9_./+-])({_VALUE}{_GAP}*)(?<![0-9])vs(?:\.(?![0-9]))?"
-    + rf"(?={_GAP}*{_VALUE}(?![a-z0-9_%％/+-]|\.[a-z0-9]))",
+    + rf"(?={_GAP}*(?:[\u3400-\u9fff]{{1,12}}{_GAP}*)?{_VALUE}(?![a-z0-9_%％/+-]|\.[a-z0-9]))",
     re.I | re.ASCII,
 )
 
@@ -252,6 +254,28 @@ def _prose_lines(text: str) -> Iterator[tuple[str, bool]]:
             yield raw, False
         else:
             yield raw, not fence and not line.startswith(">")
+
+
+_PLAN_LEAD = re.compile(
+    r"\A\s*(?:the user (?:is asking|wants|asked)|let me (?:check|look|see|read|analyze)|"
+    r"i (?:should|need to|will) (?:check|look|see|read|analyze)|from (?:the )?memory,? i)\b",
+    re.I,
+)
+_ANSWER_LINE = re.compile(r"(?m)^[ \t#>*0-9.、（(）)【-]*[\u3400-\u9fff]")
+
+
+def visible_prose(text: str) -> str:
+    """Discard private prefixes before translation, without modifying quoted data."""
+    if re.search(r"</?think(?:ing)?>", text, re.I):
+        text = strip_thinking(text)
+    if re.match(r"\s*<(?:analysis|reasoning)>", text, re.I):
+        text = re.sub(
+            r"\A\s*<(analysis|reasoning)>[\s\S]*?(?:</\1>|\Z)", "", text, flags=re.I
+        ).lstrip()
+    if _PLAN_LEAD.match(text):
+        start = _ANSWER_LINE.search(text)
+        return text[start.start() :] if start else ""
+    return text
 
 
 def localize_comparisons(text: str) -> str:

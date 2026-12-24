@@ -23,11 +23,10 @@ def user_request_text(human: HumanMessage) -> str:
     return text
 
 
-def inline_output(latest: HumanMessage, text: str) -> str:
-    """Return 'chat', an explicit file path, or empty for a general workflow."""
-    if (
+def plain_text_task(latest: HumanMessage, text: str) -> bool:
+    """Exclude attachments and tasks requiring additional tools or material."""
+    return not (
         len(text) > 1800
-        or not _only_supplied_data(text)
         or (
             isinstance(latest.content, list)
             and any(
@@ -44,7 +43,12 @@ def inline_output(latest: HumanMessage, text: str) -> str:
             text,
             re.I,
         )
-    ):
+    )
+
+
+def inline_output(latest: HumanMessage, text: str) -> str:
+    """Return 'chat', an explicit file path, or empty for a general workflow."""
+    if not plain_text_task(latest, text) or not _only_supplied_data(text):
         return ""
     if re.search("只在聊天|仅在聊天|只要文字", text) and re.search(
         "不生成文件|无需文件|不要文件", text

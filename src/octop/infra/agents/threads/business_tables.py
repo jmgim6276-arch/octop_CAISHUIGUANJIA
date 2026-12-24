@@ -416,11 +416,12 @@ def review_table(text: str, suffix: str, question: str) -> str:
     """Return only computed facts for the next answer, or nothing if unrecognized."""
     if suffix.lower() not in {".csv", ".tsv"} or not question or len(text) > 256 * 1024:
         return ""
-    if re.search(
-        "原样|原封不动|逐字|照抄|保留原文|不做计算|不改动|不(?:用|要)?汇总|只列(?:明细|各组)|不列合计|无需比较",
-        question,
-    ):
+    if re.search("原样|原封不动|逐字|照抄|保留原文|不改动", question):
         return ""
+    rectangular = re.search(
+        r"(?:列数|字段数)(?:保持|必须|须|要|需)?(?:相同|一致|相等|统一)|每行同列|与表头对齐",
+        question,
+    )
     try:
         reader = csv.reader(
             io.StringIO(text.lstrip("\ufeff")),
@@ -428,7 +429,19 @@ def review_table(text: str, suffix: str, question: str) -> str:
             strict=True,
         )
         rows = [row for row in reader if any(cell.strip() for cell in row)]
-    except csv.Error:
+    except csv.Error as exc:
+        if rectangular:
+            raise TableMismatch("表格分隔符或引号未闭合，请核对各行列数。") from exc
+        return ""
+    if rectangular and rows:
+        width = len(rows[0])
+        for n, row in enumerate(rows[1:], 2):
+            if len(row) != width:
+                raise TableMismatch(
+                    f"表头{width}列，第{n}条记录有{len(row)}列。请按表头逐列检查，"
+                    "没有数据的列也要保留空字段，含分隔符的单元格要用双引号括起。"
+                )
+    if re.search("不做计算|不(?:用|要)?汇总|只列(?:明细|各组)|不列合计|无需比较", question):
         return ""
     if len(rows) < 2 or len(rows) > 256:
         return ""
