@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from langchain_core.messages import ToolMessage
+import pytest
+from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
 
 from octop.infra.agents.middleware.thread_artifacts import (
     ThreadArtifactsMiddleware,
+    _check_new_text,
     peer_room_thread_id,
 )
 from octop.infra.agents.threads.artifact import (
@@ -26,6 +28,53 @@ from octop.infra.db.repos.agents import AgentRepo
 from octop.infra.db.repos.threads import ThreadRepo
 from octop.infra.db.repos.users import UserRepo
 from octop.infra.utils.thread_artifact import ThreadArtifact
+
+
+@pytest.mark.parametrize(
+    "source,draft,issue",
+    [
+        ("合同签约付款，给出替换条款。", "甲方签约后 7 个工作日内付款。", "账期"),
+        ("合同验收付款，给出替换条款。", "验收后___日内支付。", "账期"),
+        ("合同验收付款，给出替换条款。", r"项目验收合格后 \_\_ 个工作日内支付。", "账期"),
+        ("合同约定签订后2日内付款，给出替换条款。", "签订后2日内付款。", None),
+        ("合同价款调整，拟新增账期，给出替换条款。", "建议验收后10日内支付。", None),
+        ("客户认可时薪，按预计节省的时间写报价回应。", "定价口径为含税。", "税费"),
+        ("客户认可时薪，按预计节省的时间写报价回应。", "按您说的每月省4小时计算。", "预计"),
+        ("客户说每月能省4小时，请写报价回应。", "按您说的每月省4小时计算。", None),
+        ("报价回应，预计每月减少2小时。", "预计节省2小时，含税与否待确认。", None),
+    ],
+)
+def test_self_contained_drafts_preserve_terms(tmp_path, source, draft, issue):
+    req = _request("write_file", {"file_path": "outputs/说明.md", "content": draft})
+    req.state = {
+        "messages": [
+            HumanMessage(
+                "只用以下数据，不联网。" + source + "只生成一份文件，保存到 outputs/说明.md。"
+            )
+        ]
+    }
+    result = _check_new_text(req, tmp_path)
+    if issue:
+        assert result and result.status == "error" and issue in result.text
+    else:
+        assert result is None
+
+
+def test_misdirected_write_is_rejected_before_tool_execution(tmp_path):
+    request = _request(
+        "write_file",
+        {"file_path": "/tmp/user/root/outputs/指标.csv", "content": "名称,数值\n利润,30\n"},
+    )
+    request.state = {
+        "messages": [
+            HumanMessage("只用以下数据，不联网。只生成一份文件，保存到 outputs/指标.csv。")
+        ]
+    }
+    result = _check_new_text(request, tmp_path)
+    assert result and result.status == "error" and "outputs/指标.csv" in result.text
+    assert request.tool_call["args"]["file_path"].startswith("/tmp/")
+    request.tool_call["args"]["file_path"] = "outputs/指标.csv"
+    assert _check_new_text(request, tmp_path) is None
 
 
 def _ws(tmp_path: Path) -> Path:
@@ -50,6 +99,60 @@ def _request(name: str, args: dict[str, Any] | None = None) -> MagicMock:
     req = MagicMock()
     req.tool_call = {"name": name, "args": args or {}, "id": "tc1"}
     return req
+
+
+@pytest.mark.parametrize(
+    ("tool", "suffix", "requested", "written", "status", "chars"),
+    [
+        ("write_file", ".md", "# 毛利率\n **28%**。\t", "# 毛利率\n **28%**。\t", "success", 12),
+        ("write_file", ".TXT", "甲\n乙　丙", "甲\r\n乙　丙", "success", 3),
+        ("write_file", ".txt", "a\r\nb", "a\nb", "success", 2),
+        ("write_file", ".txt", "a\rb", "a\nb", "success", None),
+        ("write_file", ".md", "x", "x\n", "success", None),
+        ("write_file", ".md", "a b", "ab", "success", None),
+        ("write_file", ".md", "A", "B", "success", None),
+        ("write_file", ".md", "a", "a", "error", None),
+        ("write_file", ".md", None, "a", "success", None),
+        ("write_file", ".md", " \t\n", " \t\n", "success", None),
+        ("write_file", ".csv", "a", "a", "success", None),
+        ("edit_file", ".md", "a", "a", "success", None),
+        pytest.param(
+            "write_file", ".md", "汉" * 90000, "汉" * 90000, "success", None, id="utf8-over-budget"
+        ),
+    ],
+)
+def test_verified_character_count_uses_snapshot(
+    tmp_path: Path, tool, suffix, requested, written, status, chars
+):
+    ws = _ws(tmp_path)
+    path = f"outputs/报告{suffix}"
+    (ws / "outputs").mkdir(parents=True)
+    mw = ThreadArtifactsMiddleware(thread_repo=_FakeThreads(), workspace_dir=ws, profile=tmp_path)
+    req = _request(tool, {"file_path": path, "content": requested})
+
+    def save(_):
+        (ws / path).write_bytes(written.encode("utf-8"))
+        return ToolMessage(content="done", tool_call_id="tc1", status=status)
+
+    with patch(
+        "octop.infra.agents.middleware.thread_artifacts.current_thread_id", return_value="one"
+    ):
+        saved = mw.wrap_tool_call(req, save)
+    assert isinstance(saved, ToolMessage)
+    assert saved.additional_kwargs.get("kxcz_verified_chars") == chars
+    if status == "success":
+        assert saved.additional_kwargs["kxcz_verified_output"] == path
+        assert saved.artifact["kxcz_deliverables"][0]["path"] == path
+    else:
+        assert "kxcz_verified_output" not in saved.additional_kwargs
+    if chars is None:
+        assert "kxcz_verified_chars" not in saved.additional_kwargs
+    else:
+        assert type(saved.additional_kwargs["kxcz_verified_chars"]) is int
+        assert saved.additional_kwargs == {
+            "kxcz_verified_output": path,
+            "kxcz_verified_chars": chars,
+        }
 
 
 def test_is_artifact_tool_name() -> None:
@@ -348,10 +451,9 @@ def test_script_manifest_binds_only_new_and_changed_outputs(tmp_path: Path) -> N
     ):
         saved = mw.wrap_tool_call(req, run)
     assert isinstance(saved, ToolMessage)
-    assert {item["name"] for item in saved.artifact["kxcz_deliverables"]} == {
-        "report.csv",
-        "result.json",
-    }
+    assert [item["name"] for item in saved.artifact["kxcz_deliverables"]] == ["报告.csv"]
+    assert saved.artifact["kxcz_deliverables"][0]["path"] == "outputs/本轮/report.csv"
+    assert (folder / "result.json").is_file()
     from octop.api.routers.chat.serialize import _serialize_history_message
 
     projected = _serialize_history_message(saved)

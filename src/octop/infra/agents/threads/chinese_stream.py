@@ -1,0 +1,141 @@
+"""Gate speculative assistant text before it reaches chat, teams, history or channels."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import AsyncIterator
+from typing import Any
+
+from octop.infra.agents.threads.answer_lead import SAVED_LEAD
+from octop.infra.agents.threads.document_language import localize_comparisons, prose_issue
+
+# Detect even a single letter: providers routinely split a word across many deltas.
+# This is only a buffering decision; the full prose policy preserves literal data.
+_SUSPECT = re.compile(
+    r"[A-Za-zÀ-ÖØ-öø-ÿ\u0370-\u052f\u0590-\u06ff\u0900-\u097f\u3041-\u30ff\uac00-\ud7a3]"
+)
+_UNCONFIRMED = re.compile(r"[A-Za-z][a-z]{2,}(?:[ \t.,;:!?'-]+[A-Za-z]+)*[ \t.!?]*")
+_UNAVAILABLE = "这段回复未能整理为中文，请重试。"
+
+
+def _assistant_text(data: Any) -> str | None:
+    """Read only the newest assistant message, never a tool payload or earlier history."""
+    messages = data.get("messages") if isinstance(data, dict) else data
+    messages = getattr(messages, "value", messages)  # LangGraph Overwrite
+    if not messages:
+        return None
+    message = messages[-1] if isinstance(messages, (list, tuple)) else messages
+    if isinstance(message, dict):
+        if (message.get("role") or message.get("type")) not in {"ai", "assistant"}:
+            return None
+        payload = message.get("data", message)
+        content = payload.get("content") if isinstance(payload, dict) else None
+    else:
+        if getattr(message, "type", None) != "ai":
+            return None
+        content = getattr(message, "content", None)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            part if isinstance(part, str) else str(part.get("text") or "")
+            for part in content
+            if isinstance(part, str)
+            or (isinstance(part, dict) and part.get("type") in {"text", "output_text"})
+        )
+    return None
+
+
+def _remaining(sent: str, final: str) -> str:
+    """Never replay the Chinese lead-in when the model returns the whole reply again."""
+    if final.startswith(sent):
+        return final[len(sent) :]
+    if sent.startswith(final):
+        return ""
+    punctuation = " \n\t，。；：！？、,.;:!?"
+    lead = sent.strip(punctuation)
+    if lead and final.lstrip().startswith(lead):
+        tail = final.lstrip()[len(lead) :]
+        return tail.lstrip(punctuation) if sent[-1] in punctuation else tail
+    return ("\n" if sent and not sent.endswith("\n") else "") + final
+
+
+async def chinese_reply_stream(chunks: AsyncIterator[Any]) -> AsyncIterator[Any]:
+    """Stream Chinese immediately; hold a suspected draft until the graph commits.
+
+    The draft and a corrective model call can both emit tokens, including separate
+    usage records, before the single authoritative model update. Never initiate a
+    second inference here or replay any tool/approval. State belongs to this iterator.
+    """
+    visible: list[str] = []
+    pending: list[str] = []
+    first: dict[str, Any] | None = None
+    probing = False
+
+    def finish(final: str | None = None, *, notice: bool = True) -> dict[str, Any] | None:
+        nonlocal first, probing
+        probing = False
+        event = first
+        first = None
+        sent = "".join(visible)
+        visible.clear()
+        if event is None:
+            return None
+        held = "".join(pending)
+        text = localize_comparisons(final if final is not None else sent + held)
+        pending.clear()
+        # A broken connection can cut off an English word before it forms a
+        # detectable sentence. Never release that incomplete draft as a reply.
+        if prose_issue(text) or (final is None and _UNCONFIRMED.fullmatch(held.strip())):
+            if not notice:
+                return None
+            text = _UNAVAILABLE
+        tail = _remaining(sent, text)
+        return {**event, "content": tail} if tail else None
+
+    async for chunk in chunks:
+        if not isinstance(chunk, dict):
+            yield chunk
+            continue
+        kind = chunk.get("type")
+        if kind == "token":
+            content = chunk.get("content")
+            if isinstance(content, str) and content:
+                # A verified file card can replace this one lead in the committed
+                # answer. Probe at most its first few characters, and release a
+                # false match immediately (e.g. 文件已损坏).
+                if not visible and (first is None or probing):
+                    start = "".join(pending) + content
+                    probing = SAVED_LEAD.startswith(start)
+                    if probing or start.startswith(
+                        (SAVED_LEAD + "。", SAVED_LEAD + "至", SAVED_LEAD + "到")
+                    ):
+                        if first is None:
+                            first = chunk
+                        pending.append(content)
+                        continue
+                    if first is not None:
+                        prefix = "".join(pending)
+                        visible.append(prefix)
+                        pending.clear()
+                        yield {**first, "content": prefix}
+                        first = None
+                if first is not None or _SUSPECT.search(content):
+                    if first is None:
+                        first = chunk
+                    pending.append(content)
+                    continue
+                visible.append(content)
+        elif kind in ("state_update", "state_snapshot"):
+            if first is not None or visible:
+                final = _assistant_text(chunk.get("data"))
+                if final is not None and (tail := finish(final)):
+                    yield tail
+        elif kind in ("error", "hitl_required", "tool_call_chunk", "tool_result", "done"):
+            # Never replace an error or an approval card with a second message.
+            if tail := finish(notice=kind == "done"):
+                yield tail
+        yield chunk
+
+    if tail := finish():
+        yield tail

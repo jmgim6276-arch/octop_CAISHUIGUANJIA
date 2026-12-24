@@ -32,8 +32,9 @@ from octop.api.deps import (
 )
 from octop.i18n.domains.voice import realtime_error_message
 from octop.infra.errors import ErrorCode, OctopError
+from octop.infra.users.permissions import user_has_permission
 from octop.infra.utils.locale import Locale, normalize_locale, resolve_request_locale
-from octop.infra.voice import realtime
+from octop.infra.voice import realtime, windows_stt
 from octop.infra.voice.manager import VoiceManager
 from octop.infra.voice.presets import load_voice_presets
 
@@ -48,7 +49,12 @@ def _voice_manager(server: Any) -> VoiceManager:
     )
 
 
-def _active_payload(mgr: VoiceManager) -> dict[str, Any]:
+def _local_dictation(request: Request, server: Any) -> bool:
+    peer = request.client.host if request.client else ""
+    return windows_stt.enabled(server.services.config, peer, request.url.hostname or "")
+
+
+def _active_payload(mgr: VoiceManager, request: Request, server: Any) -> dict[str, Any]:
     """Active provider names plus whether STT can stream.
 
     The dashboard needs ``stt_realtime`` synchronously inside a user gesture to
@@ -56,19 +62,21 @@ def _active_payload(mgr: VoiceManager) -> dict[str, Any]:
     """
     active: dict[str, Any] = dict(mgr.get_active())
     active["stt_realtime"] = mgr.realtime_stt_config() is not None
+    if active["stt"] == "browser" and _local_dictation(request, server):
+        active["stt_windows"] = True
     return active
 
 
-def _row_to_dict(r: Any) -> dict[str, Any]:
+def _row_to_dict(r: Any, *, include_secrets: bool = True) -> dict[str, Any]:
     return {
         "id": r.id,
         "name": r.name,
         "kind": r.kind,
         "capability": r.capability,
-        "base_url": r.base_url,
-        "api_key": r.api_key,
-        "extra": r.get_extra(),
-        "note": r.note,
+        "base_url": r.base_url if include_secrets else None,
+        "api_key": r.api_key if include_secrets else None,
+        "extra": r.get_extra() if include_secrets else {},
+        "note": r.note if include_secrets else None,
         "enabled": bool(r.enabled),
     }
 
@@ -120,39 +128,57 @@ async def list_voice_presets(_: Any = Depends(current_user)) -> list[dict[str, A
 
 @router.get("/providers")
 async def list_voice_providers(
-    _: Any = Depends(current_user),
+    user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
-    return [_row_to_dict(r) for r in server.services.voice_provider_repo.list_all()]
+    can_manage = user_has_permission(user, "voice")
+    return [
+        _row_to_dict(r, include_secrets=can_manage)
+        for r in server.services.voice_provider_repo.list_all()
+    ]
 
 
 @router.get("/active")
 async def get_active_voice(
+    request: Request,
     _: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
-    return _active_payload(_voice_manager(server))
+    return _active_payload(_voice_manager(server), request, server)
 
 
 @router.put("/active")
 async def set_active_voice(
     body: ActiveVoiceBody,
+    request: Request,
     _: Any = Depends(require_permission("voice")),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     mgr = _voice_manager(server)
     mgr.set_active(stt=body.stt, tts=body.tts)
-    return _active_payload(mgr)
+    return _active_payload(mgr, request, server)
 
 
 @router.post("/stt")
 async def transcribe_audio(
+    request: Request,
     audio: UploadFile = File(...),
     language: str = Form(default="zh-CN"),
     provider: str | None = Form(default=None),
     _: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
+    # A desktop recording is pinned to the "browser" provider at capture time.
+    # Never forward it to a service selected while the user was speaking.
+    if provider == "browser" and _local_dictation(request, server):
+        if _voice_manager(server).get_active()["stt"] != "browser":
+            raise OctopError(ErrorCode.VOICE_BROWSER_ONLY, "voice configuration changed")
+        data = await audio.read(windows_stt.MAX_UPLOAD + 1)
+        result = await windows_stt.transcribe(data, language)
+        response: dict[str, Any] = {"text": result.text, "confidence": result.confidence}
+        if result.local_engine:
+            response["local_engine"] = result.local_engine
+        return response
     data = await audio.read()
     if not data:
         raise OctopError(ErrorCode.SLASH_BAD_ARGS, "audio file is empty")

@@ -182,7 +182,8 @@ func (a *App) setAutostart(on bool) (bool, error) {
 }
 
 func (a *App) applyDashboardPrefs(s Settings) {
-	if a.window == nil || a.isQuitting() {
+	// The v2 dashboard owns its fixed language. Keep any old browser preference intact.
+	if freshCompanyProfile() || a.window == nil || a.isQuitting() {
 		return
 	}
 	js := fmt.Sprintf(
@@ -202,6 +203,28 @@ func (a *App) setStatus(msg string) {
 		return
 	}
 	a.app.Event.Emit("desktop:status", msg)
+}
+
+func desktopShellURL(settings bool) string {
+	if settings {
+		if freshCompanyProfile() {
+			return "/?settings=1&customerZh=1"
+		}
+		return "/?settings=1"
+	}
+	if freshCompanyProfile() {
+		return "/?customerZh=1"
+	}
+	return "/"
+}
+
+func (a *App) setBootError(err error, hint string) {
+	if freshCompanyProfile() {
+		log.Printf("desktop startup: %v", err)
+		a.setStatus(hint)
+		return
+	}
+	a.setStatus(err.Error())
 }
 
 func (a *App) boot() {
@@ -229,7 +252,7 @@ func (a *App) boot() {
 	})
 	if err != nil {
 		if ctx.Err() == nil {
-			a.setStatus(err.Error())
+			a.setBootError(err, "等待更新未能完成。请确认安装已结束，再重新启动财税管家。")
 		}
 		return
 	}
@@ -241,7 +264,7 @@ func (a *App) boot() {
 	}
 	a.setStatus(desktopText(locale, copyStatusCheckingRuntime))
 	if err := ensurePortable(locale, a.setStatus); err != nil {
-		a.setStatus(err.Error())
+		a.setBootError(err, "运行环境未能准备完成，请重新运行安装程序。")
 		return
 	}
 	root := desktopRuntimeDir()
@@ -288,9 +311,13 @@ func (a *App) boot() {
 			case errors.As(err, &busy):
 				a.setStatus(desktopText(locale, copyErrorNoFreePort, busy.From, busy.To))
 			case errors.As(err, &bind):
-				a.setStatus(desktopText(locale, copyErrorCannotBind, bind.Host, bind.Port, bind.Err.Error()))
+				if freshCompanyProfile() {
+					a.setBootError(err, fmt.Sprintf("无法使用本机端口 %d，请检查端口占用情况后重试。", bind.Port))
+				} else {
+					a.setStatus(desktopText(locale, copyErrorCannotBind, bind.Host, bind.Port, bind.Err.Error()))
+				}
 			default:
-				a.setStatus(err.Error())
+				a.setBootError(err, "无法分配本机端口，请检查端口占用情况后重试。")
 			}
 			return
 		}
@@ -304,7 +331,7 @@ func (a *App) boot() {
 		a.cmd = cmd
 		a.mu.Unlock()
 		if startErr != nil {
-			a.setStatus(startErr.Error())
+			a.setBootError(startErr, "服务未能启动，请重新打开财税管家。如仍无法启动，请联系管理员。")
 			return
 		}
 		base = dashboardURL(host, port)
@@ -332,7 +359,7 @@ func (a *App) boot() {
 		}
 		a.mu.Unlock()
 		if attempt >= 3 || deadline.Err() != nil {
-			a.setStatus(bindErr.Error())
+			a.setBootError(bindErr, "服务无法连接本机端口，请关闭占用端口的程序后重试。")
 			return
 		}
 		start = port + 1
@@ -536,7 +563,7 @@ func main() {
 		Title:                "财税管家",
 		Width:                1200,
 		Height:               800,
-		URL:                  "/",
+		URL:                  desktopShellURL(false),
 		Frameless:            true,
 		AllowSimpleEventEmit: true,
 		EnableFileDrop:       true,
@@ -560,7 +587,7 @@ func main() {
 		Title:            "财税管家设置",
 		Width:            settingsWindowWidth,
 		Height:           settingsWindowOuterHeight(),
-		URL:              "/?settings=1",
+		URL:              desktopShellURL(true),
 		Hidden:           true,
 		Frameless:        true,
 		AlwaysOnTop:      true,

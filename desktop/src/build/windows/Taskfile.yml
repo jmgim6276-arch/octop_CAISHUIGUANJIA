@@ -21,7 +21,7 @@ tasks:
       - cmd: rm -f *.syso
         platforms: [linux, darwin]
     vars:
-      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.companyAccountURL={{.COMPANY_ACCOUNT_URL | default ""}} -X main.requiredRuntimeBuild={{.RUNTIME_BUILD_ID | default ""}}"{{else}}-buildvcs=false -gcflags=all="-l"{{end}}'
+      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.companyAccountURL={{.COMPANY_ACCOUNT_URL | default ""}} -X main.companyProfileGeneration={{.COMPANY_PROFILE_GENERATION | default ""}} -X main.requiredRuntimeBuild={{.RUNTIME_BUILD_ID | default ""}}"{{else}}-buildvcs=false -gcflags=all="-l"{{end}}'
       VERSION: '{{.VERSION | default "dev"}}'
     env:
       GOOS: windows
@@ -53,9 +53,12 @@ tasks:
           ARCH: "{{.ARCH}}"
           VERSION: "{{.VERSION}}"
           COMPANY_ACCOUNT_URL: "{{.COMPANY_ACCOUNT_URL}}"
+          COMPANY_PROFILE_GENERATION: '{{.COMPANY_PROFILE_GENERATION | default ""}}'
           RUNTIME_BUILD_ID: "{{.RUNTIME_BUILD_ID}}"
       - task: create:nsis:installer
         vars:
+          COMPANY_ACCOUNT_URL: "{{.COMPANY_ACCOUNT_URL}}"
+          COMPANY_PROFILE_GENERATION: '{{.COMPANY_PROFILE_GENERATION | default ""}}'
           ARCH: "{{.ARCH}}"
           VERSION: "{{.VERSION}}"
           PORTABLE_ZIP: "{{.PORTABLE_ZIP}}"
@@ -97,14 +100,17 @@ tasks:
       - cmd: >-
           makensis
           -INPUTCHARSET UTF8
+          {{if and .COMPANY_ACCOUNT_URL (eq (.COMPANY_PROFILE_GENERATION | default "") "v2")}}-DKXCZ_CUSTOMER_V2{{end}}
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}\{{.ARCHIVE}}"
           -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"
+          {{if and (eq .ARG_FLAG "AMD64") .KXCZ_VC_REDIST_X64}}-DARG_VC_REDIST_X64="{{.KXCZ_VC_REDIST_X64}}"{{end}}
           project.nsi
         platforms: [windows]
       - cmd: >-
           makensis
           -INPUTCHARSET UTF8
+          {{if and .COMPANY_ACCOUNT_URL (eq (.COMPANY_PROFILE_GENERATION | default "") "v2")}}-DKXCZ_CUSTOMER_V2{{end}}
           -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe"
           -DINSTALLER_OUTFILE="{{.ROOT_DIR}}/{{.ARCHIVE}}"
           -DARG_PORTABLE_ZIP="{{.PORTABLE_ZIP}}"

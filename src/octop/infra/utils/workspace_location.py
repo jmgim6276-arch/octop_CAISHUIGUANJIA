@@ -57,7 +57,10 @@ def managed_workspaces_directory() -> Path:
     override = os.environ.get("OCTOP_WORKSPACES_DIR", "").strip()
     if override:
         return Path(override).expanduser().resolve()
-    return (user_downloads_directory() / SYSTEM_FILES_DIRNAME).resolve()
+    base = user_downloads_directory() / SYSTEM_FILES_DIRNAME
+    if os.environ.get("OCTOP_COMPANY_PROFILE") == "v2":
+        base = base / "customer-client-v2"
+    return base.resolve()
 
 
 def prepare_managed_workspace(config: dict[str, Any], *, agent_id: str) -> None:

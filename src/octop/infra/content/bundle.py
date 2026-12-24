@@ -10,7 +10,7 @@ from octop import __version__
 from octop.config import OctopConfig
 
 from .catalog import ContentError, canonical_json, parse_json
-from .release import MAX_ARCHIVE_BYTES, inspect_archive, verify_release
+from .release import MAX_ARCHIVE_BYTES, verify_bundle_catalog
 from .runtime import trusted_keys
 from .storage import atomic_bytes, atomic_json, atomic_new_tree, content_lock, store_path
 
@@ -34,15 +34,12 @@ def build_bundle(
     """Assemble immutable installer inputs; actual runtime dependencies are checked on login."""
     config = OctopConfig(company_auth_mode="client", company_auth_url=authority_url)
     keys = trusted_keys(trust_file)
-    catalog, _ = inspect_archive(payload)
+    catalog = verify_bundle_catalog(payload, envelope, keys, app_version=__version__)
     required = {c for expert in catalog.experts for c in expert.required_capabilities}
-    verified = verify_release(
-        payload, envelope, keys, app_version=__version__, capabilities=required
-    )
     profile = {
         "format": 1,
         "company_auth_url": config.company_auth_url.rstrip("/"),
-        "content_version": verified.catalog.version,
+        "content_version": catalog.version,
     }
     public = canonical_json(
         {
@@ -84,15 +81,8 @@ def inspect_bundle(bundle: Path) -> tuple[dict[str, Any], bytes]:
     keys = trusted_keys(bundle / "trust.json")
     payload = read_bounded(bundle / "content.zip", MAX_ARCHIVE_BYTES)
     envelope = read_bounded(bundle / "release.json", 65_536)
-    catalog, _ = inspect_archive(payload)
-    verified = verify_release(
-        payload,
-        envelope,
-        keys,
-        app_version=__version__,
-        capabilities={c for expert in catalog.experts for c in expert.required_capabilities},
-    )
-    if verified.catalog.version != profile["content_version"]:
+    catalog = verify_bundle_catalog(payload, envelope, keys, app_version=__version__)
+    if catalog.version != profile["content_version"]:
         raise ContentError("bundled content version mismatch")
     return profile, public
 

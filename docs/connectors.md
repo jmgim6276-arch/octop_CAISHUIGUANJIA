@@ -50,6 +50,8 @@ are updating `catalog.json` in the same change.
 | `didi` | DiDi | 滴滴 | travel | api_key | remote |
 | `yuandian` | Yuandian | 元典 | professional | api_key | gateway |
 | `qcc` | Qichacha | 企查查 | professional | oauth2 | internal |
+| `qcc-open` | Qichacha Open Platform | 企查查开放平台 | professional | custom_fields | private |
+| `qxy-open` | Qixiangyun Business Lookup | 企享云商事查询 | professional | custom_fields | private |
 | `tencent-ardot` | Tencent Ardot | 腾讯设计 Ardot | office | oauth2 | remote |
 | `youdao-note` | Youdao Note | 有道云笔记 | knowledge | personal_token | remote |
 | `notion` | Notion | Notion | knowledge | oauth2 | remote |
@@ -71,6 +73,7 @@ are updating `catalog.json` in the same change.
 | `remote` | The harness talks to the vendor MCP URL. | Harness 直连厂商 MCP 地址。 |
 | `gateway` | An in-process Python adapter; the harness config is a name-only placeholder. | 进程内 Python 适配器；Harness 配置只占位。 |
 | `internal` | Octop hosts HTTP MCP at `/api/internal/mcp`; the harness loads it over HTTP. | Octop 在 `/api/internal/mcp` 托管 HTTP MCP，Harness 经 HTTP 加载。 |
+| `private` | Only the owner's opportunity tool reads these credentials. Tests check the format locally. | 仅本人的商机工具按需读取加密凭据，测试只在本地检查格式。 |
 
 ## Catalog JSON / 目录 JSON
 

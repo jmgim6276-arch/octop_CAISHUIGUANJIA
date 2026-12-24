@@ -550,6 +550,7 @@
     "COMPANY_AUTH_UNAVAILABLE": "Cannot reach the company account service. Check your network and retry; startup requires online verification.",
     "COMPANY_SESSION_REVOKED": "This login is no longer active. Sign in to your company account again.",
     "COMPANY_SEAT_LIMIT": "Each customer has four seats including the owner. Disable a member first.",
+    "COMPANY_CONTENT_ACCOUNT_MISMATCH": "This account does not have access to the installed expert version. Check the account or contact your administrator.",
     "COMPANY_CONTENT_INVALID": "Content operation could not finish. Reload and check the version, file inventory and dependencies before retrying.",
     "COMPANY_CONTENT_STORAGE": "Content storage is temporarily unavailable. Please retry later, or restart the app if update recovery is pending.",
     "COMPANY_CONTENT_BUSY": "A task, save or update is in progress. Please retry when it finishes.",
@@ -773,6 +774,9 @@
     "start_timeout": "This expert took too long to start (storage backend I/O). Try again, or switch it to a local workspace backend."
   },
   "stream_errors": {
+    "company_busy": "The company model is busy or rate-limited. Try again later or select another available model.",
+    "company_entitlement": "Access or funding for the company model is restricted. Ask your administrator to check access and budget.",
+    "company_partial": "Model output was interrupted. Automatic retries have stopped. Check existing output and files before continuing.",
     "stream_stall": "The model stopped sending content while the connection stayed open. Click Retry, or try again later with another model. If this happens often, check the provider status or ask an admin to review stream timeout settings.",
     "rate_limit": "The model provider rate-limited this request. Wait a moment and retry, or switch to another model.",
     "auth": "Model authentication failed. Check that the API key under Admin → Model Management is correct and still valid.",

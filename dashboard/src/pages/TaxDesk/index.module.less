@@ -1,0 +1,123 @@
+.desk {
+  max-width: 1120px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+  p {
+    margin: 6px 0 12px;
+  }
+  :global(.octop-input-number-affix-wrapper),
+  :global(.octop-input-number) {
+    width: 100%;
+  }
+  :global(.octop-form-item) {
+    margin-bottom: 16px;
+  }
+  :global(.octop-alert) {
+    margin: 12px 0;
+  }
+}
+.pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  :global(.octop-select) {
+    width: clamp(180px, 19vw, 280px);
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+}
+.hint,
+.notes,
+.foot {
+  color: var(--fn-text-secondary);
+  line-height: 1.6;
+}
+.sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  gap: clamp(20px, 3vw, 44px);
+  padding: 8px 0 16px;
+}
+.outcome {
+  padding-left: clamp(20px, 3vw, 44px);
+  border-left: 1px solid var(--fn-border-secondary);
+  min-width: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.rows {
+  margin: 14px 0 8px;
+  max-width: 620px;
+  > div {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    padding: 5px 0;
+  }
+  dt {
+    color: var(--fn-text-secondary);
+  }
+  dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .strong dd {
+    font-weight: 600;
+  }
+  .strong:nth-child(8) {
+    border-top: 1px solid var(--fn-border-secondary);
+    margin-top: 6px;
+    padding-top: 12px;
+  }
+}
+.notes {
+  padding-left: 18px;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.actions,
+.desk .foot {
+  margin-top: 16px;
+}
+.report {
+  border-bottom: 1px solid var(--fn-border-secondary);
+  padding: 16px 0;
+}
+.report summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.report[open] summary {
+  margin-bottom: 14px;
+}
+@media (max-width: 1050px) {
+  .sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .outcome {
+    border: 0;
+    border-top: 1px solid var(--fn-border-secondary);
+    padding: 16px 0 0;
+  }
+}
+@media (max-width: 600px) {
+  .pick {
+    width: 100%;
+  }
+  .desk :global(.octop-tabs-tab) + :global(.octop-tabs-tab) {
+    margin-left: 16px;
+  }
+}

@@ -88,9 +88,9 @@ func startBackend(root string, port int, home string, bindFailure chan<- error) 
 	cmd.Dir = root
 	exe, _ := os.Executable()
 	base := os.Environ()
-	if home != octopHome() {
-		// Candidate health checks use an empty profile. Parent database, model
-		// and workspace overrides must never redirect them to customer data.
+	if home != octopHome() || freshCompanyProfile() {
+		// Candidate checks and fresh registrations must not inherit an old
+		// database, model or workspace from the launching process.
 		base = isolatedBackendEnv(base)
 	}
 	cmd.Env = overlayEnv(base, companyAccountEnv(map[string]string{

@@ -1,0 +1,206 @@
+"""Choose a short, turn-local path from tools the expert already has."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from octop_harness.middleware.runtime import runtime_config
+
+from octop.infra.agents.threads.user_request import inline_output, user_request_text
+
+# Select by the customer's own request, never by tool output or the contents of a file.
+_TASKS = (
+    (r"合同|协议核对|contract", "核对合同、发票与条款，标明原文位置和缺失项。"),
+    (r"发票|票据查重|invoice", "整理票据明细，核对金额、税额与重复项。"),
+    (r"制度|报销.*(?:规定|凭证|政策)|expense policy", "只查本次已选制度资料，列出处。"),
+    (r"经营月报|经营分析|两期经营|monthly report", "对齐两期口径，核对差异并说明数据依据。"),
+)
+_EXTERNAL_DISCOVERY = frozenset(
+    {
+        "tavily_search",
+        "brave_search",
+        "google_search",
+        "kimi_search",
+        "searchfree_search",
+        "web_fetch",
+        "browser_use",
+    }
+)
+
+
+def _name(tool: Any) -> str:
+    if isinstance(tool, dict):
+        return str(tool.get("name") or (tool.get("function") or {}).get("name") or "")
+    return str(getattr(tool, "name", ""))
+
+
+_DELIVERY_CHECKS = (
+    (
+        r"缺件|完整率|自我声明",
+        "区分占全体的比例和组内完整率，列出各组完整份数和分母，总体单列。补核只提取证动作，不推定身份或报告义务。",
+    ),
+    (
+        r"接单|排期|订金|定金",
+        "只给符合正常工时的主方案，除非另有要求，不展开加班、外包或成本门槛。"
+        "核对工时和单数。区分接单和交付，按约定触发收款。顺延未接订单留至下期接单时收取订金，下一步不得提前收或重复收。",
+    ),
+    (
+        r"成交率|成交额|商机",
+        "跟进建议明确一个待核实的客户侧问题，如预算、需求或决策时间。预测不代表成交，不推断获客成本或效率。",
+    ),
+    (
+        r"现金流|回款差异",
+        "若问毛利率，给出毛利额和毛利率。若比较利润与净现金流，列明差额及原因，写入文件时也要列出。",
+    ),
+    (
+        r"申报.*(?:金额|差额|销售额)|开票清单",
+        "按证据编号同口径合计后比较。复核建议回到明细的归期和重复项，不能假定未提供的票种、表样或栏次。",
+    ),
+    (
+        r"重复记录|去重|疑似重复|重复报销",
+        "按每组保留规则，疑似重复仅统计超出保留行的多余行及金额，不能用整组的行数和金额。"
+        "列出去重前后行数和金额。保留行不能再删。只在副本标记，单凭支付状态不能定性。",
+    ),
+    (
+        r"净收益|总毛利",
+        "比较方案时先报较优项与差额或持平，再列计算。表中单列差额和比较方向，不能只并列各项。",
+    ),
+    (
+        r"合同.*替换文字|替换条款|修订条款|改写条款",
+        "涉及价税时单列税额、含税总价和差额。直接给可粘贴条款，仅替换指定内容。原付款节点逐字保留，"
+        "签约、验收等时点不可改成事后若干天。除非明确要求，不用占位符，不新增日期、账期或义务。",
+    ),
+    (
+        r"报价.*(?:回应|话术)|时间价值",
+        "报价回应逐句核对信息来源。客户认可单位成本不等于认可预计节省的时长。"
+        "对我方预测用‘按我们的估算，若实际能节约…’，不得转述为客户说过或认可。"
+        "仅算时间价值，不承诺现金收益。不补充含税与否、止损线、费用或承诺，草稿仅保留所问内容。",
+    ),
+    (
+        r"阶段.*(?:交付|验收|收款)",
+        "按所问逐阶段列数量、工期、交付物、可检查的验收标准及收款金额，列合计，核对分项加总。",
+    ),
+)
+
+
+def _with_advice(request: ModelRequest[Any], tools: list[Any], advice: str) -> ModelRequest[Any]:
+    source = request.system_message
+    blocks: list[Any] = list(source.content_blocks) if source else []
+    blocks.append({"type": "text", "text": advice})
+    system = (
+        source.model_copy(update={"content": blocks}) if source else SystemMessage(content=blocks)
+    )
+    return request.override(tools=tools, system_message=system)
+
+
+def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
+    """Rank live tools after permission and knowledge filtering. Never add a tool."""
+    latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
+    if latest is None or not request.tools:
+        return request
+    text = user_request_text(latest)
+    if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
+        return request
+    mode = inline_output(latest, text)
+    if mode.startswith("outputs/") and not any(_name(t) == "write_file" for t in request.tools):
+        mode = ""
+    if mode:
+        cfg = runtime_config(request).get("configurable") or {}
+        if (
+            cfg.get("conversation_mode", "craft") != "craft"
+            or cfg.get("skills") is not None
+            or cfg.get("mcp_servers")
+        ):
+            mode = ""
+    if mode and getattr(request, "tool_choice", None) in (None, "auto"):
+        allowed = {"read_file", "ask_user_question", "calculator", "calculate"}
+        if mode != "chat":
+            allowed.update(("write_file", "edit_file"))
+        tools = [t for t in request.tools if _name(t) in allowed]
+        advice = (
+            "只按本轮给出的事实和用户指定口径作答。首句直接说清用户最先要的结论和数字，不用标题开场。"
+            "计算依据简列一次即可。不补造条件，不延伸到题目之外，不在结尾追加邀约。以下检查只适用于用户所问内容。"
+            "核算过程、给出的建议与最终数字必须自洽。"
+        )
+        if mode != "chat":
+            advice += (
+                f"仅在允许且本轮尚未写入成功时用 write_file，文件相对路径为 {mode} ，不得添加任何前缀。"
+                "写入被拒不得绕过。格式或内容检查未通过时按错误提示修正后再交付，不可宣称已经保存。"
+                "文件单独交给读者也须包含所问结果、计算口径、原因和建议。聊天仅答指定要点，未要求时不报保存路径。"
+            )
+        advice += "".join(note for pattern, note in _DELIVERY_CHECKS if re.search(pattern, text))
+        return _with_advice(request, tools, advice)
+    task = next(
+        (i for i, (pattern, _) in enumerate(_TASKS) if re.search(pattern, text, re.I)), None
+    )
+    if task is None:
+        return request
+    tools = list(request.tools)
+    selected = latest.additional_kwargs.get("octop_composer_context") or {}
+    explicit_external = (
+        isinstance(selected, dict) and (selected.get("connectors") or selected.get("skills"))
+    ) or re.search(r"浏览器|联网|上网|网[页站]|公开资料|https?://|online|website", text, re.I)
+    # A request scoped to local material has no need to surface web retrieval.
+    local = (
+        task == 2
+        or latest.additional_kwargs.get("octop_inbound_attachments")
+        or re.search(r"我提供的|已上传|根据附件|仅依据|只查|只用", text)
+    )
+    offline = re.search(
+        r"不(?:要|用|需)?联网|无需联网|禁止联网|仅依据|本地离线|do not browse|offline only",
+        text,
+        re.I,
+    )
+    if offline or (local and not explicit_external):
+        tools = [tool for tool in tools if _name(tool) not in _EXTERNAL_DISCOVERY]
+
+    live = {_name(tool) for tool in tools}
+    prior: list[str] = []
+    for message in reversed(request.messages):
+        if message is latest:
+            break
+        if isinstance(message, ToolMessage) and message.name and message.status == "success":
+            prior.append(message.name)
+
+    rank = ["read_file", "grep", "write_file", "ask_user_question"]
+    advice = _TASKS[task][1]
+    if task == 2:
+        rank = ["search_knowledge", "read_file", "ask_user_question"]
+        if "search_knowledge" not in live:
+            advice += "知识库检索不可用，若未提供原文，请客户选择资料库或上传制度文件。"
+    if (
+        task == 1
+        and "reconcile_invoice_ledger" in live
+        and re.search(r"台账|csv|xlsx|ledger", text, re.I)
+    ):
+        rank.insert(0, "reconcile_invoice_ledger")
+        advice += "仅当核对单份 CSV/XLSX 台账且需要生成 Markdown 时使用台账核对工具。"
+    preferred = [name for name in rank if name in live and name not in prior]
+    order = {name: index for index, name in enumerate(preferred)}
+    tools.sort(key=lambda tool: order.get(_name(tool), len(order)))
+    if preferred:
+        advice += "按需优先使用 " + "、".join(preferred) + "。"
+    advice += (
+        "直接使用当前允许的工具和已有材料，复用已完成的结果。仅询问缺失项，"
+        "无需客户配置工具。不要绕过停用、拒绝或授权限制。"
+        "不要重复外发、提交或支付。执行结果不明时先核实。交付时说明待核实项及产物位置。"
+    )
+    return _with_advice(request, tools, advice)
+
+
+class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
+    def wrap_model_call(
+        self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
+    ) -> ModelResponse[Any]:
+        return handler(select_task_tools(request))
+
+    async def awrap_model_call(
+        self,
+        request: ModelRequest[Any],
+        handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
+    ) -> ModelResponse[Any]:
+        return await handler(select_task_tools(request))

@@ -287,6 +287,13 @@ assemble_one() {
       exit 1
     fi
     mkdir -p "${staging}/company-content" "${staging}/company-node" "${staging}/node"
+    if [[ "${KXCZ_COMPANY_PROFILE_GENERATION:-}" == "v2" ]]; then
+      if [[ "$plat" != windows-amd64 || -z "${KXCZ_VOICE_BUNDLE:-}" ]]; then
+        echo "[package] Windows x64 customer media requires the reviewed KXCZ_VOICE_BUNDLE" >&2
+        exit 1
+      fi
+      "${staging}/runtime/python.exe" -I "${REPO_ROOT}/desktop/portable/voice_bundle.py" --stage "${KXCZ_VOICE_BUNDLE}" "${staging}"
+    fi
     # Explicit allowlists exclude npm credentials, local profiles and signing private keys.
     local public_file
     for public_file in client.json trust.json content.zip release.json; do

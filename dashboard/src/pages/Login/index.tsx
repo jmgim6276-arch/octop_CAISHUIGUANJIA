@@ -15,7 +15,7 @@ import {
   type LdapStatus,
   type OauthProviderStatus,
 } from "../../api/modules/auth";
-import { apiErrorMessage } from "../../utils/apiError";
+import { apiErrorMessage, parseApiError } from "../../utils/apiError";
 import { refreshServerLabels } from "../../i18n";
 import { applyUserLocale, applyGuestLocale } from "../../utils/locale";
 import ProductBrand from "../../components/ProductBrand";
@@ -371,7 +371,11 @@ export default function LoginPage() {
         setUsername(result.username);
         setRegisteredExpiry(result.expires_at);
         setRegistrationError(
-          result.login_error ? t("companyAccounts.registeredLoginRetry") : "",
+          result.login_error === "COMPANY_CONTENT_ACCOUNT_MISMATCH"
+            ? t("login.contentAccountMismatch")
+            : result.login_error
+            ? t("companyAccounts.registeredLoginRetry")
+            : "",
         );
         setPassword("");
         setConfirmPassword("");
@@ -406,16 +410,24 @@ export default function LoginPage() {
         replace: true,
       });
     } catch (err) {
+      // The company client may also use AUTH_FAILED for other HTTP errors.
+      const invalidCredentials =
+        !registerMode &&
+        err instanceof Error &&
+        err.message.startsWith("Request failed: 401 ") &&
+        parseApiError(err)?.code === "AUTH_FAILED";
       message.error(
-        apiErrorMessage(
-          err,
-          t(
-            registerMode
-              ? "companyAccounts.registrationFailed"
-              : "login.failed",
-          ),
-          t,
-        ),
+        invalidCredentials
+          ? t("login.invalidCredentials")
+          : apiErrorMessage(
+              err,
+              t(
+                registerMode
+                  ? "companyAccounts.registrationFailed"
+                  : "login.failed",
+              ),
+              t,
+            ),
       );
       resetCaptcha();
     } finally {

@@ -35,6 +35,19 @@ class HistoryArchive:
         self.trajectory_errors: set[str] = set()
         self._turn_lock = threading.RLock()
 
+    def interrupted_turn(self, agent_id: str, thread_id: str) -> tuple[str, str] | None:
+        """Read only a stopped or orphaned turn, never one still writing history."""
+        with self._turn_lock:
+            try:
+                turn = self.store.turn(thread_id)
+            except FileNotFoundError:
+                return None
+            if not turn or turn["agent_id"] != agent_id or turn["id"] in self._owned_turns:
+                return None
+            if turn["status"] not in ("active", "interrupted", "failed", "paused"):
+                return None
+            return str(turn["id"]), str(turn["status"])
+
     def event_head(self, thread_id: str) -> int:
         rows = self.events.list_before(thread_id, before_seq=None, limit=1, kinds=None)
         return rows[-1].seq if rows else 0

@@ -87,6 +87,12 @@ func desktopText(locale Locale, key string, args ...any) string {
 }
 
 func lookupDesktopCopy(locale Locale, key string) string {
+	if freshCompanyProfile() {
+		if msg, ok := desktopCopy[LocaleZH][key]; ok {
+			return msg
+		}
+		return "请检查桌面程序设置。"
+	}
 	if msgs := desktopCopy[locale]; msgs != nil {
 		if msg, ok := msgs[key]; ok {
 			return msg

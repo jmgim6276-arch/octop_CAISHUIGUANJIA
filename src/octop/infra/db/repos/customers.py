@@ -92,6 +92,44 @@ class CustomerRepo:
         assert result is not None
         return result
 
+    def transfer_private_report(self, user_id: int, item_id: str, customer_id: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE customer_archive_links SET customer_id=?,updated_at=? "
+                "WHERE user_id=? AND archive_item_id=? AND deleted_at IS NULL",
+                (customer_id, now_ts(), user_id, item_id),
+            )
+
+    def save_private_report(
+        self, user_id: int, customer_id: str, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Save an immutable local report and its customer link in one transaction."""
+        item_id, link_id, ts = new_ulid(), new_ulid(), now_ts()
+        with self.db.transaction() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM customers WHERE user_id=? AND customer_id=? AND deleted_at IS NULL",
+                (user_id, customer_id),
+            ).fetchone():
+                raise ValueError("unknown_customer")
+            conn.execute(
+                "INSERT INTO customer_archive_items "
+                "(archive_item_id,user_id,source_key,payload,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                (
+                    item_id,
+                    user_id,
+                    f"local-report:{item_id}",
+                    json.dumps(data, ensure_ascii=False),
+                    ts,
+                    ts,
+                ),
+            )
+            conn.execute(
+                "INSERT INTO customer_archive_links "
+                "(archive_link_id,user_id,customer_id,archive_item_id,payload,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                (link_id, user_id, customer_id, item_id, '{"manual":true,"excerpt":""}', ts, ts),
+            )
+        return {"id": item_id, "created_at": ts, "customer_id": customer_id}
+
     def update(
         self, kind: str, user_id: int, public_id: str, payload: dict[str, Any], **columns: Any
     ) -> dict[str, Any]:

@@ -70,7 +70,12 @@ portable_zip="${REPO_ROOT}/desktop/portable/release/$(portable_zip_basename "$pl
 
 echo "[desktop-release] platform=${plat}"
 echo "[desktop-release] building Dashboard"
-make -C "$REPO_ROOT" build-frontend
+profile_generation="${KXCZ_COMPANY_PROFILE_GENERATION:-}"
+if [[ "$profile_generation" == v2 ]]; then
+  make -C "$REPO_ROOT" build-frontend DASHBOARD_BUILD=build:customer-zh
+else
+  make -C "$REPO_ROOT" build-frontend
+fi
 
 if [[ "$reuse_portable" == 1 && -f "$portable_zip" ]]; then
   echo "[desktop-release] reusing ${portable_zip}"
@@ -103,7 +108,7 @@ PYTHONNOUSERSITE=1 "$portable_python" \
 
 # Derive the native profile from the ZIP we actually embed, including when
 # --reuse-portable is used. A company ZIP must never become a generic shell.
-profile_args=(--archive "$portable_zip" --platform "$plat")
+profile_args=(--archive "$portable_zip" --platform "$plat" --generation "$profile_generation")
 if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" ]]; then
   profile_args+=(--require-company)
 fi
@@ -114,11 +119,20 @@ if [[ -n "$company_url" && "$plat" != windows-* ]]; then
   exit 1
 fi
 
+if [[ -n "$profile_generation" && ( "$profile_generation" != v2 || -z "$company_url" ) ]]; then
+  echo "profile generation v2 requires a company desktop" >&2
+  exit 1
+fi
+
+if [[ "$profile_generation" == v2 ]]; then
+  "$portable_python" -I "${REPO_ROOT}/desktop/portable/voice_bundle.py" --verify "$portable_zip"
+fi
+
 echo "[desktop-release] packaging Wails application"
 (
   cd "${REPO_ROOT}/desktop/src"
   wails3 task package "ARCH=${arch}" "PORTABLE_ZIP=${portable_zip}" "VERSION=${ver}" \
-    "COMPANY_ACCOUNT_URL=${company_url}"
+    "COMPANY_ACCOUNT_URL=${company_url}" "COMPANY_PROFILE_GENERATION=${profile_generation}"
 )
 
 output="${REPO_ROOT}/desktop/src/bin/$(desktop_pkg_basename "$plat")"

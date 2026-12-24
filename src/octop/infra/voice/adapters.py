@@ -32,6 +32,7 @@ _ui_locale: ContextVar[str | None] = ContextVar("voice_ui_locale", default=None)
 class STTResult:
     text: str
     confidence: float | None = None
+    local_engine: str | None = None
 
 
 class BrowserOnlyError(Exception):
