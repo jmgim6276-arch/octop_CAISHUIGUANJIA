@@ -17,12 +17,6 @@ def _preprocess(tmp_path: Path, *defines: str) -> subprocess.CompletedProcess[st
     compiler = shutil.which("makensis") or str(ROOT / ".tools/nsis-3.13/makensis.exe")
     if not Path(compiler).is_file():
         pytest.skip("NSIS is required to preprocess the uninstaller macro")
-    script = tmp_path / "probe.nsi"
-    script.write_text(
-        f'Unicode true\n!include "{NSIS / "wails_tools.nsh"}"\n'
-        "Var UpdateBackup\nSection\n!insertmacro wails.writeUninstaller\nSectionEnd\n",
-        encoding="utf-8",
-    )
     return subprocess.run(
         [
             compiler,
@@ -33,7 +27,7 @@ def _preprocess(tmp_path: Path, *defines: str) -> subprocess.CompletedProcess[st
             "/OUTPUTCHARSET",
             "UTF8",
             *(f"/D{flag}" for flag in defines),
-            str(script),
+            str(NSIS / "project.nsi"),
         ],
         cwd=tmp_path,
         capture_output=True,
@@ -67,7 +61,10 @@ def test_customer_size_uses_expanded_bytes_plus_program(
     code = result.stdout.replace("`", '"')
     assert f'StrCpy $0 "{expected}"' in code
     assert "GetSize" not in code and "/S=0K" not in code
-    assert "estimated-size.ps1" not in code and str(tmp_path) not in code
+    assert "estimated-size.ps1" not in code
+    assert str(tmp_path) not in code[code.index("WriteUninstaller") :]
+    assert code.count(f"AddSize {expected}") == 1
+    assert 'DirText "建议安装盘至少留出 4 GB' in code
     assert "ReadRegDWORD $1 HKCU" in code and "WriteRegDWORD HKCU" in code
     assert 'StrCmp "$UpdateBackup" ""' in code and "IfErrors" in code
     assert r'IfFileExists "$INSTDIR\$UpdateBackup\KXCZ.exe"' in code
@@ -96,6 +93,7 @@ def test_other_builds_keep_size_fallback(tmp_path: Path, defines: list[str], hiv
     result = _preprocess(tmp_path, *defines)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "/S=0K" in result.stdout and f"WriteRegDWORD {hive}" in result.stdout
+    assert "AddSize" not in result.stdout and "建议安装盘" not in result.stdout
 
 
 def test_corrupt_runtime_rejected_during_size_estimate(tmp_path: Path) -> None:

@@ -63,6 +63,9 @@ ManifestDPIAware true
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
 !insertmacro MUI_PAGE_WELCOME
+!ifdef KXCZ_PACKAGE_KIB
+    !define MUI_DIRECTORYPAGE_TEXT_TOP "建议安装盘至少留出 4 GB 供解压和准备内容使用。系统临时目录所在的磁盘也需要可用空间。"
+!endif
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -199,6 +202,10 @@ FunctionEnd
 
 Section
     !insertmacro wails.setShellContext
+    !ifdef KXCZ_PACKAGE_KIB
+        ; The archive and expanded runtime coexist on the target drive during setup.
+        AddSize ${KXCZ_PACKAGE_KIB}
+    !endif
 
     ${GetParameters} $R0
     ClearErrors
