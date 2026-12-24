@@ -295,6 +295,22 @@ func bundledPortableZip() (string, error) {
 }
 
 func unzipGreen(zipPath, dest string, inventory map[string]string) error {
+	if runtime.GOOS == "windows" && inventory != nil {
+		f, err := os.Open(zipPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		r, err := zip.NewReader(&runtimeZipSource{src: f}, info.Size())
+		if err != nil {
+			return err
+		}
+		return unzipGreenFiles(r.File, dest, inventory)
+	}
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
@@ -304,9 +320,14 @@ func unzipGreen(zipPath, dest string, inventory map[string]string) error {
 }
 
 func unzipGreenFiles(files []*zip.File, dest string, inventory map[string]string) error {
-	_ = os.RemoveAll(dest)
+	if err := os.RemoveAll(dest); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" && inventory != nil {
+		return extractInstalledFiles(files, dest, inventory)
 	}
 	buffer := make([]byte, 32*1024)
 	// Zip root is Octop-<plat>/… — strip that prefix.

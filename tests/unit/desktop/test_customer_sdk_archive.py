@@ -1,4 +1,4 @@
-"""Windows customer media keeps Feishu importable without unpacking thousands of files."""
+"""Windows customer media keeps SDKs importable without unpacking thousands of files."""
 
 import io
 import runpy
@@ -75,3 +75,51 @@ def test_customer_skips_rebuildable_sdk_caches_and_preserves_metadata(tmp_path):
         with ZipFile(io.BytesIO(z.read(f"{tree.name}/packages/kxcz-feishu.zip"))) as inner:
             assert inner.namelist() == ["lark_oapi/__init__.py"]
             assert inner.read("lark_oapi/__init__.py") == b"SDK = 1"
+
+
+def test_model_sdks_keep_namespace_packages_and_distribution_notices(tmp_path):
+    tree = tmp_path / "KXCZ-windows-amd64"
+    packages = tree / "packages"
+    for name in ("openai", "anthropic"):
+        pkg = packages / name
+        (pkg / "_decoders").mkdir(parents=True)
+        (pkg / "__init__.py").write_bytes(b"from ._decoders.events import VALUE\n")
+        (pkg / "_decoders/events.py").write_bytes(b"VALUE = 'offline'")
+        (pkg / "py.typed").touch()
+        (pkg / "docs.md").write_text("说明", encoding="utf-8")
+        metadata = packages / f"{name}-1.dist-info"
+        metadata.mkdir()
+        (metadata / "LICENSE").write_bytes(b"notice")
+
+    target = tmp_path / "test.zip"
+    archive["create_archive"](target, tree, bundle_models=True)
+    destination = tmp_path / "安装 目录"
+    with ZipFile(target) as outer:
+        for name in ("openai", "anthropic"):
+            assert not any(f"/packages/{name}/" in member for member in outer.namelist())
+            assert outer.read(f"{tree.name}/packages/{name}-1.dist-info/LICENSE") == b"notice"
+        outer.extractall(destination)
+    relocated = destination / tree.name / "packages"
+    with ZipFile(relocated / "kxcz-models.zip") as libs:
+        assert libs.read("openai/docs.md").decode("utf-8") == "说明"
+        assert libs.read("anthropic/py.typed") == b""
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            "import site,sys;site.addsitedir(sys.argv[1]);import openai,anthropic;"
+            "assert openai.VALUE==anthropic.VALUE=='offline';"
+            "assert all('kxcz-models.zip' in m.__file__ for m in (openai,anthropic))",
+            str(relocated),
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("unexpected", ["native.pyd", "data.json", "lib/../other.py", "orphan.pyc"])
+def test_model_sdks_require_review_of_new_files(unexpected):
+    inputs = {"openai/__init__.py": b"", "anthropic/__init__.py": b"", f"openai/{unexpected}": b""}
+    with ZipFile(io.BytesIO(), "w") as outer, pytest.raises(ValueError, match="model SDK"):
+        archive["write_model_sdks"](outer, "packages", inputs)

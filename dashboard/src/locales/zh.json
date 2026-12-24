@@ -1615,6 +1615,12 @@
     "openNativeFile": "用本机应用打开",
     "previewFile": "预览",
     "downloadFile": "下载",
+    "readingEdition": "阅读版",
+    "downloadReading": "下载 HTML",
+    "readingLoading": "正在打开阅读版",
+    "readingUnavailable": "阅读版暂时无法打开，请重试或下载原件",
+    "readingSaveFailed": "阅读版下载失败，请重试",
+    "readingBrowserHint": "请用系统浏览器登录后下载 HTML 阅读版",
     "sharedExpert": {
       "banner": "共享专家 · 由 {{name}} 提供",
       "flag": "共享"

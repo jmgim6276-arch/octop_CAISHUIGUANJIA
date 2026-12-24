@@ -23,3 +23,24 @@ assert "ldap3" not in sys.modules
         ],
         check=True,
     )
+
+
+def test_history_recording_does_not_start_the_gateway_or_model_stack() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from octop.infra.history.recorder import RecordingTracker
+
+assert not {"octop_gateway", "octop_harness", "deepagents"} & set(sys.modules)
+from octop.infra.gateway.process import harness_workspace_for_agent
+from octop.infra.gateway.process.message_keys import parse_checkpoint_ts_ms
+assert callable(harness_workspace_for_agent)
+assert parse_checkpoint_ts_ms(42) == 42000
+assert "octop_harness" not in sys.modules
+""",
+        ],
+        check=True,
+    )
