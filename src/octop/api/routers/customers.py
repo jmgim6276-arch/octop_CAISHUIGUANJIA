@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
 from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, Response
@@ -142,7 +143,7 @@ async def items(
     user: Any = Depends(current_user),
     svc: CustomerArchive = Depends(archive),
 ) -> list[dict[str, Any]]:
-    return svc.items(user.id, cid=customer_id, query=q)
+    return svc.items(user.id, cid=customer_id, query=q, include_native=True)
 
 
 @router.get("/customers/{customer_id}/context", summary="Search only the selected customer archive")
@@ -159,7 +160,7 @@ async def context(
 async def inbox(
     q: str = "", user: Any = Depends(current_user), svc: CustomerArchive = Depends(archive)
 ) -> list[dict[str, Any]]:
-    return svc.items(user.id, inbox=True, query=q)
+    return svc.items(user.id, inbox=True, query=q, include_native=True)
 
 
 @router.patch(
@@ -190,13 +191,27 @@ async def exclude(
 @router.get(
     "/customer-archive/items/{item_id}/content", summary="Open an independent original snapshot"
 )
-async def content(
+def content(
     item_id: str,
     download: bool = False,
     user: Any = Depends(current_user),
     svc: CustomerArchive = Depends(archive),
-) -> FileResponse:
+) -> Response:
     path, row = svc.blob_path(user.id, item_id)
+    if row.get("native_report"):
+        from octop.infra.taxdesk.archive import download as report_bytes
+
+        return Response(
+            report_bytes(svc, user.id, row),
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": "attachment; filename*=utf-8''"
+                + quote(row["filename"], safe=""),
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "sandbox",
+            },
+        )
     active_format = path.suffix.lower() in {".html", ".htm", ".svg", ".xml", ".xhtml"}
     return FileResponse(
         path,
@@ -253,8 +268,10 @@ async def trash(
 async def original_item(
     item_id: str, user: Any = Depends(current_user), svc: CustomerArchive = Depends(archive)
 ) -> dict[str, Any]:
-    svc.require("items", user.id, item_id)
-    return next(r for r in svc.items(user.id) if r["id"] == item_id)
+    item = next((r for r in svc.items(user.id, include_native=True) if r["id"] == item_id), None)
+    if item is None:
+        raise OctopError(ErrorCode.NOT_FOUND, "resource not found", status=404)
+    return item
 
 
 @router.delete(

@@ -3,6 +3,7 @@ import { Navigate, useLocation } from "react-router-dom";
 
 // Lazy-loaded pages — Common
 const ExpertsPage = lazy(() => import("../pages/Experts"));
+const TaxDesk = lazy(() => import("../pages/TaxDesk"));
 const CustomersPage = lazy(() => import("../pages/Customers"));
 const CronJobsPage = lazy(() => import("../pages/Control/CronJobs"));
 const ConnectorsPage = lazy(() => import("../pages/Agent/Connectors"));
@@ -52,6 +53,7 @@ export const pathToKey: Record<string, string> = {
   // Common
   "/experts": "experts",
   "/customers": "customers",
+  "/tax-desk": "tax-desk",
   "/tasks": "tasks",
   "/connectors": "connectors",
   "/skill-packages": "skill-packages",
@@ -154,6 +156,7 @@ export const routeConfigs: RouteConfig[] = [
   // Common
   { path: "/experts", element: <ExpertsPage /> },
   { path: "/customers", element: <CustomersPage /> },
+  { path: "/tax-desk", element: <TaxDesk /> },
   { path: "/customers/:customerId", element: <CustomersPage /> },
   { path: "/tasks", element: <CronJobsPage /> },
   { path: "/connectors", element: <ConnectorsPage /> },

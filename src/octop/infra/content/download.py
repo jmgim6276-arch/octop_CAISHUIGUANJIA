@@ -11,8 +11,9 @@ from octop.infra.company_accounts.client import CompanyClient
 from octop.infra.errors import ErrorCode, OctopError
 
 from .catalog import ContentError, canonical_json, parse_json
+from .changes import ContentChanges, SignedChanges
 from .client import ReleaseCache
-from .release import VerifiedRelease, verify_descriptor, version_tuple
+from .release import MAX_MANIFEST_BYTES, VerifiedRelease, verify_descriptor, version_tuple
 
 
 class ContentDownload:
@@ -106,6 +107,21 @@ class ContentDownload:
         return await asyncio.to_thread(
             self.cache.stage, payload, canonical_json(release["signature"])
         )
+
+    async def changes(
+        self, user_id: int, session: str, installed: str | None, version: str
+    ) -> ContentChanges:
+        target = version_tuple(version)
+        path = "changes?version=" + version
+        if installed is not None:
+            if version_tuple(installed) >= target:
+                raise ContentError("comparison requires a newer version")
+            path += "&from_version=" + installed
+        data = await self._request(user_id, session, path, limit=MAX_MANIFEST_BYTES)
+        result = SignedChanges.model_validate(parse_json(data)).verify(self.cache.trusted_keys)
+        if (result.from_version, result.to_version) != (installed, version):
+            raise ContentError("content comparison versions changed; check again")
+        return result
 
     async def history(self, user_id: int, session: str, before: str) -> dict[str, Any]:
         boundary = version_tuple(before)

@@ -160,7 +160,7 @@ def _probe(
 
 def capabilities(*, probe_timeout: int = 30, report_path: Path | None = None) -> set[str]:
     report: list[dict[str, Any]] = []
-    result = {"company-content-v1"}
+    result = {"company-content-v1", "taxdesk-v1", "opportunity-expert-v1"}
     if _probe(
         [sys.executable, "-I", "-X", "utf8", "-c", _PYTHON_PROBE, *_PYTHON_MODULES.split()],
         None,

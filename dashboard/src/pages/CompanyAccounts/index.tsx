@@ -10,6 +10,7 @@ import {
   Skeleton,
   Tabs,
   Tag,
+  Typography,
 } from "antd";
 import { ArrowLeft, LogOut, Plus, RefreshCw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -595,6 +596,22 @@ export default function CompanyAccountsPage() {
                                           </strong>
                                           <div className={styles.memberMeta}>
                                             <span>{m.username}</span>
+                                            <Typography.Text
+                                              type="secondary"
+                                              title={
+                                                account.account_id +
+                                                ":" +
+                                                m.member_id
+                                              }
+                                              copyable={{
+                                                text:
+                                                  account.account_id +
+                                                  ":" +
+                                                  m.member_id,
+                                              }}
+                                            >
+                                              {t("taxDesk.bindingId")}
+                                            </Typography.Text>
                                             <Tag>
                                               {t(`companyAccounts.${m.kind}`)}
                                             </Tag>

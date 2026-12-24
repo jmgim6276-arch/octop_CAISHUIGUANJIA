@@ -4,6 +4,31 @@
    + 专家市场 (SkillHub skillset grid).
    ================================================================ */
 
+@media (max-width: 767px) {
+  .catalogTabs {
+    :global(.octop-tabs-nav-list),
+    :global(.ant-tabs-nav-list) {
+      width: 100%;
+      justify-content: space-between;
+    }
+
+    [role="tab"] > span {
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      font-size: 14px;
+    }
+
+    .teamsLabel {
+      grid-area: 2 / 1 / 3 / 3;
+    }
+
+    .tabBetaBadge {
+      grid-area: 1 / 2;
+    }
+  }
+}
+
 .tabBetaBadge {
   display: inline-flex;
   align-items: center;

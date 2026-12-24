@@ -78,13 +78,34 @@ class SharedResources:
             relative = self.relative(key)
             state = self.data()
             deleted = set(state.get("deleted", []))
+            count = len(deleted)
             deleted.update(
                 path
                 for path in state.get("files", {})
                 if path == relative or path.startswith(relative.rstrip("/") + "/")
             )
+            if len(deleted) == count:
+                return
             atomic_json(self.path, {**state, "deleted": sorted(deleted)})
             self._stamp = None
+
+    def hide_shared_files(self, files: dict[str, str]) -> set[str]:
+        """Mask exact public files in one write. Leave private paths to the backend."""
+        with self._lock:
+            state = self.data()
+            deleted = set(state.get("deleted", []))
+            hidden = {
+                logical: key
+                for logical, key in files.items()
+                if key in state.get("files", {})
+                and key not in deleted
+                and not self.private_path(key).exists()
+            }
+            if hidden:
+                deleted.update(hidden.values())
+                atomic_json(self.path, {**state, "deleted": sorted(deleted)})
+                self._stamp = None
+            return set(hidden)
 
     def materialize(self, key: str | None = None) -> None:
         """Copy only the requested subtree; private edits always take precedence."""

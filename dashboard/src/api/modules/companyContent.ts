@@ -1,4 +1,5 @@
 import { request } from "../request";
+import type { ContentItemChange } from "./contentUpdates";
 
 export interface ContentSkill {
   id: string;
@@ -69,6 +70,7 @@ export interface ContentOverview {
   receipts: ContentReceipt[];
 }
 export interface ContentPreview {
+  items?: ContentItemChange[];
   version: string;
   previous_version: string | null;
   skills: number;
