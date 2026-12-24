@@ -361,11 +361,14 @@ def test_denied_source_acl_rebuilds_user_cache_in_chinese_path(source, tmp_path)
     envelope = (original / "release.json").read_bytes()
     private = tmp_path / "业务资料.txt"
     private.write_text("个人业务", encoding="utf8")
-    target = str(original / "source")
-    subprocess.run(["icacls", target, "/deny", f"*{sid}:(RA,RD)"], check=True)
+    target = original / "source"
+    # Some Windows runners can still list denied directories. Deny access to
+    # their files as well and require a real failure on the cache's read path.
+    subprocess.run(["icacls", target, "/deny", f"*{sid}:(OI)(CI)(RA,RD)"], check=True)
     try:
         with pytest.raises(PermissionError):
-            list((original / "source").iterdir())
+            list(target.iterdir())
+            (target / "catalog.json").read_bytes()
         store.stage(payload, envelope)
         assert store.release_root(verified.catalog.version) != original
         assert store.load(verified.catalog.version).catalog == verified.catalog
