@@ -98,8 +98,89 @@ describe("tax desk", () => {
         screen.getByRole("button", { name: "taxDesk." + key }),
       ).toBeVisible();
     }
+    expect(screen.queryByText("taxDesk.nativeFallback")).toBeNull();
+    expect(screen.queryByText("taxDesk.nativeCheckFailed")).toBeNull();
     click("reports");
     expect(await screen.findByText("taxDesk.noReports")).toBeVisible();
+  }, 20000);
+  it.each([
+    ["offline", "taxDesk.nativeCheckFailed"],
+    ["missing", "taxDesk.nativeFallback"],
+  ])(
+    "explains the desktop fallback on %s and retries the full view",
+    async (reason, message) => {
+      vi.stubGlobal("_wails", { invoke: vi.fn() });
+      let checks = 0;
+      vi.mocked(request).mockImplementation(async (path) => {
+        if (path.endsWith("/status")) {
+          if (++checks === 1) {
+            if (reason === "offline") throw new Error("offline");
+            return { native: false, calculator: true };
+          }
+          return { native: true };
+        }
+        if (path.endsWith("/catalog")) return { scenarios: [] };
+        return [];
+      });
+      try {
+        render(
+          <MemoryRouter initialEntries={["/tax-desk"]}>
+            <TaxDesk />
+          </MemoryRouter>,
+        );
+        expect(await screen.findByText(message)).toBeVisible();
+        expect(screen.queryByTestId("advisor-surface")).toBeNull();
+        expect(screen.getByText("taxDesk.reports")).toBeVisible();
+        click("retry");
+        expect(await screen.findByTestId("advisor-surface")).toBeVisible();
+        expect(screen.queryByText(message)).toBeNull();
+        expect(checks).toBe(2);
+        // No injected host key means no mount or authorization request.
+        expect(
+          vi
+            .mocked(request)
+            .mock.calls.some(([path]) => path.includes("/embedded")),
+        ).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+    20000,
+  );
+  it("preserves the customer's report view when native support returns", async () => {
+    vi.stubGlobal("_wails", { invoke: vi.fn() });
+    let checks = 0;
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path.endsWith("/status")) return { native: ++checks > 1 };
+      if (path === "/customers") return [{ id: "c1", name: "Example" }];
+      return [];
+    });
+    try {
+      render(
+        <MemoryRouter initialEntries={["/tax-desk?tab=reports&customer=c1"]}>
+          <TaxDesk />
+        </MemoryRouter>,
+      );
+      expect(await screen.findByText("taxDesk.nativeFallback")).toBeVisible();
+      expect(await screen.findByText("taxDesk.noReports")).toBeVisible();
+      click("retry");
+      expect(
+        await screen.findByRole("button", { name: "taxDesk.connected" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByRole("button", { name: "taxDesk.reports" }),
+      ).toHaveAttribute("aria-current", "page");
+      expect(screen.queryByTestId("advisor-surface")).toBeNull();
+      const paths = vi.mocked(request).mock.calls.map(([path]) => path);
+      expect(paths.filter((path) => path === "/customers")).toHaveLength(1);
+      expect(
+        paths.filter(
+          (path) => path === "/tax-desk/advisor/reports?customer_id=c1",
+        ),
+      ).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   }, 20000);
   it("mounts only in the desktop, reuses the surface and never launches a second app", async () => {
     vi.mocked(request).mockImplementation(async (path) => {

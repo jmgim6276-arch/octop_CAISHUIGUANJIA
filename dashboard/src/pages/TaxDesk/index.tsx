@@ -51,7 +51,10 @@ function AdvisorDesk() {
   const cid = params.get("customer") || "";
   const tab = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "smart-tax";
   const [status, setStatus] = useState<AdvisorStatus | null>();
-  const native = isDesktopShell() && !!status?.native;
+  const desktop = isDesktopShell();
+  const [probe, setProbe] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const native = desktop && !!status?.native;
   const original = native && !params.has("tab") && !cid;
   const [visited, setVisited] = useState(false);
   const [nativeCustomer, setNativeCustomer] = useState("");
@@ -78,7 +81,16 @@ function AdvisorDesk() {
       })
       .catch(() => {
         if (active) setStatus(null);
+      })
+      .finally(() => {
+        if (active) setChecking(false);
       });
+    return () => {
+      active = false;
+    };
+  }, [probe]);
+  useEffect(() => {
+    let active = true;
     customersApi
       .list()
       .then((items) => {
@@ -123,9 +135,35 @@ function AdvisorDesk() {
       setSaving(false);
     }
   }
-  if (isDesktopShell() && status === undefined) return <Spin />;
+  if (desktop && status === undefined) return <Spin />;
   return (
     <div className={styles.workspace}>
+      {desktop && !native && (
+        <Alert
+          banner
+          type="warning"
+          showIcon
+          className={styles.fallback}
+          style={{ paddingRight: chromeEndPadValue(16) }}
+          message={t(
+            status === null
+              ? "taxDesk.nativeCheckFailed"
+              : "taxDesk.nativeFallback",
+          )}
+          action={
+            <Button
+              size="small"
+              loading={checking}
+              onClick={() => {
+                setChecking(true);
+                setProbe((n) => n + 1);
+              }}
+            >
+              {t("taxDesk.retry")}
+            </Button>
+          }
+        />
+      )}
       {native && (
         <div
           className={styles.switcher + " " + DESKTOP_DRAG_REGION_CLASS}
@@ -332,11 +370,13 @@ function AdvisorDesk() {
                           ? "taxDesk.loadError"
                           : "taxDesk.calculatorUnavailable",
                       )}
-                      description={t(
-                        status?.native
-                          ? "taxDesk.nativeHint"
-                          : "taxDesk.nativeUnavailable",
-                      )}
+                      description={
+                        native
+                          ? t("taxDesk.nativeHint")
+                          : !desktop
+                          ? t("taxDesk.nativeUnavailable")
+                          : undefined
+                      }
                       action={
                         <Button onClick={() => change("annual")}>
                           {t("taxDesk.annual")}
@@ -358,11 +398,13 @@ function AdvisorDesk() {
                           ? "taxDesk.loadError"
                           : "taxDesk.unavailable",
                       )}
-                      description={t(
-                        status?.native
-                          ? "taxDesk.nativeHint"
-                          : "taxDesk.nativeUnavailable",
-                      )}
+                      description={
+                        native
+                          ? t("taxDesk.nativeHint")
+                          : !desktop
+                          ? t("taxDesk.nativeUnavailable")
+                          : undefined
+                      }
                     />
                   ))}
               </div>

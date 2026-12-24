@@ -7532,6 +7532,8 @@
     "title": "税参谋2.0",
     "navigation": "税参谋功能",
     "search": "搜索算税场景",
+    "nativeFallback": "完整税参谋暂不可用，当前显示「客户与专家」。",
+    "nativeCheckFailed": "未能检查完整税参谋状态，当前显示「客户与专家」。",
     "nativeHint": "请切换到「完整税参谋」使用原版功能。",
     "nativeUnavailable": "请在已安装税参谋组件的 Windows 客户端内使用完整功能。",
     "openFailed": "税参谋未能载入。请重试，或切换到「客户与专家」。",

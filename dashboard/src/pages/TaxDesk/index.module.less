@@ -457,16 +457,22 @@
   }
 }
 
+.fallback {
+  flex: none;
+  --wails-draggable: no-drag;
+}
 .switcher {
   display: flex;
   align-items: center;
-  flex: 0 0 40px;
+  flex: none;
+  min-height: 40px;
   gap: 4px;
   flex-wrap: wrap;
   padding: 4px 12px;
   background: var(--fn-bg-container, #fff);
   border-bottom: 1px solid #dce6f2;
   > button {
+    --wails-draggable: no-drag;
     font: inherit;
     font-size: 13px;
     font-weight: 500;

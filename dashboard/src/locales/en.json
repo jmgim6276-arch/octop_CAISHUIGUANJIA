@@ -7532,6 +7532,8 @@
     "title": "税参谋2.0",
     "navigation": "Tax Advisor navigation",
     "search": "Search tax scenarios",
+    "nativeFallback": "Full Tax Advisor is unavailable. Showing Customers and experts.",
+    "nativeCheckFailed": "Could not check Full Tax Advisor. Showing Customers and experts.",
     "nativeHint": "Switch to Full Tax Advisor for the original tools.",
     "nativeUnavailable": "Full Tax Advisor requires the Windows desktop with the embedded component.",
     "openFailed": "Unable to load Tax Advisor. Retry or switch to Customers and experts.",
