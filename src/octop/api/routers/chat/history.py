@@ -9,6 +9,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -30,6 +31,7 @@ from octop.infra.agents.threads.context_breakdown import SEGMENT_KEYS, compute_c
 from octop.infra.agents.threads.deliverables import DOCUMENT_TYPES, TurnDeliverables
 from octop.infra.agents.threads.delivery_page import delivery_page
 from octop.infra.agents.threads.fork import fork_dashboard_thread
+from octop.infra.agents.threads.reading import READING_POLICY
 from octop.infra.agents.workspace.dir import agent_facing_workspace_dir_from_config
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.hitl.coordinator import HitlStreamContext, pending_hitl_payload
@@ -146,6 +148,39 @@ def download_deliverable(
         path,
         filename=name,
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
+@router.get(
+    "/agents/{agent_id}/threads/{thread_id}/deliverables/{item}/reading",
+    summary="Download the private HTML reading copy of a file version",
+    response_class=Response,
+    responses={
+        200: {"content": {"text/html": {}}},
+        404: {"description": "File version not available"},
+    },
+)
+def download_reading(
+    agent_id: str,
+    thread_id: str,
+    item: str,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> Response:
+    _require_thread(server, agent_id, thread_id, user, None)
+    result = TurnDeliverables(server.services.paths.root, thread_id).reading(item)
+    if result is None:
+        raise HTTPException(404, "文件暂时无法打开")
+    name, data = result
+    return Response(
+        data,
+        media_type="text/html",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+            "Content-Security-Policy": "sandbox; " + READING_POLICY,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

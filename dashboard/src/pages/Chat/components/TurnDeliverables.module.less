@@ -40,3 +40,32 @@
   max-height: 70vh;
   overflow: auto;
 }
+.readingTitle {
+  display: block;
+  padding-inline-end: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.reading {
+  display: block;
+  width: 100%;
+  height: min(76vh, 900px);
+  height: min(76dvh, 900px, calc(100dvh - 156px));
+  border: 0;
+}
+.readingLoading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 160px;
+}
+@media (max-width: 600px) {
+  .actions {
+    width: 100%;
+    :global(.ant-btn) {
+      min-height: 36px;
+    }
+  }
+}

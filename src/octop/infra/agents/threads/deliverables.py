@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shlex
@@ -14,6 +15,9 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from octop.infra.agents.threads.business_tables import TableMismatch, review_snapshot
+from octop.infra.agents.threads.reading import render_reading
+
+logger = logging.getLogger(__name__)
 
 DOCUMENT_TYPES = frozenset(
     {".csv", ".xlsx", ".docx", ".pptx", ".pdf", ".md", ".txt", ".json", ".png", ".jpg", ".jpeg"}
@@ -330,6 +334,17 @@ class TurnDeliverables:
             "kind": "created" if created else "updated",
             "digest": digest,
         }
+        # One receipt, one version. The derivative is private to this thread.
+        # Never grant native-open privileges to arbitrary model-generated HTML.
+        page = self._reading_path(entry)
+        if page is not None:
+            try:
+                rendered = render_reading(entry["name"], blob)
+                _atomic(page, rendered)
+                entry["reading_digest"] = hashlib.sha256(rendered).hexdigest()
+            except Exception:
+                # An unavailable preview must not cost the user the original file.
+                logger.warning("Could not prepare a reading copy for %s", entry["id"])
         _atomic(
             self.directory / "entries" / _key(call_id) / (entry["id"][32:] + ".json"),
             json.dumps(entry).encode(),
@@ -396,6 +411,45 @@ class TurnDeliverables:
     def get(self, item: str) -> tuple[str, Path] | None:
         result = self._read(item)
         return (result[0]["name"], result[1]) if result else None
+
+    def _reading_path(self, entry: dict[str, str]) -> Path | None:
+        folder = self.directory / "readings"
+        for directory in (self.directory.parent, self.directory, folder):
+            if directory.is_symlink() or directory.is_junction():
+                return None
+        # Keep the cache path shorter than the original object even in deep Windows profiles.
+        key = _key(entry["name"] + "\0" + entry["digest"])
+        return folder / ("v1-" + key + ".html")
+
+    def reading(self, item: str) -> tuple[str, bytes] | None:
+        """Resolve by the original receipt only, including pre-reading-version receipts."""
+        result = self._read(item)
+        if result is None:
+            return None
+        entry, blob, _ = result
+        try:
+            if _document_stamp(blob) != entry["digest"]:
+                return None
+        except OSError:
+            return None
+        name = Path(entry["name"]).stem[:180] + "-阅读版.html"
+        page = self._reading_path(entry)
+        expected = entry.get("reading_digest")
+        if page and isinstance(expected, str) and re.fullmatch(r"[a-f0-9]{64}", expected):
+            try:
+                info = page.lstat()
+                if (
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_nlink == 1
+                    and info.st_size <= 16 * 1024 * 1024
+                ):
+                    data = page.read_bytes()
+                    if hashlib.sha256(data).hexdigest() == expected:
+                        return name, data
+            except OSError:
+                pass
+        # Do not change a legacy receipt's modification time or trust a damaged copy.
+        return name, render_reading(entry["name"], blob)
 
     def versions(self) -> list[dict[str, Any]]:
         """Return only the public fields, never local paths, digests or tool arguments."""

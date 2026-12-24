@@ -1611,6 +1611,12 @@
     "openNativeFile": "Open in desktop app",
     "previewFile": "Preview",
     "downloadFile": "Download",
+    "readingEdition": "Reading view",
+    "downloadReading": "Download HTML",
+    "readingLoading": "Opening reading view",
+    "readingUnavailable": "Reading view is unavailable. Try again or download the original file.",
+    "readingSaveFailed": "Could not save the reading copy. Try again.",
+    "readingBrowserHint": "Sign in through your browser to download the HTML copy.",
     "sharedExpert": {
       "banner": "Shared expert · provided by {{name}}",
       "flag": "Shared"
