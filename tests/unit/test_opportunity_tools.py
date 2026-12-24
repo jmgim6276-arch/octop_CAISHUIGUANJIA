@@ -125,6 +125,164 @@ def test_private_template_scan_follow_and_rescan(local):
     assert ws.download_bytes(SOURCE) == raw
 
 
+def test_external_lookup_is_approved_scoped_and_joined_to_followups(local, monkeypatch):
+    from datetime import date
+
+    from octop.infra.connectors.crypto import encrypt_credentials
+    from octop.infra.opportunities.qcc_open import QccOpen
+
+    services, ws, tool = local
+    company = "虚构演示公司"
+    cid = CustomerArchive(services).create_customer(1, {"name": company})["id"]
+    request = {
+        "action": "public_changes",
+        "company": company,
+        "provider": "qcc-open",
+        "public_approved": True,
+        "confirmed": True,
+        "page_limit": 1,
+    }
+    assert needs_approval(SimpleNamespace(tool_call={"args": request}))
+    assert "error" in call(tool, request, cid)
+    repo = services.connector_repo
+    credentials = {"app_key": "dummyKey", "secret_key": "dummySecret"}
+    for uid in (2, 1):
+        key = f"id{uid}"
+        repo.create(
+            instance_id=key,
+            user_id=uid,
+            kind="qcc-open",
+            display_name="本机测试",
+            mcp_server_name=key,
+        )
+        repo.upsert_credentials(
+            instance_id=key, blob=encrypt_credentials(services.secret_repo, credentials)
+        )
+        if uid == 2:
+            services.user_repo.set_permissions(1, ["connectors"])
+            assert not call(tool, {"action": "public_sources"})["providers"]
+
+    calls = []
+    code = "91110105697678742F"
+
+    def profile(self, value):
+        calls.append(value)
+        return {
+            "Result": {"Name": company, "CreditCode": code, "Status": "存续", "Address": "原始地址"}
+        }
+
+    def changes(self, value, page):
+        calls.append((value, page))
+        return {
+            "Paging": {"PageSize": 10, "PageIndex": 1, "TotalRecords": 1},
+            "Result": [
+                {
+                    "ChangeDate": date.today().isoformat(),
+                    "ProjectName": "住所变更",
+                    "BeforeList": ["原始地址"],
+                    "AfterList": ["新址含敏感字段"],
+                }
+            ],
+        }
+
+    monkeypatch.setattr(QccOpen, "profile", profile)
+    monkeypatch.setattr(QccOpen, "changes", changes)
+    assert call(tool, {"action": "public_sources"})["providers"] == ["qcc-open"]
+    for invalid in (
+        {"company": "另一家企业"},
+        {"public_approved": False},
+        {"page_limit": 0},
+        {"confirmed": False},
+        {"provider": "qxy-open"},
+        {"company": code},
+    ):
+        assert "error" in call(tool, {**request, **invalid}, cid)
+    assert "error" in call(tool, request, cid, conversation_mode="ask")
+    assert not calls
+    result = call(tool, request, cid)
+    assert calls == [company, (code, 1)] and result["complete"] and result["saved"]
+    assert "原始地址" not in str(result) and "dummy" not in str(result) and code not in str(result)
+    (item,) = result["items"]
+    assert item["category"] == "注册地址" and item["question"]
+    assert "company" not in item and item["kind"] == "verification"
+    view = call(tool, {}, cid)
+    assert view["items"][0]["id"] == item["id"] and company not in str(view)
+    assert not call(tool, request)["saved"] and not call(tool, {})["items"]
+    services.user_repo.set_permissions(1, [])
+    assert "error" in call(tool, request, cid)
+    assert len(calls) == 4
+
+
+def test_public_changes_uses_only_approved_qixiangyun_business_routes(local, monkeypatch):
+    from datetime import date
+
+    from octop.infra.connectors.crypto import encrypt_credentials
+    from octop.infra.opportunities import qxy_open
+
+    services, _, tool = local
+    services.user_repo.set_permissions(1, ["connectors"])
+    repo = services.connector_repo
+    repo.create(
+        instance_id="qy", user_id=1, kind="qxy-open", display_name="商事", mcp_server_name="qy"
+    )
+    repo.upsert_credentials(
+        instance_id="qy",
+        blob=encrypt_credentials(
+            services.secret_repo, {"app_key": "public-test", "secret_key": "test-only"}
+        ),
+    )
+    company = "示例服务有限公司"
+    code = "91110105697678742F"
+    calls = []
+
+    def answer(endpoint, body, headers):
+        calls.append((endpoint, json.loads(body)))
+        if endpoint == "/v2/public/oauth2/login":
+            data = {"access_token": "testtoken", "expires_in": 3600000}
+        elif endpoint == "/v2/insight/info":
+            data = {"entityName": company, "creditCode": code, "registerDate": "2015-04-01"}
+        elif endpoint == "/v2/insight/alterInfo":
+            data = {
+                "page": {"pageSize": 10, "pageIndex": 1, "totalRecords": 1},
+                "list": [
+                    {
+                        "changeDate": date.today().isoformat(),
+                        "changeItem": "经营范围",
+                        "beforeContent": "旧业务",
+                        "afterContent": "含未验证的外部文字",
+                    }
+                ],
+            }
+        else:
+            raise AssertionError(endpoint)
+        return json.dumps({"success": True, "code": "2000", "data": data}).encode()
+
+    monkeypatch.setattr(qxy_open, "_cached", None)
+    monkeypatch.setattr(qxy_open, "_request", answer)
+    req = {
+        "action": "public_changes",
+        "provider": "qxy-open",
+        "company": company,
+        "confirmed": True,
+        "public_approved": True,
+        "page_limit": 1,
+    }
+    assert "error" in call(tool, {**req, "action": "public_search"})
+    assert not calls
+    report = call(tool, req)
+    assert report["complete"] and report["source"].startswith("企享云")
+    assert report["items"][0]["category"] == "经营范围"
+    assert report["registration_status"] == "未提供"
+    assert calls[1:] == [
+        ("/v2/insight/info", {"name": company}),
+        ("/v2/insight/alterInfo", {"creditCode": code, "pageIndex": "1", "pageSize": "10"}),
+    ]
+    assert not any(s in str(report) for s in ("testtoken", "外部文字", "旧业务", "test-only"))
+    services.thread_repo.update_composer("chat", hitl_policy=json.dumps({"mode": "allow_all"}))
+    assert "逐次审批" in call(tool, req)["error"]
+    assert len(calls) == 3
+
+
 def test_existing_desk_snapshots_are_owner_and_customer_scoped(local):
     services, ws, tool = local
     archive = CustomerArchive(services)

@@ -125,17 +125,28 @@ def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
     assets = {a.target: files[a.source] for a in owner.assets}
     prompts = json.loads(assets[".kxcz/manifest.json"])["quick_prompts"]
     assert [item["title"]["zh"] for item in prompts] == [
+        "查企业变更",
         "领取台账模板",
         "筛选尽调与代账商机",
         "查看跟进清单",
     ]
     guide = assets["AGENTS.md"].decode()
-    for action in ("template", "scan", "list", "follow"):
+    for action in (
+        "template",
+        "scan",
+        "list",
+        "follow",
+        "public_sources",
+        "public_search",
+        "public_changes",
+    ):
         assert f'action="{action}"' in guide
     assert "商机台账/台账.xlsx" in guide and "inbound/" not in guide
     assert "不要在对话中上传或粘贴" in guide
     assert "复扫会替换" in guide and "审批卡" in guide
     assert "confirmed=true" in guide and "authorized=true" in guide
+    assert "public_approved=true" in guide and "page_limit" in guide
+    assert "qxy-open" in guide and "qcc-open" in guide
 
 
 def test_harness_registers_private_tools_only_for_their_designated_experts(
@@ -196,7 +207,7 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
                 assert set(approval["allowed_decisions"]) == {"approve", "reject"}
                 from types import SimpleNamespace
 
-                for action in ("template", "scan", "follow"):
+                for action in ("template", "scan", "follow", "public_search", "public_changes"):
                     request = SimpleNamespace(
                         tool_call={"name": "manage_opportunities", "args": {"action": action}},
                         state={"action_review": {}},

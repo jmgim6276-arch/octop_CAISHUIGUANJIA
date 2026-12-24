@@ -287,6 +287,64 @@ async def test_shared_connector_is_visible_but_not_manageable_by_other_user(env)
     assert patched.status_code == 403
 
 
+async def test_private_lookup_credentials_stay_with_owner_and_out_of_mcp(env):
+    from octop.api.routers.connectors import _connector_service
+    from octop.infra.connectors.builder import build_mcp_server_configs_for_user
+
+    c, srv, admin, agent_id = env
+    owner = await create_user(c, admin, username="lookup_owner", permissions=["connectors"])
+    service = _connector_service(srv)
+    repo = srv.services.repos.connector_repo
+    base = "/api/connector-instances"
+    keys = {"app_key": "sample-application-key", "secret_key": "sample-secret-value"}
+    for kind in ("qcc-open", "qxy-open"):
+        payload = {"kind": kind, "credentials": keys, "display_name": kind}
+        for flag in ("shared", "default_open"):
+            denied = await c.post(base, headers=owner, json={**payload, flag: True})
+            assert denied.status_code == 400
+        created = await c.post(base, headers=owner, json=payload)
+        assert created.status_code == 201, created.text
+        instance = created.json()
+        iid = instance["instance_id"]
+        uid = instance["owner_user_id"]
+        name = instance["mcp_server_name"]
+        path = f"{base}/{iid}"
+        for flag in ("shared", "default_open"):
+            assert (await c.patch(path, headers=owner, json={flag: True})).status_code == 400
+        assert (await c.get(path, headers=admin)).status_code == 403
+        assert (await c.delete(path, headers=admin)).status_code == 403
+        assert (await c.get(base, headers=owner)).json() == []
+        listing = await c.get(base + "?include_private=true", headers=owner)
+        assert iid in {i["instance_id"] for i in listing.json()}
+        assert iid not in (await c.get(base + "?include_private=true", headers=admin)).text
+        detail = await c.get(path, headers=owner)
+        assert detail.json()["credentials_preview"] == {
+            "app_key_configured": True,
+            "secret_key_configured": True,
+        }
+        for value in keys.values():
+            assert value not in detail.text and value not in listing.text
+            assert value.encode() not in repo.get(iid).credential_blob
+        assert (await c.post(path + "/test", headers=owner)).json()["local_only"]
+        update = {"credentials": {"app_key": "", "secret_key": "replaced-secret"}}
+        assert (await c.patch(path, headers=owner, json=update)).status_code == 200
+        assert service.decrypt(iid)["app_key"] == keys["app_key"]
+        assert service.decrypt(iid)["secret_key"] == "replaced-secret"
+        assert name not in service.list_active_mcp_server_names(uid)
+        assert name not in service.list_default_open_mcp_server_names(uid)
+        assert name not in repo.list_active_mcp_server_names_for_user(uid)
+        assert name not in await service.mcp_configs_for_user(uid)
+        assert name not in build_mcp_server_configs_for_user(
+            svc=service,
+            connector_repo=repo,
+            user_id=uid,
+            agent_id=agent_id,
+            agent_user_id=uid,
+            config=srv.services.config,
+        )
+        assert (await c.delete(path, headers=owner)).status_code == 204
+
+
 async def test_chat_accepts_user_instance_mcp(env):
     c, _, auth, agent_id = env
     r = await c.post(

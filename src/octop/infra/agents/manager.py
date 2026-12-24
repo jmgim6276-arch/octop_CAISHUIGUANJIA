@@ -75,6 +75,7 @@ from octop.infra.connectors.builder import (
     gateway_mcp_server_names,
     inject_missing_gateway_tools,
 )
+from octop.infra.connectors.catalog import is_private_connector
 from octop.infra.connectors.service import ConnectorService
 from octop.infra.db.repos.audit import ACTOR_SYSTEM
 from octop.infra.errors import ErrorCode, OctopError
@@ -2234,7 +2235,7 @@ class AgentManager:
         try:
             svc = self._connector_svc
             for inst in self._repos.connector_repo.list_visible(uid):
-                if inst.status != "active":
+                if inst.status != "active" or is_private_connector(inst.kind):
                     continue
                 await svc.ensure_fresh_credentials(inst.instance_id, inst.kind)
             await self._reload_agent(agent_id)

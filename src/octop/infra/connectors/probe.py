@@ -405,6 +405,11 @@ async def probe_connector(
     instance_id: str,
     config: OctopConfig,
 ) -> dict[str, Any]:
+    if entry.mcp_mode == "private":
+        # Queries can be billable. Never probe these accounts over the network.
+        validate_create_credentials(entry.kind, cred_payload)
+        return {"ok": True, "tools": [], "local_only": True}
+
     if entry.kind == "qcc":
         from octop.infra.connectors.qcc import bearer_token, probe
 
