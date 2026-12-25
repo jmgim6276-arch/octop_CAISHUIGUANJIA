@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from octop.api.deps import get_server, require_permission
 from octop.i18n import tr
-from octop.infra.auth.ldap.service import LdapAuthService
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
 from octop.infra.utils.locale import resolve_request_locale
+
+if TYPE_CHECKING:
+    from octop.infra.auth.ldap.service import LdapAuthService
 
 router = APIRouter()
 
@@ -134,7 +136,7 @@ class LdapConfigResponse(BaseModel):
 
 
 def _service(server: Any) -> LdapAuthService:
-    return cast(LdapAuthService, server.ldap_service)
+    return cast("LdapAuthService", server.ldap_service)
 
 
 def _bad_request(exc: ValueError) -> OctopError:

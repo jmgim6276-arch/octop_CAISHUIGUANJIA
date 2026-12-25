@@ -16,10 +16,13 @@ import {
   resolveFigurativeSkillIcon,
 } from "../builtinSkillIcon";
 import type { SkillSpec } from "../useSkills";
+import type { ContentChanges } from "../../../../api/modules/contentUpdates";
+import { WorkspaceUpdateBadge } from "../../../SkillPackages/ContentUpdateBadge";
 import { useSkillDisplayName } from "../skillDisplayNames";
 import styles from "../index.module.less";
 
 interface SkillCardProps {
+  changes?: ContentChanges | null;
   skill: SkillSpec;
   isHover: boolean;
   onClick: () => void;
@@ -182,6 +185,7 @@ const renderSkillIcon = (skill: SkillSpec) => {
 };
 
 export function SkillCard({
+  changes,
   skill,
   onClick,
   onMouseEnter,
@@ -263,6 +267,7 @@ export function SkillCard({
           <div className={styles.cardMeta}>
             <div className={styles.cardTitle}>{displayName}</div>
             <div className={styles.cardBadges}>
+              <WorkspaceUpdateBadge skill={skill} changes={changes} />
               {isBuiltin && (
                 <span className={styles.builtinBadge}>
                   {t("skills.kindBuiltin")}

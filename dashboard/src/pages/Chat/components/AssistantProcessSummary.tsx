@@ -3,6 +3,7 @@ import { ChevronRight, Scale } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import Markdown from "../../../components/Markdown/LazyMarkdown";
+import { CUSTOMER_ZH_ONLY } from "../../../utils/localePrefs";
 import type { DecisionNotice } from "../hooks/useChat";
 import type { AssistantTurnSplit } from "../utils/messageContent";
 import { countProcessStats } from "../utils/messageContent";
@@ -173,6 +174,7 @@ function resolveLiveProcessHint(
     (step) => step.kind === "thinking" && step.item.isStreaming,
   );
   if (thinkingLive) {
+    if (CUSTOMER_ZH_ONLY) return "正在分析";
     return t("chat.processThinkingLive", { defaultValue: "深度思考中" });
   }
 
@@ -263,6 +265,36 @@ function AssistantProcessSummary({
           defaultValue: "{{thinking}} 次深度思考",
         });
 
+  const statusLabel = liveHint ? (
+    <span className={styles.processLiveHint} aria-live="polite">
+      <span className={styles.thinkingDot} />
+      <span className={styles.thinkingDot} />
+      <span className={styles.thinkingDot} />
+      <span className={styles.processLiveLabel}>{liveHint}</span>
+    </span>
+  ) : (
+    summaryText
+  );
+
+  // In customer builds the phase itself is public, never the model's notes.
+  // Leave real tool and decision rows expandable, including on history replay.
+  if (
+    CUSTOMER_ZH_ONLY &&
+    split.processSteps.every((step) => step.kind === "thinking")
+  ) {
+    return (
+      <div className={styles.processSummary}>
+        <div
+          className={styles.processPhase}
+          role="status"
+          aria-busy={!!liveHint}
+        >
+          {liveHint || toolCount ? statusLabel : "已完成分析"}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.processSummary}>
       <button
@@ -274,18 +306,7 @@ function AssistantProcessSummary({
         aria-expanded={expanded}
         aria-busy={liveHint ? true : undefined}
       >
-        <span className={styles.processSummaryText}>
-          {liveHint ? (
-            <span className={styles.processLiveHint} aria-live="polite">
-              <span className={styles.thinkingDot} />
-              <span className={styles.thinkingDot} />
-              <span className={styles.thinkingDot} />
-              <span className={styles.processLiveLabel}>{liveHint}</span>
-            </span>
-          ) : (
-            summaryText
-          )}
-        </span>
+        <span className={styles.processSummaryText}>{statusLabel}</span>
         <ChevronRight
           size={14}
           className={`${styles.processSummaryChevron} ${
@@ -299,15 +320,17 @@ function AssistantProcessSummary({
             step.kind === "decision" ? (
               <DecisionToolRow key="decision" notice={step.notice} />
             ) : step.kind === "thinking" ? (
-              <div
-                key={`${step.item.messageId}-thinking-${idx}`}
-                className={styles.processThinkingItem}
-              >
-                <Markdown
-                  content={step.item.content}
-                  isStreaming={!!step.item.isStreaming && isStreaming}
-                />
-              </div>
+              CUSTOMER_ZH_ONLY ? null : (
+                <div
+                  key={`${step.item.messageId}-thinking-${idx}`}
+                  className={styles.processThinkingItem}
+                >
+                  <Markdown
+                    content={step.item.content}
+                    isStreaming={!!step.item.isStreaming && isStreaming}
+                  />
+                </div>
+              )
             ) : (
               <div key={step.message.id} className={styles.processToolItem}>
                 {step.message.toolData && (

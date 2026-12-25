@@ -28,6 +28,8 @@ export interface ActiveVoice {
   tts: string;
   /** True when the active STT provider streams results over WebSocket. */
   stt_realtime?: boolean;
+  /** Default speech is handled by the local Windows desktop runtime. */
+  stt_windows?: boolean;
 }
 
 export interface VoiceProviderInput {
@@ -64,10 +66,11 @@ export const voiceApi = {
     form.append("audio", audio, recordingFilename(audio.type));
     form.append("language", language);
     if (provider) form.append("provider", provider);
-    return requestUpload<{ text: string; confidence?: number | null }>(
-      "/voice/stt",
-      form,
-    );
+    return requestUpload<{
+      text: string;
+      confidence?: number | null;
+      local_engine?: "windows" | "paraformer";
+    }>("/voice/stt", form);
   },
   synthesize: (text: string, provider?: string) =>
     requestBlob("/voice/tts", {

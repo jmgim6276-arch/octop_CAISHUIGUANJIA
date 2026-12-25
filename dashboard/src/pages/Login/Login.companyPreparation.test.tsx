@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
+import { message } from "@/utils/antdMessage";
 import { authApi } from "../../api/modules/auth";
 import { setAuthToken } from "../../api";
 import LoginPage from "./index";
@@ -99,7 +100,42 @@ it("explains the first-use wait, prevents duplicate login and allows retry after
   await waitFor(() => expect(authApi.login).toHaveBeenCalledTimes(2));
 });
 
-it("registers a trial with confirmed password, then returns to sign-in without auto-login", async () => {
+it.each([
+  [401, "AUTH_FAILED", "认证失败。", "login.invalidCredentials"],
+  [403, "AUTH_FAILED", "认证失败。", "认证失败。"],
+  [401, "COMPANY_SESSION_REVOKED", "请重新登录。", "请重新登录。"],
+  [429, "LOGIN_LOCKED", "请稍后重试。", "请稍后重试。"],
+  [400, "CAPTCHA_FAILED", "请重新验证。", "请重新验证。"],
+  [409, "COMPANY_CONTENT_ACCOUNT_MISMATCH", "请联系管理员。", "请联系管理员。"],
+])(
+  "reports the right sign-in error for %i %s",
+  async (status, code, detail, expected) => {
+    const body = JSON.stringify({ error: { code, message: detail } });
+    vi.mocked(authApi.login).mockRejectedValueOnce(
+      new Error(`Request failed: ${status} - ${body}`),
+    );
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText("companyAccounts.loginHint");
+    fireEvent.change(screen.getByLabelText("login.username"), {
+      target: { value: "customer" },
+    });
+    fireEvent.change(screen.getByLabelText("login.password"), {
+      target: { value: "test-password" },
+    });
+    const submit = screen.getByRole("button", { name: "login.submit" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith(expected));
+    expect(setAuthToken).not.toHaveBeenCalled();
+    expect(submit).toBeEnabled();
+  },
+);
+
+async function registerTrialWithoutSession(loginError?: string) {
   vi.mocked(authApi.getRegistration).mockResolvedValue({
     trial_hours: 24,
     phone_required: true,
@@ -114,6 +150,7 @@ it("registers a trial with confirmed password, then returns to sign-in without a
   vi.mocked(authApi.register).mockResolvedValue({
     username: "trial",
     expires_at: 1794400000,
+    login_error: loginError,
   });
   render(
     <MemoryRouter>
@@ -180,6 +217,25 @@ it("registers a trial with confirmed password, then returns to sign-in without a
   expect(setAuthToken).not.toHaveBeenCalled();
   expect(screen.getByLabelText("login.password")).toHaveValue("");
   expect(screen.getByLabelText("login.username")).toHaveValue("trial");
+}
+
+it("registers a trial with confirmed password, then returns to sign-in without auto-login", async () => {
+  await registerTrialWithoutSession();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("explains missing expert access after registration without prompting another signup", async () => {
+  await registerTrialWithoutSession("COMPANY_CONTENT_ACCOUNT_MISMATCH");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "login.contentAccountMismatch",
+  );
+});
+
+it("keeps the usual login retry hint for other preparation failures", async () => {
+  await registerTrialWithoutSession("COMPANY_CONTENT_STORAGE");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "companyAccounts.registeredLoginRetry",
+  );
 });
 
 it("keeps registration closed if its remote configuration cannot load and lets the user retry", async () => {

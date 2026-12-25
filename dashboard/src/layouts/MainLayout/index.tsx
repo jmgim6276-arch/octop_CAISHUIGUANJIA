@@ -2,6 +2,7 @@ import { Layout } from "antd";
 import { lazy, Suspense, useEffect, useState, useCallback } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import Sidebar from "../Sidebar";
+import WorkspaceBar from "../WorkspaceBar";
 import Header from "../Header";
 import RailEdgeControl from "../../components/RailEdgeControl";
 import PageLoading from "../../components/PageLoading";
@@ -170,6 +171,9 @@ export default function MainLayout() {
   );
 
   const isChatRoute = isChatPath(currentPath);
+  const showBar =
+    !isMinimalLayout &&
+    (!isFullscreen || (isChatRoute && selectedKey === "chat"));
 
   useEffect(() => {
     document.documentElement.classList.toggle("octop-chat-open", isChatRoute);
@@ -256,6 +260,7 @@ export default function MainLayout() {
 
           {/* Right column: mobile header (if any) + page content */}
           <div
+            data-workspace-bar={showBar || undefined}
             style={{
               flex: 1,
               minWidth: 0,
@@ -265,7 +270,15 @@ export default function MainLayout() {
               overflow: "hidden",
             }}
           >
-            {isMobile &&
+            {showBar && (
+              <WorkspaceBar
+                selectedKey={selectedKey}
+                isMobile={isMobile}
+                onToggle={toggleCollapsed}
+              />
+            )}
+            {!showBar &&
+              isMobile &&
               !(
                 SELF_HEADER_PATHS.has(currentPath) ||
                 [...SELF_HEADER_PATHS].some((p) =>

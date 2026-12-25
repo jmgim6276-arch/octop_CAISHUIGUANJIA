@@ -148,6 +148,17 @@ async def test_admin_metrics_returns_dict(env: Any) -> None:
     # autostarted agent should make it >= 1, but we don't assert exact
     # values: the contract is "a counter snapshot dict comes back".
     assert "agent_active" in body
+    for counter in (
+        "company_model_429_total",
+        "company_model_stream_throttles_total",
+        "company_model_queued_total",
+        "company_model_waiting",
+        "company_model_queue_rejected_total",
+        "company_model_retries_total",
+        "company_model_recovered_total",
+        "company_model_switches_total",
+    ):
+        assert type(body[counter]) is int and body[counter] >= 0
 
 
 async def test_admin_metrics_non_admin_403(env: Any) -> None:

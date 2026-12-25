@@ -81,6 +81,7 @@ export interface OctopThreadHistory {
     error_code?: string;
     agent_id?: string;
     team_wrapup?: boolean;
+    kxcz_deliverables?: unknown;
     decision?: unknown;
   }>;
   pinned?: boolean;
@@ -96,6 +97,8 @@ export interface OctopThreadHistory {
   next_cursor?: string | null;
   /** Legacy checkpoint is being projected by the bounded background worker. */
   history_loading?: boolean;
+  resume_active?: boolean;
+  task_interrupted?: boolean;
   history_status?: "pending" | "queued" | "running" | "ready" | "failed";
   history_retry_after_ms?: number;
   /** True while a turn is still streaming server-side for this thread. */

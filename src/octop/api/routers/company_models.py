@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field, SecretStr
 
 from octop.api.deps import current_user, get_server
 from octop.api.routers.company_accounts import bearer, service
+from octop.infra.company_accounts.model_quotas import QuotaResult, lookup_quota
 from octop.infra.company_accounts.models import CompanyCatalog, CompanyModels
 from octop.infra.company_accounts.service import CompanyAccounts
+from octop.infra.db.repos.company_usage import CompanyUsageRepo, Report
 from octop.infra.errors import ErrorCode, OctopError
 
 router = APIRouter()
@@ -99,6 +101,7 @@ async def search_keys(
 
 
 class KeyBindingMetadata(BaseModel):
+    reported_tokens: int | None = None
     binding_id: str
     key_id: str
     account_id: str
@@ -292,6 +295,7 @@ class GrantOut(BaseModel):
 
 
 class AccountModelStatus(BaseModel):
+    reported_usage: dict[str, Any]
     account_id: str
     key_id: str | None
     key_enabled: bool
@@ -319,6 +323,7 @@ class ModelConfiguration(BaseModel):
 
 
 class ModelCredential(ModelConfiguration):
+    usage_ticket: str | None = Field(default=None, repr=False)
     api_key: str = Field(
         repr=False, description="Short-lived upstream credential; never the permanent key."
     )
@@ -360,6 +365,27 @@ async def overview(
     include_keys: bool = True,
 ) -> Any:
     return svc.overview(actor, include_keys=include_keys)
+
+
+@router.get(
+    "/company-models/quotas",
+    response_model=QuotaResult,
+    summary="Read Beijing Model Studio rate limits for a published model (operator only)",
+    description=(
+        "Authority administrators only. Uses a dedicated server credential on demand. "
+        "The status reports lookup failures without forwarding provider errors. "
+        "Returns configured limits, not consumption, balances or remaining tokens."
+    ),
+)
+async def quotas(
+    response: Response,
+    model: str = Query(min_length=1, max_length=160, description="Exact published model ID"),
+    actor: Any = Depends(current_user),
+    svc: CompanyModels = Depends(model_service),
+) -> QuotaResult:
+    response.headers["Cache-Control"] = "no-store"
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        return await lookup_quota(svc, actor, model, client=client)
 
 
 @router.post(
@@ -476,14 +502,39 @@ async def configuration(
     return svc.configuration(token)
 
 
+class CredentialOptions(BaseModel):
+    report_usage: bool = False
+
+
+@router.post(
+    "/company-auth/model-usage",
+    summary="Accept idempotent usage for one issuance with its upload-only receipt",
+)
+async def report_model_usage(
+    body: Report, token: str = Depends(bearer), svc: CompanyModels = Depends(model_service)
+) -> dict[str, bool]:
+    import time
+
+    try:
+        CompanyUsageRepo(svc.services.db).accept(token, body, now=int(time.time()))
+    except ValueError:
+        raise OctopError(ErrorCode.AUTH_FAILED, "company usage report rejected") from None
+    return {"accepted": True}
+
+
 @router.post(
     "/company-auth/model-credentials",
     response_model=ModelCredential,
     summary="Issue a short-lived model credential within customer authorization",
 )
 async def credentials(
-    response: Response, token: str = Depends(bearer), svc: CompanyModels = Depends(model_service)
+    response: Response,
+    token: str = Depends(bearer),
+    svc: CompanyModels = Depends(model_service),
+    body: CredentialOptions | None = None,
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
-        return await svc.credentials(token, client=client)
+        return await svc.credentials(
+            token, client=client, report_usage=bool(body and body.report_usage)
+        )

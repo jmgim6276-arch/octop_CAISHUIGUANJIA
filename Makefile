@@ -92,12 +92,13 @@ help:
 .PHONY: build
 build: build-frontend build-wheel
 
+DASHBOARD_BUILD ?= build
 .PHONY: build-frontend
 build-frontend:
 	@echo "[build-frontend] Installing npm dependencies..."
 	cd $(DASHBOARD_DIR) && npm ci
 	@echo "[build-frontend] Building dashboard (output: $(DASHBOARD_DEST))..."
-	cd $(DASHBOARD_DIR) && NODE_ENV=production NODE_OPTIONS="--max-old-space-size=2048" npm run build
+	cd $(DASHBOARD_DIR) && NODE_ENV=production NODE_OPTIONS="--max-old-space-size=2048" npm run $(DASHBOARD_BUILD)
 	@echo "[build-frontend] Done."
 
 .PHONY: build-wheel

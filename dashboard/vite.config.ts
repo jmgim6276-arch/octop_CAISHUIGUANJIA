@@ -59,7 +59,8 @@ export default defineConfig(({ mode }) => {
   // Allow overriding the backend port via VITE_API_PORT env variable (default: 8088)
   const apiPort = process.env.VITE_API_PORT ?? env.VITE_API_PORT ?? "8088";
 
-  const isProd = mode === "production";
+  const customerZh = mode === "customer-zh";
+  const isProd = mode === "production" || customerZh;
   const analyze = env.ANALYZE === "true";
   // Dev server defaults to Vite's :5173. Override with VITE_DEV_PORT (e.g. 80
   // for LAN / same-origin setups). Must stay in sync with server.hmr.clientPort.
@@ -169,6 +170,11 @@ export default defineConfig(({ mode }) => {
       MOBILE: false,
     },
     plugins: [
+      customerZh && {
+        name: "customer-zh-html",
+        transformIndexHtml: (html) =>
+          html.replace('<html lang="en">', '<html lang="zh-CN">'),
+      },
       suppressViteDisconnectReload(),
       react(),
       VitePWA({

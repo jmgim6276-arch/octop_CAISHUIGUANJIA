@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../hooks/useChat";
 import AssistantTurnView from "./AssistantTurnView";
@@ -13,6 +13,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("react-router-dom", () => ({
+  useParams: () => ({}),
   useNavigate: () => vi.fn(),
 }));
 
@@ -61,6 +62,42 @@ function message(
 }
 
 describe("AssistantTurnView approval", () => {
+  it("keeps mandatory confirmation attached to the live action", () => {
+    const onDecision = vi.fn();
+    render(
+      <AssistantTurnView
+        onHitlDecision={onDecision}
+        messages={[
+          message({
+            id: "pause",
+            hitlData: {
+              pending_id: "p1",
+              status: "pending",
+              action_requests: [
+                {
+                  name: "edit_file",
+                  description: "Replace report.xlsx",
+                  requires_confirmation: true,
+                },
+              ],
+            },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Replace report.xlsx")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Allow" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm once and continue" }),
+    );
+    expect(onDecision).toHaveBeenCalledWith(
+      [{ type: "approve" }],
+      undefined,
+      "p1",
+    );
+  });
   it("keeps the answer that arrived before the approval card", () => {
     render(
       <AssistantTurnView

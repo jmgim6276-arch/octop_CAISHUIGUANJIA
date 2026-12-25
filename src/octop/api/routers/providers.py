@@ -8,6 +8,7 @@ import logging
 from types import SimpleNamespace
 from typing import Any, cast
 
+import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
@@ -41,6 +42,8 @@ from octop.infra.agents.providers.store import (
     merge_stream_usage_extra,
     resolve_provider_stream_usage,
 )
+from octop.infra.company_accounts.connectivity import probe_company_model
+from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, COMPANY_PROVIDER
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.utils.locale import resolve_request_locale
 from octop.infra.utils.ulid import new_ulid
@@ -366,6 +369,8 @@ async def admin_test_provider_draft(
     api_key = (body.api_key or "").strip()
     if not api_key:
         return {"ok": False, "error": "api_key is required"}
+    if api_key == COMPANY_CREDENTIAL_MARKER or (body.name or "").strip() == COMPANY_PROVIDER:
+        return {"ok": False, "error": "Use the saved company provider"}
     model_id = body.model_id.strip()
     if not model_id:
         return {"ok": False, "error": "model_id is required"}
@@ -401,6 +406,8 @@ async def admin_fetch_provider_models(
     api_key = (body.api_key or "").strip()
     if not api_key:
         return {"ok": False, "error": "api_key is required"}
+    if api_key == COMPANY_CREDENTIAL_MARKER or (body.name or "").strip() == COMPANY_PROVIDER:
+        return {"ok": False, "error": "Use the saved company provider"}
     draft = SimpleNamespace(extra_json=body.extra_json)
     return await fetch_openai_compatible_models(
         base_url=(body.base_url or "").strip() or None,
@@ -540,13 +547,28 @@ async def admin_test_provider(
     provider_id: int,
     request: Request,
     body: ProviderTestBody | None = None,
-    _: Any = Depends(require_permission("providers")),
+    actor: Any = Depends(require_permission("providers")),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Probe a provider: chat ping, or ``POST /embeddings`` for embedding models."""
     row = server.services.provider_repo.get(provider_id)
     if row is None:
         raise OctopError(ErrorCode.NOT_FOUND, "provider not found")
+    if row.name == COMPANY_PROVIDER or (row.api_key or "").strip() == COMPANY_CREDENTIAL_MARKER:
+        if (
+            row.name != COMPANY_PROVIDER
+            or row.api_key != COMPANY_CREDENTIAL_MARKER
+            or not row.enabled
+            or (body and body.embedding)
+        ):
+            raise OctopError(ErrorCode.COMPANY_MODEL_CONFIG_INVALID, "invalid company provider")
+        company = server.services.company_client
+        if company is None:
+            raise OctopError(ErrorCode.COMPANY_SESSION_REVOKED, "company login required")
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+            return await probe_company_model(
+                company.models, actor.id, body.model_id if body else None, client
+            )
     row = await _maybe_refresh_codex_row(server, row)
     model_id = body.model_id if body else None
     embedding = body.embedding if body else None

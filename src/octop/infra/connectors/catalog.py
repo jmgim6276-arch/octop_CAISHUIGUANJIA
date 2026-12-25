@@ -21,7 +21,7 @@ AuthKind = Literal[
 ]
 CredentialFieldType = Literal["text", "password", "url", "tags"]
 RemoteTransport = Literal["raw_http", "streamable_http", "sse"]
-McpMode = Literal["remote", "gateway", "internal", "stdio"]
+McpMode = Literal["remote", "gateway", "internal", "stdio", "private"]
 ConnectorCategory = Literal[
     "office",
     "knowledge",
@@ -82,7 +82,7 @@ class ConnectorCatalogEntry:
     # None means no restriction (all tools from the MCP server are available).
     allowed_tools: tuple[str, ...] | None = None
     # Catalog-driven remote MCP OAuth (Notion / Ardot / Linear…):
-    # when auth_kind=oauth2 + mcp_mode=remote/internal and issuer + mcp_url are set,
+    # when auth_kind=oauth2 + mcp_mode=remote/internal/private and issuer + mcp_url are set,
     # Octop uses DCR + PKCE against oauth_issuer and talks to mcp_url.
     oauth_issuer: str | None = None
     mcp_url: str | None = None
@@ -104,10 +104,10 @@ def uses_internal_http_mcp(entry: ConnectorCatalogEntry) -> bool:
 
 
 def is_mcp_oauth_remote(entry: ConnectorCatalogEntry) -> bool:
-    """True when this catalog entry is a dynamic-OAuth MCP connector (remote or internal HTTP)."""
+    """Dynamic OAuth is independent from whether a connector exposes general MCP tools."""
     return (
         entry.auth_kind == "oauth2"
-        and entry.mcp_mode in {"remote", "internal"}
+        and entry.mcp_mode in {"remote", "internal", "private"}
         and bool(entry.oauth_issuer)
         and bool(entry.mcp_url)
     )
@@ -272,6 +272,12 @@ def get_catalog_entry(kind: str) -> ConnectorCatalogEntry | None:
     return None
 
 
+def is_private_connector(kind: str) -> bool:
+    """A credential store for an approved business tool, with no MCP transport."""
+    entry = get_catalog_entry(kind)
+    return entry is not None and entry.mcp_mode == "private"
+
+
 def _resolve_optional(text: LocalizedText | None, locale: str) -> str | None:
     return None if text is None else text.resolve(locale)
 
@@ -312,5 +318,7 @@ def catalog_entry_to_dict(
             }
             for field in entry.credential_fields
         ],
-        "supports_quick_auth": entry.phase == "available" and entry.auth_kind != "api_credentials",
+        "supports_quick_auth": entry.phase == "available"
+        and entry.auth_kind != "api_credentials"
+        and entry.mcp_mode != "private",
     }

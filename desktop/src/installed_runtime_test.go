@@ -93,7 +93,7 @@ func TestUninstallInventoryPreservesModifiedAndAddedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := recordInstalledRuntime(root); err != nil {
+	if err := recordInstalledRuntime(root, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"changed.py", "personal.txt"} {
@@ -144,5 +144,40 @@ func TestInterruptedInstallerReusesOnlyItsMatchingExtractedBuild(t *testing.T) {
 	}
 	if installedRuntimeDir() == "" {
 		t.Fatal("repair did not complete")
+	}
+}
+
+func TestInstallInventoryPreservesFilesEditedDuringPreparation(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "portable")
+	archive := filepath.Join(t.TempDir(), "runtime.zip")
+	writeTestGreenZip(t, archive, "1.0.6")
+	t.Setenv("OCTOP_DESKTOP_PORTABLE_ZIP", archive)
+	inventory := make(map[string]string)
+	if err := replacePortable(root, inventory); err != nil {
+		t.Fatal(err)
+	}
+	// User edits must not become installer-owned just because the preparation
+	// step runs before the final inventory is published.
+	edited := filepath.Join(root, "VERSION.txt")
+	if err := os.WriteFile(edited, []byte("keep my edit"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	generated := filepath.Join(root, "runtime-build.txt")
+	if err := os.WriteFile(generated, []byte("build"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordInstalledRuntime(root, inventory); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeInstalledRuntime(root); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(edited); err != nil || string(data) != "keep my edit" {
+		t.Fatalf("install-time edit was claimed by uninstaller: %q, %v", data, err)
+	}
+	for _, entry := range []string{generated, filepath.Join(root, "launch.py")} {
+		if _, err := os.Stat(entry); !os.IsNotExist(err) {
+			t.Fatalf("expected removal of %q, got %v", entry, err)
+		}
 	}
 }

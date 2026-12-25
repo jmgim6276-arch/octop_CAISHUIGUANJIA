@@ -1,4 +1,6 @@
 import {
+  type ReactNode,
+  useLayoutEffect,
   useState,
   useRef,
   useCallback,
@@ -8,6 +10,7 @@ import {
   useImperativeHandle,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useWorkbenchLabels } from "./workbenchLabels";
 import { App } from "antd";
 
 import { useIsMobile } from "../../../hooks/useIsMobile";
@@ -26,10 +29,18 @@ import type { SkillSpec } from "../../Agent/Skills/useSkills";
 import type { ChatAgentOption } from "./ExpertAgentAvatar";
 import type { AgentSubagentSummary } from "../../../api/modules/subagents";
 import MentionPickerMenu from "./MentionPickerMenu";
+import ConnectorRequest from "./ConnectorRequest";
+import {
+  requestedConnectorKinds,
+  clearConnectionPause,
+  restoreConnectionPause,
+  saveConnectionPause,
+} from "../utils/connectorIntent";
 import ChatInputPreviewBar from "./ChatInputPreviewBar";
 import ChatInputActionsRow from "./ChatInputActionsRow";
 import ChatQueuedMessages from "./ChatQueuedMessages";
 import { useVoiceInput } from "../../../hooks/useVoiceInput";
+import { composerDraftScope } from "../hooks/composerDraftScope";
 import { useChatAttachments } from "../hooks/useChatAttachments";
 import { onSteerRestore } from "../hooks/chatStore";
 import { useSlashMentionInput } from "../hooks/useSlashMentionInput";
@@ -64,13 +75,26 @@ import styles from "../index.module.less";
 
 /** Imperative handle exposed via ref for programmatic text injection. */
 export interface ChatInputHandle {
+  getDraft: () => string;
   setPrefillText: (text: string) => void;
   setPrefillComposer: (text: string, attachments?: ChatAttachment[]) => void;
   focusComposer: () => void;
 }
 
 interface ChatInputProps {
-  onSend: (text: string, attachments?: ChatAttachment[]) => void;
+  onSend: (
+    text: string,
+    attachments?: ChatAttachment[],
+    overrides?: { selectedConnectors: string[] },
+  ) => void | boolean;
+  draftOwnerId?: number;
+  customerId?: string | null;
+  customerControl?: ReactNode;
+  workbench?: boolean;
+  workspaceActions?: ReactNode;
+  onSwitchAgent?: (agentId: string) => void;
+  switchableAgents?: ChatAgentOption[];
+  canRequestConnector?: boolean;
   /** Queue a message while the current turn is still streaming. */
   onQueue?: (item: EnqueueChatItemInput) => "ok" | "empty" | "full";
   queuedItems?: QueuedChatItem[];
@@ -146,6 +170,14 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   function ChatInput(
     {
       onSend,
+      draftOwnerId,
+      customerId,
+      customerControl,
+      workbench,
+      workspaceActions,
+      switchableAgents,
+      onSwitchAgent,
+      canRequestConnector,
       onQueue,
       queuedItems = [],
       onRemoveQueued,
@@ -201,6 +233,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     ref,
   ) {
     const { t, i18n } = useTranslation();
+    const labels = useWorkbenchLabels();
     const { modal, message: antMessage } = App.useApp();
     const { commands: slashCommands, labelFor } = useSlashCommands("ui");
     const skillDisplayName = useSkillDisplayName();
@@ -225,8 +258,31 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       !isPwaDisplay() &&
       (isMobile || needsComposerVisualViewportFix());
     useKeepInVisualViewport(shellRef, keepComposerInView);
+    // Keep legacy unassigned drafts readable. A customer has a separate draft
+    // and a separate paused authorization request, even within one thread.
+    const draftAgentId = composerDraftScope(draftOwnerId, agentId, customerId);
+    const scope =
+      agentId && draftOwnerId != null
+        ? "kxcz:connector-request:" +
+          JSON.stringify([
+            draftOwnerId,
+            agentId,
+            threadId ?? null,
+            ...(customerId ? [customerId] : []),
+          ])
+        : "";
+    const composerKey = JSON.stringify([draftAgentId, threadId]);
+    const draftScope = useMemo(() => ({ key: composerKey }), [composerKey]);
+    const activeScope = useRef(draftScope);
+    const [pause, setPause] = useState<{
+      scope: string;
+      text: string;
+      kinds: string[];
+    }>();
+    const canConnect =
+      !!scope && canRequestConnector && !isTeam && conversationMode === "craft";
     const [text, setText] = useState(
-      () => initialText || readInputDraft(agentId, threadId),
+      () => initialText || readInputDraft(draftAgentId, threadId),
     );
     const [polishing, setPolishing] = useState(false);
     // Track whether the user has manually edited the text after a prefill.
@@ -243,7 +299,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     }, []);
 
     const textRef = useRef(text);
-    useEffect(() => {
+    useLayoutEffect(() => {
       textRef.current = text;
     }, [text]);
     // Text that existed before the current voice session started; the session's
@@ -268,6 +324,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       stop: stopVoice,
       toggle: toggleVoice,
     } = useVoiceInput({
+      scope: composerKey,
       onStart: () => {
         voiceBaselineRef.current = textRef.current;
       },
@@ -292,13 +349,14 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       handleDragLeave,
       handleDragOver,
       handleDrop,
-    } = useChatAttachments(agentId);
+    } = useChatAttachments(agentId, composerKey);
 
     // Expose an imperative handle so the parent can push a new prefill without
     // triggering a prop change that would cause a re-render cascade.
     useImperativeHandle(
       ref,
       () => ({
+        getDraft: () => textRef.current,
         setPrefillText: (newText: string) => {
           userHasEditedRef.current = false;
           ignoreInitialTextRef.current = null;
@@ -350,7 +408,27 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     // Only fires when initialText actually changes AND the user hasn't started
     // editing yet (prevents overwriting mid-edit content).
     const prevInitialTextRef = useRef(initialText);
-    const prevComposerKeyRef = useRef(`${agentId ?? ""}:${threadId ?? ""}`);
+    const draftFiles = useRef(new Map<string, ChatAttachment[]>());
+    const filesRef = useRef(attachments);
+    useLayoutEffect(() => {
+      filesRef.current = attachments;
+    }, [attachments]);
+
+    // Flush before the next scope renders, including switches inside the 250 ms
+    // typing debounce. Signed file URLs stay in memory for this mount only.
+    useLayoutEffect(
+      () => () => {
+        if (draftAgentId)
+          writeInputDraft(draftAgentId, threadId, textRef.current);
+        if (filesRef.current.length && draftAgentId) {
+          draftFiles.current.set(composerKey, filesRef.current);
+        } else {
+          draftFiles.current.delete(composerKey);
+        }
+      },
+      [composerKey, draftAgentId, threadId],
+    );
+
     useEffect(() => {
       if (
         ignoreInitialTextRef.current !== null &&
@@ -383,22 +461,63 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       }
     }, [initialText]);
 
-    // Restore per-thread draft when switching conversations or remounting.
-    useEffect(() => {
-      const composerKey = `${agentId ?? ""}:${threadId ?? ""}`;
-      if (composerKey === prevComposerKeyRef.current) return;
-      prevComposerKeyRef.current = composerKey;
+    useLayoutEffect(() => {
+      if (draftScope === activeScope.current) return;
+      activeScope.current = draftScope;
       userHasEditedRef.current = false;
       ignoreInitialTextRef.current = null;
-      prevInitialTextRef.current = "";
-      setText(readInputDraft(agentId, threadId));
-      const pendingAttachments = consumePendingPrefillAttachments();
-      if (pendingAttachments.length > 0) {
-        restoreAttachments(pendingAttachments);
-      } else {
-        clearAttachments();
+      prevInitialTextRef.current = initialText;
+      setPause(undefined);
+      setPolishing(false);
+      textRef.current = readInputDraft(draftAgentId, threadId);
+      setText(textRef.current);
+      const pending = consumePendingPrefillAttachments();
+      const next = pending.length
+        ? pending
+        : draftFiles.current.get(draftScope.key);
+      if (next?.length) restoreAttachments(next);
+      else clearAttachments();
+    }, [
+      draftScope,
+      draftAgentId,
+      threadId,
+      initialText,
+      clearAttachments,
+      restoreAttachments,
+    ]);
+
+    // Resume a paused draft only. Never restore consent or auto-dispatch after
+    // navigation, an OAuth redirect, or a reload. Recheck the live account list.
+    useEffect(() => {
+      if (
+        !canConnect ||
+        !agentId ||
+        !text ||
+        text !== textRef.current ||
+        pause?.scope === scope
+      )
+        return;
+      const restored = restoreConnectionPause(scope, text, agentId);
+      if (restored) {
+        const kinds = requestedConnectorKinds(text);
+        if (!kinds.length) return;
+        setPause({ scope, text, kinds });
+        if (restored.length) restoreAttachments(restored);
       }
-    }, [agentId, threadId, initialText, clearAttachments, restoreAttachments]);
+    }, [agentId, scope, text, canConnect, pause, restoreAttachments]);
+
+    const paused =
+      canConnect && pause?.scope === scope && pause.text === text
+        ? pause
+        : undefined;
+    useEffect(() => {
+      if (paused) saveConnectionPause(scope, text, attachments);
+    }, [paused, scope, text, attachments]);
+
+    const dismissPause = useCallback(() => {
+      clearConnectionPause(scope);
+      setPause(undefined);
+    }, [scope]);
 
     useEffect(() => {
       return onSteerRestore((event) => {
@@ -459,10 +578,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     useEffect(() => {
       if (!agentId) return;
       const timer = window.setTimeout(() => {
-        writeInputDraft(agentId, threadId, text);
+        writeInputDraft(draftAgentId, threadId, text);
       }, 250);
       return () => window.clearTimeout(timer);
-    }, [text, agentId, threadId]);
+    }, [text, draftAgentId, agentId, threadId]);
     const submitRef = useRef<() => void>(() => {});
 
     const MIN_TEXTAREA_HEIGHT = isMobile ? 42 : 78;
@@ -577,8 +696,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
 
     const resetComposerAfterSubmit = useCallback(
       (prevHeight: number, submittedText: string) => {
+        textRef.current = "";
+        filesRef.current = [];
         setText("");
-        writeInputDraft(agentId, threadId, "");
+        writeInputDraft(draftAgentId, threadId, "");
+        dismissPause();
         clearAttachments();
         userHasEditedRef.current = false;
         // Parent may re-pass the same prefill as initialText on the next render
@@ -599,8 +721,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         });
       },
       [
-        agentId,
+        draftAgentId,
         threadId,
+        dismissPause,
         clearAttachments,
         MIN_TEXTAREA_HEIGHT,
         initialText,
@@ -608,69 +731,118 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       ],
     );
 
-    const submitMessage = useCallback(() => {
-      const trimmed = text.trim();
-      if ((!trimmed && attachments.length === 0) || disabled) return;
-      const wireText = materializeSkillSlashes(trimmed, skillTokenRefs).trim();
-      const slashItem = matchSlashCommand(wireText);
-      if (slashItem && slashItem.spec.client_action !== "none") {
-        // Slash actions are never queued — run immediately or leave input alone.
-        if (isStreaming || holdSend) return;
-        runSlashCommand(slashItem);
-        return;
-      }
-      const ta = textareaRef.current;
-      const prevHeight = ta ? ta.getBoundingClientRect().height : 0;
-
-      if ((isStreaming && !isTeam) || holdSend) {
-        if (!onQueue) return;
-        const result = onQueue({
-          text: wireText,
-          attachments: attachments.length > 0 ? attachments : undefined,
-          composerContext: buildComposerContext({
-            skills: selectedSkillSlugs,
-            connectors: selectedConnectors,
-            knowledgeBaseIds: selectedKnowledgeBaseIds,
-            selectedModel,
-            reasoningMode,
-            reasoningEffort,
-          }),
-          modelRef: resolveTurnModelRef(selectedModel, defaultModel),
-        });
-        if (result === "full") {
-          antMessage.warning(t("chat.queue.full"));
+    const inputBusy = recording || transcribing || uploading;
+    const submitTurn = useCallback(
+      (authorized?: string[]) => {
+        const trimmed = text.trim();
+        if ((!trimmed && attachments.length === 0) || disabled || inputBusy)
+          return;
+        let wireText = materializeSkillSlashes(trimmed, skillTokenRefs).trim();
+        const slashItem = matchSlashCommand(wireText);
+        if (slashItem && slashItem.spec.client_action !== "none") {
+          // Slash actions are never queued — run immediately or leave input alone.
+          if (isStreaming || holdSend) return;
+          runSlashCommand(slashItem);
           return;
         }
-        if (result === "empty") return;
+        if (authorized === undefined && canConnect) {
+          const kinds = requestedConnectorKinds(trimmed).filter(
+            (kind) =>
+              !availableConnectors?.some(
+                (c) =>
+                  c.kind === kind &&
+                  selectedConnectors.includes(c.mcp_server_name),
+              ),
+          );
+          if (kinds.length) {
+            writeInputDraft(draftAgentId, threadId, text);
+            saveConnectionPause(scope, text, attachments);
+            setPause({ scope, text, kinds });
+            return;
+          }
+        }
+        if (authorized && (!paused || uploading)) return;
+        const filesOnly = authorized?.length === 0;
+        if (filesOnly) {
+          if (!attachments.length) return;
+          wireText = t("chat.connectTask.filesInstruction") + "\n" + wireText;
+        }
+        const connectors = filesOnly
+          ? []
+          : authorized
+          ? [...new Set([...selectedConnectors, ...authorized])]
+          : selectedConnectors;
+        const ta = textareaRef.current;
+        const prevHeight = ta ? ta.getBoundingClientRect().height : 0;
+
+        if ((isStreaming && !isTeam) || holdSend) {
+          if (!onQueue) return;
+          const result = onQueue({
+            text: wireText,
+            attachments: attachments.length > 0 ? attachments : undefined,
+            composerContext: {
+              ...buildComposerContext({
+                skills: selectedSkillSlugs,
+                connectors,
+                knowledgeBaseIds: selectedKnowledgeBaseIds,
+                selectedModel,
+                reasoningMode,
+                reasoningEffort,
+              }),
+              ...(authorized ? { connectors } : {}),
+            },
+            modelRef: resolveTurnModelRef(selectedModel, defaultModel),
+          });
+          if (result === "full") {
+            antMessage.warning(t("chat.queue.full"));
+            return;
+          }
+          if (result === "empty") return;
+          resetComposerAfterSubmit(prevHeight, trimmed);
+          return;
+        }
+
+        const files = attachments.length > 0 ? attachments : undefined;
+        const sent = authorized
+          ? onSend(wireText, files, { selectedConnectors: connectors })
+          : onSend(wireText, files);
+        if (sent === false) return;
         resetComposerAfterSubmit(prevHeight, trimmed);
-        return;
-      }
+      },
+      [
+        text,
+        attachments,
+        onSend,
+        onQueue,
+        inputBusy,
+        disabled,
+        isStreaming,
+        holdSend,
+        isTeam,
+        matchSlashCommand,
+        runSlashCommand,
+        resetComposerAfterSubmit,
+        antMessage,
+        draftAgentId,
+        threadId,
+        scope,
+        paused,
+        canConnect,
+        uploading,
+        availableConnectors,
+        selectedConnectors,
+        selectedKnowledgeBaseIds,
+        selectedSkillSlugs,
+        skillTokenRefs,
+        selectedModel,
+        reasoningMode,
+        reasoningEffort,
+        defaultModel,
+        t,
+      ],
+    );
 
-      onSend(wireText, attachments.length > 0 ? attachments : undefined);
-      resetComposerAfterSubmit(prevHeight, trimmed);
-    }, [
-      text,
-      attachments,
-      onSend,
-      onQueue,
-      disabled,
-      isStreaming,
-      holdSend,
-      isTeam,
-      matchSlashCommand,
-      runSlashCommand,
-      resetComposerAfterSubmit,
-      selectedConnectors,
-      selectedKnowledgeBaseIds,
-      selectedSkillSlugs,
-      skillTokenRefs,
-      selectedModel,
-      reasoningMode,
-      reasoningEffort,
-      defaultModel,
-      t,
-    ]);
-
+    const submitMessage = useCallback(() => submitTurn(), [submitTurn]);
     submitRef.current = submitMessage;
 
     const handleReclaimQueued = useCallback(
@@ -731,6 +903,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       },
       [
         onReclaimQueued,
+        modal,
         restoreAttachments,
         text,
         attachments.length,
@@ -808,6 +981,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       setPolishing(true);
       try {
         const result = await agentChatApi.polish(agentId, draft, selectedModel);
+        if (draftScope !== activeScope.current || textRef.current !== text)
+          return;
         const polished = stripThinkingTags(result.text?.trim() ?? "");
         if (!polished) {
           antMessage.error(t("chat.polish.emptyResult"));
@@ -827,9 +1002,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           err instanceof Error ? err.message : t("chat.polish.failed"),
         );
       } finally {
-        setPolishing(false);
+        if (draftScope === activeScope.current) setPolishing(false);
       }
     }, [
+      draftScope,
+      antMessage,
       text,
       agentId,
       polishing,
@@ -841,7 +1018,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     ]);
 
     const canSend = Boolean(
-      (text.trim() || attachments.length > 0) && !disabled,
+      (text.trim() || attachments.length > 0) && !disabled && !inputBusy,
     );
     const showDrop = dragOver || nativeDropActive;
 
@@ -857,6 +1034,23 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
+        {paused && draftOwnerId != null && !disabled && (
+          <ConnectorRequest
+            key={scope}
+            kinds={paused.kinds}
+            ownerId={draftOwnerId}
+            attachments={attachments.map(
+              (file) =>
+                file.filename ||
+                file.workspacePath ||
+                t("chat.connectTask.attachment"),
+            )}
+            uploading={uploading}
+            onUpload={handleFileSelect}
+            onCancel={dismissPause}
+            onContinue={submitTurn}
+          />
+        )}
         <div className={styles.inputWrapper}>
           {showDrop && (
             <div className={styles.dropOverlay} data-testid="chat-drop-overlay">
@@ -875,7 +1069,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             attachments={attachments}
             uploading={uploading}
             selectedConnectors={selectedConnectors}
-            selectedModel={selectedModel}
+            selectedModel={workbench ? null : selectedModel}
             availableConnectors={availableConnectors}
             availableKnowledgeBases={availableKnowledgeBases}
             onRemoveAttachment={removeAttachment}
@@ -902,6 +1096,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
                       "chat.steer.placeholder",
                       "Keep typing to queue a mid-turn steer…",
                     )
+                  : workbench
+                  ? labels.prompt
+                  : threadId
+                  ? labels.followup
                   : t("chatWelcome.inputPlaceholder", "Message Octop...")
               }
               rows={1}
@@ -986,6 +1184,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           )}
 
           <ChatInputActionsRow
+            customerControl={customerControl}
+            workbench={workbench}
+            workspaceActions={workspaceActions}
+            switchableAgents={switchableAgents}
+            onSwitchAgent={onSwitchAgent}
             isMobile={isMobile}
             isStreaming={isStreaming || holdSend}
             isTeam={isTeam}
@@ -1063,7 +1266,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
             onChange={handleFileChange}
           />
         </div>
-        {!isMobile && (
+        {!isMobile && !workbench && (
           <p className={styles.aiDisclaimer}>{t("chatWelcome.aiDisclaimer")}</p>
         )}
       </div>

@@ -249,6 +249,7 @@ export default function AssistantTurnView({
 
   const isWrapupTurn = messages.some((item) => item.teamWrapup);
   const hasVisibleTurn =
+    messages.some((m) => m.deliverables?.length) ||
     Boolean(todoAtTop) ||
     anyProcessShown ||
     segmentProcess.some(

@@ -11,6 +11,7 @@ import type {
   TokenUsage,
 } from "../../../api/types";
 import type { ContentBlockItem } from "../../../utils/messageParser";
+import type { Entry } from "../utils/deliveryEntries";
 
 export interface ToolCallData {
   name?: string;
@@ -31,12 +32,17 @@ export interface ToolCallData {
 }
 
 export interface HitlActionRequest {
+  requires_confirmation?: boolean;
   name: string;
   args?: Record<string, unknown>;
   description?: string;
 }
 
-export type HitlRequestResolution = "approve" | "allow_tool" | "allow_all";
+export type HitlRequestResolution =
+  | "approve"
+  | "allow_tool"
+  | "allow_all"
+  | "partial";
 
 export interface HitlRequestData {
   action_requests: HitlActionRequest[];
@@ -132,6 +138,7 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   /** Optimistic mid-turn steer that can still be withdrawn. */
   steerPending?: boolean;
+  taskInterrupted?: boolean;
   composerContext?: UserComposerContext;
   toolData?: ToolCallData;
   hitlData?: HitlRequestData;
@@ -154,6 +161,8 @@ export interface ChatMessage {
    * persisted for the process panel.
    */
   editedFiles?: string[];
+  /** Private file versions created from this assistant's final answer. */
+  deliverables?: Entry[];
   /** Decision-model pass for this turn. Shown inside the process fold. */
   decision?: DecisionNotice;
 }

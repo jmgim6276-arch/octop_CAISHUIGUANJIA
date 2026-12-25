@@ -15,16 +15,23 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   companyModelsApi as api,
+  type CatalogModel,
   type KeyDraft,
   type ModelCatalog,
   type ModelOverview,
 } from "../../api/modules/companyModels";
-import { apiErrorMessage } from "../../utils/apiError";
+import { apiErrorMessage, parseApiError } from "../../utils/apiError";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import styles from "./index.module.less";
 import CustomerGrant from "./CustomerGrant";
 import KeyPool from "./KeyPool";
+import ModelQuotas from "./ModelQuotas";
+import { canDefault, catalogLimit, presetOptions } from "./catalogPresets";
+
+function modelOption(model: CatalogModel) {
+  return { value: model.id, label: model.name || model.id };
+}
 
 export default function CompanyModelsPanel({
   onDirty,
@@ -56,15 +63,17 @@ export default function CompanyModelsPanel({
   const [notice, setNotice] = useState("");
   const [keyForm] = Form.useForm<KeyDraft>();
   const [catalogForm] = Form.useForm<ModelCatalog>();
-  const models = Form.useWatch("models", catalogForm) || [];
+  const models: CatalogModel[] = Form.useWatch("models", catalogForm) || [];
+  const defaultModel = Form.useWatch("default_model", catalogForm);
+  const presets = presetOptions(models, defaultModel);
+  const applyPriority = () => {
+    catalogForm.setFieldsValue(presets.values);
+    setDirty(true);
+  };
   const enabledModels = models
-    .filter(
-      (model: ModelCatalog["models"][number]) => model?.enabled && model.id,
-    )
-    .map((model: ModelCatalog["models"][number]) => ({
-      value: model.id,
-      label: model.name || model.id,
-    }));
+    .filter((model) => model?.enabled && model.id)
+    .map(modelOption);
+  const defaultModels = models.filter(canDefault).map(modelOption);
   const load = useCallback(async () => {
     try {
       setData(await api.overview());
@@ -91,7 +100,15 @@ export default function CompanyModelsPanel({
       setNotice(t("companyModels.saved"));
       await load();
     } catch (err) {
-      setError(apiErrorMessage(err, t("companyModels.saveFailed"), t));
+      const failure = parseApiError(err);
+      const model = failure?.details?.validation_model;
+      setError(
+        failure?.code === "COMPANY_MODEL_UNAVAILABLE" &&
+          typeof model === "string" &&
+          model
+          ? t("companyModels.modelCheckFailed", { model })
+          : apiErrorMessage(err, t("companyModels.saveFailed"), t),
+      );
     } finally {
       setBusy(false);
     }
@@ -102,23 +119,11 @@ export default function CompanyModelsPanel({
     setDirty(false);
   };
   const editCatalog = () => {
-    catalogForm.setFieldsValue(
-      data?.catalog
-        ? { ...data.catalog, version: "" }
-        : {
-            version: "",
-            default_model: "",
-            models: [
-              {
-                id: "",
-                name: "",
-                enabled: true,
-                replacement: null,
-                input: ["text"],
-              },
-            ],
-          },
-    );
+    const catalog = data?.catalog;
+    catalogForm.setFieldsValue({
+      ...(catalog?.models.length ? catalog : presetOptions([]).values),
+      version: "",
+    });
     setEditing(true);
   };
   const required = [
@@ -239,6 +244,7 @@ export default function CompanyModelsPanel({
                     </Form>
                   )}
                   <KeyPool
+                    catalogPublished={Boolean(data.catalog)}
                     onChanged={() => void load()}
                     onDirty={setKeyDirty}
                     lookup={keyLookup}
@@ -305,11 +311,47 @@ export default function CompanyModelsPanel({
                         <Form.Item
                           name="default_model"
                           label={t("companyModels.default")}
-                          rules={required}
+                          rules={[
+                            {
+                              required: true,
+                              message: t("companyModels.defaultUnavailable"),
+                            },
+                            {
+                              validator: async (_, value) => {
+                                if (
+                                  value &&
+                                  !defaultModels.some((m) => m.value === value)
+                                )
+                                  throw new Error(
+                                    t("companyModels.defaultUnavailable"),
+                                  );
+                              },
+                            },
+                          ]}
                         >
-                          <Select options={enabledModels} />
+                          <Select options={defaultModels} />
                         </Form.Item>
                       </div>
+                      <div className={styles.actions}>
+                        <Button
+                          htmlType="button"
+                          disabled={busy || !presets.changed}
+                          onClick={applyPriority}
+                        >
+                          {t("companyModels.applyPriority")}
+                        </Button>
+                        <span role="status">
+                          {!presets.remaining
+                            ? t("companyModels.catalogFull")
+                            : presets.count
+                            ? t("companyModels.availableFallbacks", {
+                                count: presets.count,
+                              })
+                            : t("companyModels.fallbacksPresent")}
+                        </span>
+                      </div>
+                      <p>{t("companyModels.priorityHint")}</p>
+                      <p>{t("companyModels.fallbackHint")}</p>
                       <Form.List
                         name="models"
                         rules={[
@@ -405,7 +447,7 @@ export default function CompanyModelsPanel({
                             ))}
                             <Form.ErrorList errors={errors} />
                             <Button
-                              disabled={fields.length >= 30}
+                              disabled={busy || fields.length >= catalogLimit}
                               onClick={() => {
                                 add({
                                   id: "",
@@ -452,13 +494,16 @@ export default function CompanyModelsPanel({
                               </p>
                             )}
                           </div>
-                          <Tag>
-                            {t(
-                              model.enabled
-                                ? "companyModels.enabled"
-                                : "companyModels.disabled",
-                            )}
-                          </Tag>
+                          <div className={styles.actions}>
+                            <Tag>
+                              {t(
+                                model.enabled
+                                  ? "companyModels.enabled"
+                                  : "companyModels.disabled",
+                              )}
+                            </Tag>
+                            <ModelQuotas model={model.id} />
+                          </div>
                         </li>
                       ))}
                     </ul>

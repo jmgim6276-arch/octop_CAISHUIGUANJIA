@@ -62,6 +62,9 @@ export interface StateUpdateChunk {
   type: "state_update";
   node: string;
   data: unknown;
+  agent_id?: string;
+  team_wrapup?: boolean;
+  kxcz_deliverables?: unknown;
 }
 
 export interface StateSnapshotChunk {
@@ -87,6 +90,7 @@ export interface UsageChunk {
 
 export interface DoneChunk {
   type: "done";
+  kxcz_deliverables?: unknown;
   /** Team-room speaker; omitted on the host turn's own done frame. */
   agent_id?: string;
   /** Seal only the wrap-up bubble — do not finish the dispatch turn. */
@@ -241,12 +245,16 @@ export function parseHarnessChunk(line: string): HarnessChunk | null {
         type: "state_update",
         node: typeof obj.node === "string" ? obj.node : "",
         data: obj.data,
+        agent_id: agentId,
+        team_wrapup: obj.team_wrapup === true,
+        kxcz_deliverables: obj.kxcz_deliverables,
       };
     case "state_snapshot":
       return { type: "state_snapshot", data: obj.data };
     case "done":
       return {
         type: "done",
+        kxcz_deliverables: obj.kxcz_deliverables,
         agent_id: agentId,
         team_wrapup: obj.team_wrapup === true,
         ...(obj.team_member_continuing === true

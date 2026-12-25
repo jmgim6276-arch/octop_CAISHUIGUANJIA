@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -12,19 +12,32 @@ import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   contentUpdatesApi,
+  type ContentChanges,
   type UpdateStatus,
 } from "../../api/modules/contentUpdates";
+import {
+  checkContent,
+  invalidateContentCheck,
+  isContentUpgrade,
+  loadContentChanges,
+} from "../../hooks/companyContent";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { parseApiError } from "../../utils/apiError";
+import ContentChangeList from "./ContentChangeList";
 import ContentRestoreForm from "./ContentRestoreForm";
 
 export default function ContentUpdateDrawer({
   onInstalled,
+  onChanges,
 }: {
-  onInstalled: () => void;
+  onInstalled?: () => void;
+  onChanges?: (changes: ContentChanges | null) => void;
 }) {
   const { t } = useTranslation();
+  const user = useCurrentUser();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [changes, setChanges] = useState<ContentChanges | null>();
   const [busy, setBusy] = useState<
     "check" | "install" | "history" | "restore" | null
   >(null);
@@ -35,17 +48,66 @@ export default function ContentUpdateDrawer({
     const key = `apiErrors.${code}`;
     setError(code && t(key) !== key ? t(key) : t(fallback));
   };
-  const check = async () => {
+  // Load badges without opening the drawer. Opening it takes over this
+  // request and ignores any late result from the background subscription.
+  useEffect(() => {
+    if (open || !onChanges) return;
+    let active = true;
+    const invalidate = () => {
+      active = false;
+      onChanges(null);
+    };
+    window.addEventListener("company-content:installed", invalidate);
+    void checkContent(user)
+      .then(loadContentChanges)
+      .then((result) => {
+        if (active) onChanges(result);
+      })
+      .catch(() => {
+        if (active) onChanges(null);
+      });
+    return () => {
+      active = false;
+      window.removeEventListener("company-content:installed", invalidate);
+    };
+  }, [open, onChanges, user]);
+
+  // Restoring changes the baseline just like checking a different release.
+  // Keep the success message and discard late previews from the previous pair.
+  useEffect(() => {
+    if (!open || !status || !isContentUpgrade(status)) return;
+    let active = true;
+    void loadContentChanges(status).then((details) => {
+      if (!active) return;
+      setChanges(details);
+      onChanges?.(details);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, status, onChanges]);
+
+  const check = async (refresh = false) => {
     setBusy("check");
     setError("");
     setResult(null);
+    setStatus(null);
+    setChanges(undefined);
+    onChanges?.(null);
     try {
-      setStatus(await contentUpdatesApi.check());
+      setStatus(await checkContent(user, refresh));
     } catch (cause) {
       showError(cause, "contentUpdates.checkFailed");
     } finally {
       setBusy(null);
     }
+  };
+  const installedContent = () => {
+    invalidateContentCheck(user);
+    setChanges(undefined);
+    onChanges?.(null);
+    window.dispatchEvent(new Event("company-content:installed"));
+    onInstalled?.();
   };
   const install = async () => {
     if (!status?.latest || busy) return;
@@ -65,8 +127,7 @@ export default function ContentUpdateDrawer({
           count: installed.personal_copies,
         }),
       );
-      window.dispatchEvent(new Event("company-content:installed"));
-      onInstalled();
+      installedContent();
     } catch (cause) {
       showError(cause, "contentUpdates.installFailed");
     } finally {
@@ -74,11 +135,7 @@ export default function ContentUpdateDrawer({
     }
   };
   const offered = status?.latest;
-  const current = status?.installed_version;
-  const canInstall =
-    offered &&
-    (!current ||
-      offered.version.localeCompare(current, undefined, { numeric: true }) > 0);
+  const canInstall = isContentUpgrade(status);
   return (
     <>
       <Button
@@ -101,7 +158,7 @@ export default function ContentUpdateDrawer({
         keyboard={!busy}
         footer={
           <Space wrap>
-            <Button disabled={!!busy} onClick={() => void check()}>
+            <Button disabled={!!busy} onClick={() => void check(true)}>
               {t("contentUpdates.check")}
             </Button>
             <ConfigProvider
@@ -197,6 +254,22 @@ export default function ContentUpdateDrawer({
               )}
             </div>
           )}
+          {canInstall && (
+            <section>
+              <Typography.Title level={5}>
+                {t("contentUpdates.details")}
+              </Typography.Title>
+              {changes === undefined ? (
+                <Spin size="small" />
+              ) : changes ? (
+                <ContentChangeList items={changes.items} />
+              ) : (
+                <Typography.Text type="secondary">
+                  {t("contentUpdates.detailsUnavailable")}
+                </Typography.Text>
+              )}
+            </section>
+          )}
           {status?.installed_version && (
             <ContentRestoreForm
               key={status.installed_version}
@@ -216,8 +289,7 @@ export default function ContentUpdateDrawer({
                     experts: restored.retained_experts,
                   }),
                 );
-                window.dispatchEvent(new Event("company-content:installed"));
-                onInstalled();
+                installedContent();
               }}
             />
           )}

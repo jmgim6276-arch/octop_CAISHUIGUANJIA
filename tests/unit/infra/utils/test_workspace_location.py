@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,34 @@ import pytest
 from octop.infra.agents.workspace.dir import seed_workspace_dir_on_create
 from octop.infra.utils import workspace_location as location
 from octop.infra.utils.paths import PathLayout
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Downloads folder")
+def test_missing_windows_downloads_is_resolved_without_creating_it(tmp_path, monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    downloads = tmp_path / "redirected" / "Downloads"
+    buffer = ctypes.create_unicode_buffer(str(downloads))
+
+    def resolve(folder, flags, token, output):
+        if not flags & 0x4000:
+            return -2147024894
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p))[0] = ctypes.cast(
+            buffer, ctypes.c_wchar_p
+        )
+        return 0
+
+    ole = SimpleNamespace(
+        CoInitializeEx=Mock(return_value=0), CoUninitialize=Mock(), CoTaskMemFree=Mock()
+    )
+    shell = SimpleNamespace(SHGetKnownFolderPath=Mock(side_effect=resolve))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(shell32=shell, ole32=ole))
+    assert location.user_downloads_directory() == downloads
+    assert not downloads.exists()
+    ole.CoTaskMemFree.assert_called_once()
+    ole.CoUninitialize.assert_called_once()
 
 
 def test_default_uses_real_downloads_even_with_isolated_home(
@@ -53,3 +82,16 @@ def test_explicit_and_remote_paths_are_preserved(config: dict) -> None:
     before = copy.deepcopy(config)
     location.prepare_managed_workspace(config, agent_id="NEW")
     assert config == before
+
+
+def test_fresh_company_registration_uses_a_separate_downloads_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("OCTOP_WORKSPACES_DIR", raising=False)
+    monkeypatch.setattr(location, "user_downloads_directory", lambda: tmp_path)
+    monkeypatch.setenv("OCTOP_COMPANY_PROFILE", "v2")
+    legacy = tmp_path / ".kxcz"
+    legacy.mkdir()
+    (legacy / "original.txt").write_text("old")
+    assert location.managed_workspaces_directory() == (legacy / "customer-client-v2").resolve()
+    assert (legacy / "original.txt").read_text() == "old"
+    monkeypatch.delenv("OCTOP_COMPANY_PROFILE")
+    assert location.managed_workspaces_directory() == legacy.resolve()
