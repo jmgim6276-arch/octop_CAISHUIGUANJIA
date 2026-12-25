@@ -2,11 +2,12 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from octop.api.deps import company_session_reference, current_user, extract_raw_token, get_server
 from octop.infra.content.catalog import ContentError, Version
+from octop.infra.content.changes import ContentChanges
 from octop.infra.content.service import ContentUpdates, client_error, updates_for
 from octop.infra.errors import ErrorCode, OctopError
 
@@ -53,6 +54,26 @@ class RestoreOut(BaseModel):
     personal_copies: int
     retained_experts: int
     receipt_pending: bool
+
+
+@router.get(
+    "/content-updates/changes",
+    response_model=ContentChanges,
+    summary="Preview signed skill, package and expert changes before installation",
+    description="Uses the signed-in member's installed version and company session. The requested version must still be available to this account. Does not install or modify any content.",
+)
+async def changes(
+    version: Version,
+    response: Response,
+    user: Any = Depends(current_user),
+    reference: str = Depends(session),
+    service: ContentUpdates = Depends(updates),
+) -> ContentChanges:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await service.changes(user.id, reference, version)
+    except (ContentError, ValueError, OSError) as exc:
+        raise client_error(exc) from exc
 
 
 @router.get(

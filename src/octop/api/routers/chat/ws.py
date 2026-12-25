@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketState
 
 from octop.api.common.agent import assert_agent_access
 from octop.api.deps import ensure_company_access, resolve_user_from_token
+from octop.api.routers.chat.customer_progress import CustomerProgress
 from octop.api.routers.chat.models import UserTurnWsFrame
 from octop.api.routers.chat.sse import json_chunk_default
 from octop.api.routers.chat.turn import (
@@ -77,12 +78,16 @@ async def dashboard_chat_ws(
 
     connection_id = uuid.uuid4().hex
     await websocket.accept()
+    progress = CustomerProgress(server)
 
     async def send_frame(frame: dict[str, Any]) -> None:
         if websocket.application_state != WebSocketState.CONNECTED:
             return
+        visible = progress(frame)
+        if visible is None:
+            return
         await websocket.send_text(
-            json.dumps(frame, ensure_ascii=False, default=json_chunk_default),
+            json.dumps(visible, ensure_ascii=False, default=json_chunk_default),
         )
 
     hub.register(connection_id, send_frame)
@@ -281,12 +286,16 @@ async def _bridge_chat_ws(
         return
 
     await websocket.accept()
+    progress = CustomerProgress(server)
 
     async def send_frame(frame: dict[str, Any]) -> None:
         if websocket.application_state != WebSocketState.CONNECTED:
             return
+        visible = progress(frame)
+        if visible is None:
+            return
         await websocket.send_text(
-            json.dumps(frame, ensure_ascii=False, default=json_chunk_default),
+            json.dumps(visible, ensure_ascii=False, default=json_chunk_default),
         )
 
     listen_task: asyncio.Task[None] | None = None

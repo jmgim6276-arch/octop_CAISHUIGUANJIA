@@ -49,6 +49,7 @@ export interface KeyPage {
   limit: number;
 }
 export interface KeyBinding {
+  reported_tokens?: number | null;
   binding_id: string;
   key_id: string;
   account_id: string;
@@ -92,7 +93,52 @@ export interface ModelOverview {
   catalog: ModelCatalog | null;
   releases: { version: string; validated_at: number }[];
 }
+export interface QuotaLimits {
+  request_limit: number | null;
+  request_limit_period: number | null;
+  usage_limit: number | null;
+  usage_limit_period: number | null;
+  usage_limit_field: "total_tokens" | "input_tokens" | "output_tokens" | null;
+  async_user_queue_limit: number | null;
+  async_user_concurrency_limit: number | null;
+}
+export interface QuotaResult {
+  status:
+    | "ok"
+    | "unconfigured"
+    | "invalid_config"
+    | "denied"
+    | "throttled"
+    | "empty"
+    | "unavailable";
+  snapshot: {
+    model: string;
+    workspace_id: string;
+    model_limit: QuotaLimits | null;
+    workspace_limit: QuotaLimits | null;
+  } | null;
+  checked_at: number | null;
+}
 export interface AccountModelStatus {
+  reported_usage?: {
+    issued: number;
+    pending: number;
+    overdue: number;
+    untracked: number;
+    tokens: number;
+    synced_at: number | null;
+    details: Array<{
+      member_id: string;
+      username: string;
+      key_id: string;
+      model: string;
+      expert: string;
+      calls: number;
+      input_tokens: number;
+      output_tokens: number;
+      last_call: number;
+    }>;
+  };
   account_id: string;
   key_id: string | null;
   key_enabled: boolean;
@@ -121,9 +167,26 @@ export interface ClientModelStatus {
     allowance_expires_at: number;
   } | null;
 }
+export interface CompanyModelTraffic {
+  company_model_waiting: number;
+  company_model_queued_total: number;
+  company_model_queue_rejected_total: number;
+  company_model_429_total: number;
+  company_model_stream_throttles_total: number;
+  company_model_retries_total: number;
+  company_model_recovered_total: number;
+  company_model_switches_total: number;
+}
+
 export const companyModelsApi = {
+  traffic: () =>
+    request<CompanyModelTraffic>("/admin/metrics", { cache: "no-store" }),
   clientStatus: () => request<ClientModelStatus>("/company-models/client"),
   overview: () => request<ModelOverview>("/company-models?include_keys=false"),
+  quotas: (model: string) =>
+    request<QuotaResult>(
+      `/company-models/quotas?model=${encodeURIComponent(model)}`,
+    ),
   keys: (search: string, lifecycle: string, offset: number) => {
     if (search.trim())
       return request<KeyPage>(

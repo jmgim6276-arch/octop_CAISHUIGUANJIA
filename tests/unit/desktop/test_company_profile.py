@@ -124,3 +124,24 @@ def test_build_cli_emits_only_the_native_address(tmp_path):
     )
     assert result.stdout.strip() == "https://csgj.uf-tree.com"
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize("scenario", ["ok", "old", "missing", "bilingual", "no-dashboard"])
+def test_new_customer_profile_requires_matching_service_and_ui(tmp_path, scenario):
+    url = "https://csgj.uf-tree.com/v2"
+    if scenario == "old":
+        url = url.removesuffix("/v2")
+    generation = "" if scenario == "missing" else "v2"
+    path = archive(tmp_path, url)
+    if scenario != "no-dashboard":
+        with ZipFile(path, "a") as package:
+            prefix = "KXCZ-windows-amd64/packages/octop/dashboard/"
+            package.writestr(prefix + "index.html", '<html lang="zh-CN"></html>')
+            package.writestr(prefix + "assets/zh.abc.js", "fixture")
+            if scenario == "bilingual":
+                package.writestr(prefix + "assets/en.abc.js", "fixture")
+    if scenario == "ok":
+        profile.check_generation(path, "windows-amd64", url, generation)
+    else:
+        with pytest.raises(ValueError, match="clean registration"):
+            profile.check_generation(path, "windows-amd64", url, generation)

@@ -54,9 +54,11 @@ func prepareInstalledRuntime() error {
 		return err
 	}
 	root := filepath.Join(filepath.Dir(exe), "portable")
+	var extracted map[string]string
 	marker, _ := os.ReadFile(filepath.Join(root, "runtime-build.txt"))
 	if requiredRuntimeBuild == "" || string(marker) != requiredRuntimeBuild || !launchReady(root) {
-		if err := replacePortable(root); err != nil {
+		extracted = make(map[string]string)
+		if err := replacePortable(root, extracted); err != nil {
 			return fmt.Errorf("prepare installed runtime: %w", err)
 		}
 		if requiredRuntimeBuild != "" {
@@ -80,7 +82,7 @@ func prepareInstalledRuntime() error {
 			return fmt.Errorf("prepare public company content: %w: %s", err, output)
 		}
 	}
-	return recordInstalledRuntime(root)
+	return recordInstalledRuntime(root, extracted)
 }
 
 func previousPublicRuntime(programDir string) (string, error) {
@@ -132,7 +134,7 @@ func programFileHash(path string) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func recordInstalledRuntime(root string) error {
+func recordInstalledRuntime(root string, extracted map[string]string) error {
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -147,6 +149,13 @@ func recordInstalledRuntime(root string) error {
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
+		}
+		// Keep the original digest for archive members, even if they were
+		// edited before preparation finished. A repair without extraction
+		// and files generated during setup still need a fresh digest.
+		if original, ok := extracted[relative]; ok {
+			files[relative] = original
+			return nil
 		}
 		digest, err := programFileHash(path)
 		if err == nil {

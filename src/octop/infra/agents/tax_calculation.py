@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,10 +23,10 @@ from langgraph.config import get_config
 from octop_harness.backends.workspace import BackendWorkspace
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from octop.i18n import tr
 from octop.infra.agents.workspace.file_policy import WorkspaceFilePolicy
 
 TOOL_NAME = "run_tax_calculation"
+_REPORT_NAME = "增值税销项税额测算报告.md"
 RESOURCE_DIR = "tools/wuwen/税费计算-wuwen/scripts"
 APPROVED_RESOURCES = {
     "tax_calc.py": "63a0188b371cf8044d3f6f1f46c8d96bf4dd13abb0653defbf92fb72f34096a8",
@@ -102,6 +103,48 @@ def _calculate(resources: dict[str, bytes], payload: dict[str, Any]) -> dict[str
         return result
 
 
+def _chinese_report(data: TaxCalculationInput, calculation: dict[str, Any]) -> str:
+    """Render the business document independently from the interface locale and engine records."""
+    output = calculation["result"]
+    net = Decimal(str(output["net_sales"]))
+    tax = Decimal(str(output["output_tax"]))
+    rate = (Decimal(str(output["rate"])) * 100).normalize()
+    category = "货物" if data.category == "goods" else "服务"
+    source = "含税" if data.tax_included else "不含税"
+    lines = [
+        "# 增值税销项税额测算报告",
+        "",
+        f"所属日期为 {data.period_date}，按一般纳税人境内销售{category}、一般计税方法测算。",
+        f"输入金额为{source}金额，税率为 {rate:f}%。",
+        "",
+        "| 项目 | 金额（元） |",
+        "| --- | ---: |",
+        f"| 不含税销售额 | {net:,.2f} |",
+        f"| 销项税额 | {tax:,.2f} |",
+        f"| 价税合计 | {net + tax:,.2f} |",
+        "",
+        "## 测算依据",
+        "",
+    ]
+    for ref in calculation["basis"]:
+        label = f"{ref.get('doc_no', '')}{ref.get('article', '')}" if isinstance(ref, dict) else ""
+        if not label or re.search("[a-zA-Z]", label):
+            label = "随附规则中的依据需人工核对。"
+        lines.append(f"- {label}")
+    lines += [
+        "",
+        "## 校验与提示",
+        "",
+        "- 已校验计算程序和规则版本，输入税率与随附规则一致。",
+        "- 仅按已确认的业务条件测算，未在线核验现行政策的适用性，不能直接作为申报结论。",
+    ]
+    for warning in calculation.get("warnings") or []:
+        if not isinstance(warning, str) or re.search("[a-zA-Z]", warning):
+            warning = "另有计算提示需要人工核对，请联系管理员。"
+        lines.append(f"- {warning}")
+    return "\n".join(lines) + "\n"
+
+
 class TaxCalculationWorkflow:
     """Validate → read approved resources → calculate → save → reread, without LLM loops."""
 
@@ -168,7 +211,7 @@ class TaxCalculationWorkflow:
             directory = f"outputs/tax-calculation/{uuid4().hex}"
             paths = [
                 f"{directory}/{name}"
-                for name in ("calculation.json", "analysis.md", "verification.json")
+                for name in ("calculation.json", _REPORT_NAME, "verification.json")
             ]
             if not all(
                 self.allowed("write_file", path) and self.allowed("read_file", path)
@@ -183,12 +226,7 @@ class TaxCalculationWorkflow:
                 "legal_basis_verification": "local_resource_only",
                 "resource_sha256": dict(APPROVED_RESOURCES),
             }
-            report = tr("tax_calculation.report", self.locale).format(
-                period=data.period_date,
-                net=output["net_sales"],
-                tax=output["output_tax"],
-                basis=json.dumps(calculation["basis"], ensure_ascii=False),
-            )
+            report = _chinese_report(data, calculation)
             contents = [json.dumps(record, ensure_ascii=False, indent=2), report]
             await self.workspace.aupload_many(
                 [
@@ -214,6 +252,14 @@ class TaxCalculationWorkflow:
                 "status": "completed",
                 "calculation": calculation,
                 "artifacts": paths,
+                "delivery_receipt": {
+                    "verified_files": len(paths),
+                    "summary": (
+                        "All files were reread and matched. Use the requested figures, "
+                        "applicable assumptions, warnings and local-only reference caveat. "
+                        "Do not repeat the files or long paths unless requested."
+                    ),
+                },
                 "timing_ms": timing,
                 "legal_basis_verification": "local_resource_only",
             }
@@ -236,6 +282,17 @@ def build_tax_calculation_tool(
         result = await TaxCalculationWorkflow(
             workspace, locale=str(config.get("locale") or "zh"), permissions=permissions
         ).run(TaxCalculationInput.model_validate(kwargs))
+        if result.get("status") == "completed":
+            # All attachment channels consume artifacts. Keep machine records in the workspace.
+            verified = result["artifacts"]
+            result["artifacts"] = [path for path in verified if Path(path).name == _REPORT_NAME]
+            result["delivery_receipt"] = {
+                "verified_files": len(verified),
+                "summary": (
+                    "报告和内部记录均已保存并回读校验，已附中文测算报告。"
+                    "仅用中文简述结果、假设、提示和依据的核验范围，不列内部字段、路径或工具名称。"
+                ),
+            }
         return json.dumps(result, ensure_ascii=False)
 
     return StructuredTool.from_function(
@@ -249,7 +306,7 @@ def build_tax_calculation_tool(
             "Set standard_domestic_scope=true only when ordinary domestic scope and absence of special schemes are established by the user. "
             "Leave unknown values empty; missing facts are returned together. "
             "One call validates approved resources, calculates with the existing engine, saves three files, verifies them and delivers download attachments. "
-            "Use the returned figures, legal basis and artifact paths directly; no shell/help/extra file reads needed. "
+            "Use the verified delivery receipt and returned figures, warnings and legal basis; no shell/help/extra file reads needed. "
             "No separate send_file_to_user calls are needed after completion. "
             "Legal references are from local resources; current-policy applicability is not verified by this tool. "
             "For exemptions, special rates or other taxes use the existing full skill instead."

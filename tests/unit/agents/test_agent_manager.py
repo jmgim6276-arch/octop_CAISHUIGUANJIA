@@ -1032,6 +1032,69 @@ def test_build_harness_config_suppresses_system_prompt_while_bootstrap_pending(
     assert cfg.memory == ()
 
 
+@pytest.mark.parametrize("expert", ["kxcz-general-assistant", "kxcz-financial-analysis"])
+def test_managed_expert_loads_instructions_on_first_turn(
+    manager: AgentManager, expert: str
+) -> None:
+    from deepagents.middleware.memory import MemoryMiddleware
+
+    row, ws = _managed_expert(manager, expert)
+    cfg = manager._build_harness_config(row)
+    workspace = manager._backend_workspace_for_row(row)
+    middleware = MemoryMiddleware(
+        backend=workspace.backend, sources=workspace.memory_paths(cfg.memory)
+    )
+    request = MagicMock(state=middleware.before_agent({}, None, {}), system_message=None)
+    middleware.modify_request(request)
+    prompt = request.override.call_args.kwargs["system_message"]
+    assert "Company expert instructions" in str(prompt.content)
+    assert cfg.bootstrap_enabled is False
+    assert cfg.memory is None
+    if expert == "kxcz-financial-analysis":
+        assert "reconcile_invoice_ledger" in (cfg.system_prompt or "")
+    assert not (ws / ".kxcz" / ".bootstrapped").exists()
+    assert not (ws / ".bootstrapped").exists()
+
+
+def _managed_expert(manager: AgentManager, expert: str) -> tuple[AgentRow, Path]:
+    agent_id = "AGT_COMPANY"
+    ws = manager._paths.ensure_agent_workspace(agent_id)
+    (ws / ".kxcz").mkdir(exist_ok=True)
+    (ws / ".kxcz/manifest.json").write_text(json.dumps({"id": expert}), encoding="utf-8")
+    (ws / "AGENTS.md").write_text("Company expert instructions", encoding="utf-8")
+    state_dir = manager._paths.root / "company-content-client" / "workspaces" / agent_id
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "state.json").write_text(
+        json.dumps({"expert_id": expert, "version": "1.0.0"}), encoding="utf-8"
+    )
+    cfg = {
+        "system_files_path": ".kxcz",
+        "backend": {"type": "filesystem", "root_dir": str(ws), "virtual_mode": True},
+    }
+    return _row(agent_id=agent_id, config_json=json.dumps(cfg)), ws
+
+
+@pytest.mark.parametrize("case", ["personal", "different", "custom", "empty", "no_prompt"])
+def test_managed_expert_preserves_onboarding(manager: AgentManager, case: str) -> None:
+    row, ws = _managed_expert(manager, "kxcz-general-assistant")
+    state = manager._paths.root / "company-content-client" / "workspaces" / row.agent_id
+    if case == "personal":
+        (state / "state.json").unlink()
+    elif case == "different":
+        (ws / ".kxcz/manifest.json").write_text('{"id": "kxcz-other"}', encoding="utf-8")
+    elif case == "no_prompt":
+        (ws / "AGENTS.md").unlink()
+    else:
+        content = "My own welcome" if case == "custom" else ""
+        (ws / "BOOTSTRAP.md").write_text(content, encoding="utf-8")
+    cfg = manager._build_harness_config(row)
+    assert cfg.bootstrap_enabled is True
+    assert cfg.memory == ()
+    assert cfg.system_prompt is None
+    if case in ("custom", "empty"):
+        assert (ws / "BOOTSTRAP.md").read_text(encoding="utf-8") == content
+
+
 def test_build_harness_config_keeps_memory_after_bootstrap(
     manager: AgentManager,
 ) -> None:

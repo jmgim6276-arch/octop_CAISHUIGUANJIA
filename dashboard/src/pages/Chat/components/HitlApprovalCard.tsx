@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronDown, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "antd";
@@ -41,6 +42,16 @@ export default function HitlApprovalCard({
 }: HitlApprovalCardProps) {
   const { t } = useTranslation();
   const toolLabelOf = useToolDisplayNames();
+  const important = actions.some((action) => action.requires_confirmation);
+  const separate = important && actions.length > 1;
+  const [review, setReview] = useState<{ id?: string; selected: number[] }>({
+    selected: [],
+  });
+  const selected = review.id === pendingId ? review.selected : [];
+  const reject = () => ({
+    type: "reject",
+    message: t("chat.hitl.rejected", "Rejected by user"),
+  });
   const interactive = status === "pending" && Boolean(onDecision);
   const emit = (
     decisions: Array<{ type: string; message?: string }>,
@@ -57,7 +68,9 @@ export default function HitlApprovalCard({
       : t("chat.hitl.allowTool", "Allow this tool for this chat");
 
   const resolvedLabel =
-    status === "rejected"
+    resolution === "partial"
+      ? t("chat.hitl.partial", "Only selected actions were approved")
+      : status === "rejected"
       ? t("chat.hitl.rejectedLabel", "Rejected")
       : resolution === "allow_all"
       ? t("chat.hitl.allowedAll", "Allowed all for this chat")
@@ -74,7 +87,9 @@ export default function HitlApprovalCard({
           <ShieldAlert size={18} strokeWidth={2} />
         </span>
         <div className={styles.title}>
-          {t("chat.hitl.title", "Confirm this action")}
+          {important
+            ? t("chat.hitl.important", "Review before continuing")
+            : t("chat.hitl.title", "Confirm this action")}
         </div>
       </div>
       {speakerName ? (
@@ -96,8 +111,27 @@ export default function HitlApprovalCard({
         return (
           <div key={`${action.name}-${idx}`} className={styles.action}>
             <div className={styles.toolName}>{view.toolLabel}</div>
-            {view.summary && view.summary !== view.toolLabel ? (
+            {action.requires_confirmation && action.description ? (
+              <p className={styles.summary}>{action.description}</p>
+            ) : view.summary && view.summary !== view.toolLabel ? (
               <p className={styles.summary}>{view.summary}</p>
+            ) : null}
+            {separate && interactive ? (
+              <label className={styles.actionConsent}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(idx)}
+                  onChange={(event) =>
+                    setReview({
+                      id: pendingId,
+                      selected: event.target.checked
+                        ? [...selected, idx]
+                        : selected.filter((i) => i !== idx),
+                    })
+                  }
+                />
+                {t("chat.hitl.selectOnce", "Allow this action once")}
+              </label>
             ) : null}
             {view.rows.length > 0 ? (
               <dl className={styles.rows}>
@@ -119,61 +153,73 @@ export default function HitlApprovalCard({
           <button
             type="button"
             className={`${styles.actionButton} ${styles.primaryAction}`}
-            onClick={() => emit(actions.map(() => ({ type: "approve" })))}
-          >
-            {t("chat.hitl.approve", "Approve")}
-          </button>
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [
-                { key: "allow_tools", label: allowToolsLabel },
-                {
-                  key: "allow_all",
-                  label: t("chat.hitl.allowAll", "Allow all for this chat"),
-                },
-              ],
-              onClick: ({ key }) => {
-                if (key === "allow_all") {
-                  emit(
-                    actions.map(() => ({ type: "approve" })),
-                    {
-                      mode: "allow_all",
-                    },
-                  );
-                  return;
-                }
-                emit(
-                  actions.map(() => ({ type: "approve" })),
-                  {
-                    mode: "allow_tools",
-                    tools: toolNames,
-                  },
-                );
-              },
-            }}
-          >
-            <button
-              type="button"
-              className={`${styles.actionButton} ${styles.secondaryAction}`}
-            >
-              {t("chat.hitl.allowMenu", "Allow")}
-              <ChevronDown size={14} />
-            </button>
-          </Dropdown>
-          <button
-            type="button"
-            className={`${styles.actionButton} ${styles.dangerAction}`}
+            disabled={
+              (separate && selected.length === 0) || (important && !pendingId)
+            }
             onClick={() =>
               emit(
-                actions.map(() => ({
-                  type: "reject",
-                  message: t("chat.hitl.rejected", "Rejected by user"),
-                })),
+                actions.map((_, i) =>
+                  !separate || selected.includes(i)
+                    ? { type: "approve" }
+                    : reject(),
+                ),
               )
             }
           >
-            {t("chat.hitl.reject", "Reject")}
+            {separate
+              ? t("chat.hitl.selectedOnly", "Only run selected actions")
+              : important
+              ? t("chat.hitl.confirmOnce", "Confirm once and continue")
+              : t("chat.hitl.approve", "Approve")}
+          </button>
+          {!important && (
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                items: [
+                  { key: "allow_tools", label: allowToolsLabel },
+                  {
+                    key: "allow_all",
+                    label: t("chat.hitl.allowAll", "Allow all for this chat"),
+                  },
+                ],
+                onClick: ({ key }) => {
+                  if (key === "allow_all") {
+                    emit(
+                      actions.map(() => ({ type: "approve" })),
+                      {
+                        mode: "allow_all",
+                      },
+                    );
+                    return;
+                  }
+                  emit(
+                    actions.map(() => ({ type: "approve" })),
+                    {
+                      mode: "allow_tools",
+                      tools: toolNames,
+                    },
+                  );
+                },
+              }}
+            >
+              <button
+                type="button"
+                className={`${styles.actionButton} ${styles.secondaryAction}`}
+              >
+                {t("chat.hitl.allowMenu", "Allow")}
+                <ChevronDown size={14} />
+              </button>
+            </Dropdown>
+          )}
+          <button
+            type="button"
+            className={`${styles.actionButton} ${styles.dangerAction}`}
+            onClick={() => emit(actions.map(reject))}
+          >
+            {separate
+              ? t("chat.hitl.rejectAll", "Reject all")
+              : t("chat.hitl.reject", "Reject")}
           </button>
         </div>
       ) : status !== "pending" ? (

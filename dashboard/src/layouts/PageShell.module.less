@@ -32,6 +32,22 @@
 .pathTabsMobileSegmented {
   width: 100%;
 
+  // Let the seven personalization tabs share the row by label width.
+  :global(.ant-segmented-group):has(> :nth-child(5)),
+  :global(.octop-segmented-group):has(> :nth-child(5)) {
+    overflow-x: auto;
+
+    :global(.ant-segmented-item),
+    :global(.octop-segmented-item) {
+      flex: 1 0 auto;
+    }
+
+    :global(.ant-segmented-item-label),
+    :global(.octop-segmented-item-label) {
+      padding-inline: 4px;
+    }
+  }
+
   :global(.ant-segmented-item-label),
   :global(.octop-segmented-item-label) {
     font-size: 13px;

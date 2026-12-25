@@ -14,6 +14,7 @@ export type HitlDecisionHandler = (
 ) => void;
 
 export interface HitlActionRequest {
+  requires_confirmation?: boolean;
   name: string;
   args?: Record<string, unknown>;
   description?: string;

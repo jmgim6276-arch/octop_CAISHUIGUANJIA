@@ -14,6 +14,8 @@ from typing import Any
 
 from .catalog import ContentError, canonical_json, content_path
 
+_WINDOWS_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 0.8, None)
+
 
 def store_path(root: Path) -> Path:
     """Content trees can exceed Win32 MAX_PATH even under an ordinary user profile."""
@@ -64,7 +66,16 @@ def atomic_bytes(path: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        # A short-lived Windows reader (e.g. a scanner) can deny replacement of
+        # shared.json. Keep the old file intact and retry the same flushed bytes.
+        for delay in _WINDOWS_RETRY_DELAYS:
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as exc:
+                if sys.platform != "win32" or exc.winerror not in {5, 32, 33} or delay is None:
+                    raise
+                time.sleep(delay)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -103,7 +114,7 @@ def atomic_new_tree(root: Path, files: dict[str, bytes]) -> None:
     # Windows indexers/virus scanners can briefly hold a newly written child
     # without FILE_SHARE_DELETE. Keep the complete staged tree and retry only
     # that platform's access/sharing errors, never replace an existing version.
-    for delay in (0.05, 0.1, 0.2, 0.4, 0.8, 0.8, None):
+    for delay in _WINDOWS_RETRY_DELAYS:
         if destination.exists():
             raise ContentError("immutable content directory already exists")
         try:

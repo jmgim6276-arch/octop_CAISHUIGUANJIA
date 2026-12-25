@@ -10,6 +10,7 @@ import {
   Skeleton,
   Tabs,
   Tag,
+  Typography,
 } from "antd";
 import { ArrowLeft, LogOut, Plus, RefreshCw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -34,6 +35,7 @@ import OriginVerification from "./OriginVerification";
 import CompanyContentPanel from "../CompanyContent";
 import CompanyProgramPanel from "../CompanyProgram";
 import CompanyModelsPanel from "../CompanyModels";
+import { CustomerUsage } from "../CompanyModels/CustomerUsage";
 import styles from "./index.module.less";
 
 export default function CompanyAccountsPage() {
@@ -446,6 +448,12 @@ export default function CompanyAccountsPage() {
                             <h2>{loginName(account)}</h2>
                             {badge(account)}
                           </div>
+                          {operator && (
+                            <CustomerUsage
+                              key={account.account_id}
+                              accountId={account.account_id}
+                            />
+                          )}
                           {operator && account.model_restoration_task && (
                             <Alert
                               type="warning"
@@ -595,6 +603,22 @@ export default function CompanyAccountsPage() {
                                           </strong>
                                           <div className={styles.memberMeta}>
                                             <span>{m.username}</span>
+                                            <Typography.Text
+                                              type="secondary"
+                                              title={
+                                                account.account_id +
+                                                ":" +
+                                                m.member_id
+                                              }
+                                              copyable={{
+                                                text:
+                                                  account.account_id +
+                                                  ":" +
+                                                  m.member_id,
+                                              }}
+                                            >
+                                              {t("taxDesk.bindingId")}
+                                            </Typography.Text>
                                             <Tag>
                                               {t(`companyAccounts.${m.kind}`)}
                                             </Tag>

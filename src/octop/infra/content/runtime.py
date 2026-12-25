@@ -14,15 +14,25 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from .catalog import ContentError, parse_json
+from .catalog import OPPORTUNITY_PUBLIC, ContentError, parse_json
 from .release import key_id
 from .storage import atomic_json
+
+_BUILTIN_CAPABILITIES = frozenset(
+    {"company-content-v1", "taxdesk-v1", "opportunity-expert-v1", OPPORTUNITY_PUBLIC}
+)
 
 
 def runtime_fingerprint(runtime: Path) -> str:
     python = Path(sys.executable)
     info = python.stat()
-    parts = [str(python.resolve()), str(info.st_size), str(info.st_mtime_ns)]
+    # A same-version client can gain built-in tools without changing launch.py or Python.
+    parts = [
+        str(python.resolve()),
+        str(info.st_size),
+        str(info.st_mtime_ns),
+        *sorted(_BUILTIN_CAPABILITIES),
+    ]
     for name in ("VERSION.txt", "launch.py"):
         path = runtime / name
         if not path.is_file():
@@ -160,7 +170,7 @@ def _probe(
 
 def capabilities(*, probe_timeout: int = 30, report_path: Path | None = None) -> set[str]:
     report: list[dict[str, Any]] = []
-    result = {"company-content-v1"}
+    result = set(_BUILTIN_CAPABILITIES)
     if _probe(
         [sys.executable, "-I", "-X", "utf8", "-c", _PYTHON_PROBE, *_PYTHON_MODULES.split()],
         None,

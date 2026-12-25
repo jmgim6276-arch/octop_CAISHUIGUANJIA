@@ -34,6 +34,7 @@ import {
 } from "../utils/messageGrouping";
 import { resolveLiveSpeakerNames } from "../utils/liveSpeakerLabel";
 import { useAgent } from "../../../context/AgentContext";
+import { isTeamAgent } from "../../../utils/teamAgent";
 import {
   nextCanLoadOlder,
   shouldAutoFillOlderHistory,
@@ -322,7 +323,6 @@ export default function MessageList(props: MessageListProps) {
     useVirtualLocked || messageGroups.length >= VIRTUALIZE_THRESHOLD;
 
   const lastMsg = messages[messages.length - 1];
-  const generationPhase = currentGenerationPhase(lastMsg);
   const hasLiveSpeakers = liveSpeakers.length > 0;
   const awaitingVisibleReply = useMemo(
     () => awaitingVisibleAssistantReply(messages),
@@ -330,7 +330,7 @@ export default function MessageList(props: MessageListProps) {
   );
   const {
     showFooter: showGenerating,
-    showElapsed: isAwaitingAssistantReply,
+    showAvatar: isAwaitingAssistantReply,
     membersOnly: generatingMembersOnly,
   } = chatGeneratingPhase({
     isStreaming: Boolean(isStreaming),
@@ -348,6 +348,10 @@ export default function MessageList(props: MessageListProps) {
       }),
     [liveSpeakers, agents, activeAgent?.agent_id, activeAgent?.name],
   );
+  const generationPhase =
+    showGenerating && !(isTeamAgent(activeAgent) && liveSpeakerNames.length)
+      ? currentGenerationPhase(messages)
+      : undefined;
 
   const stableSessionKey = sessionKey || "__default__";
 
@@ -800,8 +804,8 @@ export default function MessageList(props: MessageListProps) {
         {showGenerating && (
           <div className={styles.generatingSlot}>
             <GeneratingIndicator
+              phase={generationPhase}
               startedAt={thinkingStartedAt}
-              showElapsed={isAwaitingAssistantReply}
               membersOnly={generatingMembersOnly}
               speakerNames={liveSpeakerNames}
               showAvatar={isAwaitingAssistantReply}
