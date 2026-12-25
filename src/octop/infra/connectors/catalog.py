@@ -82,7 +82,7 @@ class ConnectorCatalogEntry:
     # None means no restriction (all tools from the MCP server are available).
     allowed_tools: tuple[str, ...] | None = None
     # Catalog-driven remote MCP OAuth (Notion / Ardot / Linear…):
-    # when auth_kind=oauth2 + mcp_mode=remote/internal and issuer + mcp_url are set,
+    # when auth_kind=oauth2 + mcp_mode=remote/internal/private and issuer + mcp_url are set,
     # Octop uses DCR + PKCE against oauth_issuer and talks to mcp_url.
     oauth_issuer: str | None = None
     mcp_url: str | None = None
@@ -104,10 +104,10 @@ def uses_internal_http_mcp(entry: ConnectorCatalogEntry) -> bool:
 
 
 def is_mcp_oauth_remote(entry: ConnectorCatalogEntry) -> bool:
-    """True when this catalog entry is a dynamic-OAuth MCP connector (remote or internal HTTP)."""
+    """Dynamic OAuth is independent from whether a connector exposes general MCP tools."""
     return (
         entry.auth_kind == "oauth2"
-        and entry.mcp_mode in {"remote", "internal"}
+        and entry.mcp_mode in {"remote", "internal", "private"}
         and bool(entry.oauth_issuer)
         and bool(entry.mcp_url)
     )

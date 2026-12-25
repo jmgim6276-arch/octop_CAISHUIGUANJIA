@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QFile>
 #include <QListWidget>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStandardPaths>
@@ -122,7 +123,7 @@ int main(int argc, char** argv) {
         auth.Grant({"smart-tax","financial-statements","purchase-sales-invoices","tax-library","contract-library"},15000);
         if (!auth.BeginSession()) return 4;
         EmbeddedAccount account(&auth, "QA");
-        MainWindow window(nullptr,&auth,false,false);
+        MainWindow window(nullptr,&auth,false,true);
         window.SetAccountClient(&account.client,&account.payroll);
         installManagerActions(window, account.client);
         EmbeddedViewport dialogs(window);
@@ -143,6 +144,74 @@ int main(int argc, char** argv) {
         auto* list=window.findChild<QListWidget*>("moduleList");
         auto* stack=window.findChild<QStackedWidget*>("workspaceStack");
         if (!list || list->count()!=5 || !stack) return 5;
+        auto* accountPage = window.findChild<QWidget*>("accountWorkspace");
+        auto* landingPage = stack->currentWidget();
+        expect(accountPage && accountPage->isVisible() && landingPage && landingPage->isAncestorOf(accountPage),
+               "desktop login starts in My Account");
+        std::printf("landing account=%d row=%d\n", int(accountPage && accountPage->isVisible()), list->currentRow());
+        const auto resizeLogical = [&](int w, int h) {
+            resize(qRound(w * window.devicePixelRatioF()), qRound(h * window.devicePixelRatioF()));
+        };
+        const auto expectSize = [&](const char* phase, qreal expected) {
+            const qreal actual = window.property("windowReadabilityFactor").toDouble();
+            std::printf("reading %s client=%dx%d factor=%.2f expected=%.2f icon=%d\n",
+                        phase, window.contentsRect().width(), window.contentsRect().height(),
+                        double(actual), double(expected), list->iconSize().width());
+            expect(qFuzzyCompare(actual,expected) && !window.isMaximized(), "match desktop readable scale");
+            expect(list->iconSize().width() == qRound(24 * expected), "desktop navigation icon scale");
+        };
+        // Use only the isolated off-screen QA host. The Win32 style toggles
+        // independently of the child's geometry, as it can do in a WebView.
+        const auto setHostMaximized = [&](bool value) {
+            const LONG_PTR flags = GetWindowLongPtr(host,GWL_STYLE);
+            SetWindowLongPtr(host,GWL_STYLE,value ? flags | WS_MAXIMIZE : flags & ~WS_MAXIMIZE);
+            expect(bool(IsZoomed(host)) == value, "simulated host state");
+            dialogs.syncHostState(host);
+            settle();
+        };
+        resizeLogical(1248,828);
+        auto* search=window.findChild<QLineEdit*>("workspaceSearch");
+        if (!search) return 7;
+        const int searchOrigin=search->x();
+        capture(&window,"landing-account");
+        resizeLogical(1600,1000);
+        expectSize("normal",1.0);
+
+        setHostMaximized(true);
+        expectSize("maximized",1.2);
+        resizeLogical(1120,700);
+        expectSize("constrained",1.0);
+        resizeLogical(1600,1000);
+        expectSize("expanded",1.2);
+        setHostMaximized(false);
+        expectSize("restored",1.0);
+        resizeLogical(1248,828);
+        std::printf("reading search before=%d restored=%d\n",searchOrigin,search->x());
+        expect(searchOrigin==search->x(),"restore desktop search position");
+        capture(&window,"desktop-account");
+        expect(stack->currentWidget()==landingPage, "host resize retains starting page");
+        for (int i=0; i<list->count(); ++i) {
+            const auto key=list->item(i)->data(Qt::UserRole).toString();
+            list->setCurrentRow(i);
+            settle();
+            capture(&window,"desktop-"+key);
+        }
+        for (auto* button : window.findChildren<QPushButton*>("secondaryNavigation")) {
+            if (button->text()!=QStringLiteral("报告中心")) continue;
+            button->click();
+            settle();
+            capture(&window,"desktop-report-center");
+        }
+        list->setCurrentRow(1);
+        settle();
+        auto* retained = stack->currentWidget();
+        window.hide();
+        settle();
+        window.show();
+        settle();
+        expect(retained && retained!=landingPage && stack->currentWidget()==retained && list->currentRow()==1,
+               "returning to host preserves active page");
+        resize(740,390);
         for (int i=0; i<list->count(); ++i) {
             const auto key=list->item(i)->data(Qt::UserRole).toString();
             list->setCurrentRow(i);
@@ -163,7 +232,8 @@ int main(int argc, char** argv) {
         auto* copy=window.findChild<QPushButton*>("copyVersionInformation");
         auto* version=window.findChild<QLabel*>("programUpdateStatus");
         expect(editor && editor->isVisible() && copy && copy->isVisible() && version
-               && version->text().contains("2.0.0.1220"), "account editor and embedded version");
+               && version->text() == QStringLiteral("当前版本 2.0")
+               && version->toolTip().contains("2.0.0.1220"), "account editor and embedded version");
         QSet<QString> actions;
         QObject::connect(&account.client,&AccountClient::HostAction,&window,
                          [&](const QString& key) { actions.insert(key); });

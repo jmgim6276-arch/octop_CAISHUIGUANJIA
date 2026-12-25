@@ -44,9 +44,7 @@ def sources(services: SharedServices, user_id: int) -> list[ConnectorRow]:
     ]
 
 
-def connection(services: SharedServices, user_id: int, provider: str) -> QccOpen | QxyOpen:
-    from .qcc_open import QccOpen
-
+def private_keys(services: SharedServices, user_id: int, provider: str) -> tuple[str, str]:
     selected = [r for r in sources(services, user_id) if r.kind == provider]
     if not selected:
         raise LedgerError(
@@ -66,11 +64,18 @@ def connection(services: SharedServices, user_id: int, provider: str) -> QccOpen
         or not secret.strip()
     ):
         raise LedgerError("商事查询凭据不完整，请在连接器中重新配置。")
+    return app.strip(), secret.strip()
+
+
+def connection(services: SharedServices, user_id: int, provider: str) -> QccOpen | QxyOpen:
+    from .qcc_open import QccOpen
+
+    app, secret = private_keys(services, user_id, provider)
     if provider == "qcc-open":
-        return QccOpen(app.strip(), secret.strip())
+        return QccOpen(app, secret)
     from .qxy_open import QxyOpen
 
-    return QxyOpen(app.strip(), secret.strip())
+    return QxyOpen(app, secret)
 
 
 def _keyword(value: str) -> str:
@@ -111,14 +116,16 @@ def _registration(row: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def candidates(client: QccOpen, company: str) -> dict[str, Any]:
+def candidates(
+    client: QccOpen | QxyOpen, company: str, *, provider: str = "qcc-open"
+) -> dict[str, Any]:
     """Never turn a fuzzy hit (even a single hit) into a paid detailed search."""
     raw = client.search(_keyword(company))
     rows = raw.get("Result")
     if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
         raise LedgerError(_RETRY)
     return {
-        "source": "企查查 · 企业模糊搜索",
+        "source": "企享云 0046 · 云抬头" if provider == "qxy-open" else "企查查 · 企业模糊搜索",
         "candidates": [_registration(r) for r in rows[:5]],
         "queried_on": date.today().isoformat(),
         "detail_requested": False,
@@ -134,6 +141,28 @@ def _values(row: dict[str, Any], side: str) -> str:
     return "\n".join(sorted(v.strip() for v in values))
 
 
+def identify(
+    client: QccOpen | QxyOpen, company: str, expected_code: str = ""
+) -> tuple[dict[str, str], str]:
+    keyword = _keyword(company)
+    row = client.profile(keyword).get("Result")
+    if not isinstance(row, dict):
+        raise LedgerError(_RETRY)
+    basic = _registration(row)
+    code = _code(row.get("CreditCode"))
+    if (
+        not code
+        or keyword not in {basic["name"], code}
+        or (expected_code and code != expected_code)
+    ):
+        raise LedgerError("登记名称或信用代码不一致或缺失，未查变更或尽调资料。请先确认唯一主体。")
+    return basic, code
+
+
+def needs_manual_check(basic: dict[str, str]) -> bool:
+    return not basic["status"] or bool(re.search("注销|吊销|撤销|清算|迁出", basic["status"]))
+
+
 def lookup(
     client: QccOpen | QxyOpen,
     company: str,
@@ -141,19 +170,12 @@ def lookup(
     customer_id: str,
     *,
     provider: str = "qcc-open",
+    expected_code: str = "",
 ) -> dict[str, Any]:
     if type(limit) is not int or not 1 <= limit <= 3:
         raise LedgerError("请指定 1 至 3 页的变更查询上限。")
-    keyword = _keyword(company)
-    profile = client.profile(keyword)
-    row = profile.get("Result")
-    if not isinstance(row, dict):
-        raise LedgerError(_RETRY)
-    basic = _registration(row)
+    basic, code = identify(client, company, expected_code)
     name = basic["name"]
-    code = _code(row.get("CreditCode"))
-    if not code or keyword not in {name, code}:
-        raise LedgerError("登记名称或信用代码不一致或缺失，未查变更。请先确认唯一主体。")
     today = date.today()
     report: dict[str, Any] = {
         "company": name,
@@ -169,7 +191,7 @@ def lookup(
         "items": [],
         "note": "",
     }
-    if not basic["status"] or re.search("注销|吊销|撤销|清算|迁出", basic["status"]):
+    if needs_manual_check(basic):
         report["note"] = "请先人工核对登记状态，未查询变更。"
         return report
     size = 0

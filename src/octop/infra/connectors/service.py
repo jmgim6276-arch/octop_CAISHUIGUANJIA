@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 _OAUTH_REFRESH_SKEW_SEC = 120
 
 # Shared only within one process and application repository.
-_QCC_LOCKS: WeakKeyDictionary[ConnectorRepo, dict[str, asyncio.Lock]] = WeakKeyDictionary()
+_OAUTH_LOCKS: WeakKeyDictionary[ConnectorRepo, dict[str, asyncio.Lock]] = WeakKeyDictionary()
 _AGENTLY_LOCKS: WeakKeyDictionary[ConnectorRepo, dict[str, asyncio.Lock]] = WeakKeyDictionary()
 
 
@@ -115,6 +115,19 @@ class ConnectorService:
             return {}
         return decrypt_credentials(self._secret_repo, row.credential_blob)
 
+    def private_connections(self, user_id: int, kind: str) -> list[ConnectorRow]:
+        """Only enabled personal grants. Never use the visible/shared connector list."""
+        return [
+            row
+            for row in self._repo.list_by_user(user_id)
+            if is_private_connector(kind)
+            and row.kind == kind
+            and row.user_id == user_id
+            and not row.shared
+            and row.status == "active"
+            and row.has_credentials
+        ]
+
     def encrypt_and_store(
         self,
         *,
@@ -153,6 +166,15 @@ class ConnectorService:
     ) -> dict[str, Any]:
         if kind == "qcc":
             return await self._fresh_qcc(instance_id)
+        if kind == "opencpai":
+            async with self._oauth_lock(instance_id):
+                row = self._repo.get(instance_id)
+                if not row or row.kind != kind or row.shared or row.status != "active":
+                    return {}
+                return await self._refresh_if_needed(instance_id, kind)
+        return await self._refresh_if_needed(instance_id, kind)
+
+    async def _refresh_if_needed(self, instance_id: str, kind: str) -> dict[str, Any]:
         creds = self.decrypt(instance_id)
         entry = get_catalog_entry(kind)
         if entry is None or entry.auth_kind != "oauth2":
@@ -170,19 +192,31 @@ class ConnectorService:
                 settings_repo=self._settings_repo,
             )
         except Exception:
+            if kind == "opencpai":
+                return {}
             return creds
+        if kind == "opencpai":
+            # A revoked, disabled or replaced grant must not be resurrected by refresh.
+            row = self._repo.get(instance_id)
+            if (
+                not row
+                or row.status != "active"
+                or row.shared
+                or self.decrypt(instance_id) != creds
+            ):
+                return {}
         creds.update(refreshed)
         self.encrypt_and_store(instance_id=instance_id, payload=creds)
         return creds
 
-    def _qcc_lock(self, instance_id: str) -> asyncio.Lock:
-        locks = _QCC_LOCKS.setdefault(self._repo, {})
+    def _oauth_lock(self, instance_id: str) -> asyncio.Lock:
+        locks = _OAUTH_LOCKS.setdefault(self._repo, {})
         return locks.setdefault(instance_id, asyncio.Lock())
 
     async def _fresh_qcc(
         self, instance_id: str, *, rejected_token: str | None = None
     ) -> dict[str, Any]:
-        async with self._qcc_lock(instance_id):
+        async with self._oauth_lock(instance_id):
             row = self._repo.get(instance_id)
             if row is None or row.kind != "qcc" or row.status != "active":
                 return {}
@@ -270,7 +304,7 @@ class ConnectorService:
             }
 
     async def disconnect_qcc(self, instance_id: str) -> None:
-        async with self._qcc_lock(instance_id):
+        async with self._oauth_lock(instance_id):
             row = self._repo.get(instance_id)
             if row is None:
                 return

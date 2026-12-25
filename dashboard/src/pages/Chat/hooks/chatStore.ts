@@ -32,6 +32,7 @@ import { isChatStreamError } from "../../../utils/chatStreamError";
 import { parseToolExecutionFeedback } from "../../../utils/toolMediaBlocks";
 import { buildUserMessageContent } from "../utils/chatAttachments";
 import { hasPendingHitl } from "../utils/pendingHitl";
+import { deliveryEntries } from "../utils/deliveryEntries";
 import { sealPriorStreamingAssistants as sealPriorStreamingAssistantsMessages } from "./sealPriorStreamingAssistants";
 import {
   findSpeakerTextToContinue,
@@ -1256,6 +1257,47 @@ function findLastToolMessageIndex(
   return -1;
 }
 
+/** Attach only to the active speaker's answer. Snapshots can include other turns. */
+function attachAnswerDeliverables(
+  state: SessionStreamState,
+  chunk: Extract<HarnessChunk, { type: "state_update" | "done" }>,
+  speaker?: string,
+): void {
+  let raw = chunk.kxcz_deliverables;
+  if (raw == null && chunk.type === "state_update") {
+    const data = chunk.data as { messages?: unknown[] } | null;
+    if (!Array.isArray(data?.messages) || data.messages.length !== 1) return;
+    const last = data.messages[0] as {
+      id?: string;
+      type?: string;
+      role?: string;
+      additional_kwargs?: { kxcz_deliverables?: unknown };
+    } | null;
+    if (!last?.id || !usageSamplesByState.get(state)?.has(last.id)) return;
+    const role = last.role ?? last.type;
+    if (role && role !== "assistant" && role !== "ai") return;
+    raw = last.additional_kwargs?.kxcz_deliverables;
+  }
+  const deliverables = deliveryEntries(raw);
+  if (!deliverables.length) return;
+  const host = sessionHostAgentId(state);
+  const index = chunk.team_wrapup
+    ? findWrapupTextToContinue(state.messages, speaker, host)
+    : findSpeakerTextToContinue(
+        state.messages,
+        speaker,
+        host,
+        continueTokenOpts(state),
+      );
+  const answer = state.messages[index];
+  if (answer?.status !== "streaming" || !answer.content.trim()) return;
+  state.messages = [
+    ...state.messages.slice(0, index),
+    { ...answer, deliverables },
+    ...state.messages.slice(index + 1),
+  ];
+}
+
 function handleHarnessChunk(
   state: SessionStreamState,
   chunk: HarnessChunk,
@@ -1300,6 +1342,7 @@ function handleHarnessChunk(
       closeToolCall(state, chunk.messages, sessionId, speaker);
       break;
     case "done":
+      if (!chunk.hitl_paused) attachAnswerDeliverables(state, chunk, speaker);
       if (!chunk.team_wrapup) {
         const pending =
           typeof chunk.pending_plan_path === "string"
@@ -1413,6 +1456,8 @@ function handleHarnessChunk(
     }
     case "state_update":
     case "state_snapshot":
+      if (chunk.type === "state_update")
+        attachAnswerDeliverables(state, chunk, speaker);
       updateContextUsageFromChunk(state, chunk);
       break;
     case "custom":

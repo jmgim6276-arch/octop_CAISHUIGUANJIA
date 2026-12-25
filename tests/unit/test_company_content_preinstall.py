@@ -3,6 +3,7 @@
 from dataclasses import replace
 from unittest.mock import Mock
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from octop.infra.content import preinstall
@@ -119,6 +120,67 @@ def test_install_probe_reports_failed_import_without_retry(tmp_path):
     assert len(report) == 1
     assert report[0]["modules_started"] == ["json", "missing_kxcz_probe_fixture", "sys"]
     assert "ModuleNotFoundError" in report[0]["error"]
+
+
+def test_unchanged_signed_content_prepared_once_per_install(tmp_path, source, monkeypatch):
+    import shutil
+
+    from octop.infra.content.catalog import ContentError
+
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    bundle = make_bundle(runtime, source, Ed25519PrivateKey.generate())
+    monkeypatch.setattr(preinstall, "capabilities", lambda **kw: {"python"})
+    previous = tmp_path / "old"
+    saved = previous / "public-content" / "cache" / "releases" / "1.0.0"
+    shutil.copytree(bundle, saved)
+    original = ReleaseCache.stage
+    staged = []
+
+    def record(cache, payload, envelope, **kwargs):
+        staged.append((payload, envelope))
+        return original(cache, payload, envelope, **kwargs)
+
+    monkeypatch.setattr(ReleaseCache, "stage", record)
+    preinstall.prepare_public_content(runtime, previous)
+    assert len(staged) == 1
+    preinstall.prepare_public_content(runtime, previous)
+    assert len(staged) == 2
+    # A damaged previous archive with the same advertised version is not equivalent.
+    (saved / "content.zip").write_bytes(staged[0][0] + b"invalid")
+    with pytest.raises(ContentError):
+        preinstall.prepare_public_content(runtime, previous)
+
+
+@pytest.mark.parametrize("node_ok", [True, False])
+def test_capability_checks_overlap_but_report_in_fixed_order(tmp_path, monkeypatch, node_ok):
+    from threading import Barrier
+
+    from octop.infra.content import runtime
+
+    barrier = Barrier(2, timeout=5)
+    monkeypatch.setenv("KXCZ_NODE_RUNTIME", str(tmp_path))
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: "node.exe")
+
+    def probe(command, cwd, timeout, report):
+        is_node = command[0] == "node.exe"
+        assert timeout == 37
+        barrier.wait()
+        ok = node_ok or not is_node
+        report.append(
+            {"executable": "node" if is_node else "python", "outcome": "passed" if ok else "failed"}
+        )
+        return ok
+
+    path = tmp_path / "diagnosis.json"
+    monkeypatch.setattr(runtime, "_probe", probe)
+    values = runtime.capabilities(probe_timeout=37, report_path=path)
+    assert "company-skills-python" in values
+    assert ("company-skills-node" in values) is node_ok
+    assert [entry["executable"] for entry in parse_json(path.read_bytes())["probes"]] == [
+        "python",
+        "node",
+    ]
 
 
 def test_install_probe_timeout_is_bounded(tmp_path, monkeypatch):

@@ -37,12 +37,13 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
 
     runtime = {"company-content-v1", "company-skills-python", "company-skills-node"}
     previous_runtime = runtime | {"taxdesk-v1", "opportunity-expert-v1"}
+    required = previous_runtime | {OPPORTUNITY_PUBLIC}
     old = verify_release(
         (baseline / "content.zip").read_bytes(),
         (baseline / "release.json").read_bytes(),
         trusted_keys(trust),
         app_version=__version__,
-        capabilities=previous_runtime,
+        capabilities=required,
     )
     new = candidate.read_bytes()
     ephemeral = Ed25519PrivateKey.generate()
@@ -53,7 +54,6 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     folder = qa / "authority/releases" / release["version"]
     payload = (folder / "content.zip").read_bytes()
     descriptor = (folder / "release.json").read_bytes()
-    required = previous_runtime | {OPPORTUNITY_PUBLIC}
     try:
         verify_release(payload, descriptor, keys, app_version="1.0.5", capabilities=required)
     except ContentError as exc:
@@ -77,14 +77,17 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     opportunity = "kxcz-opportunity"
     salary = {"kxcz-tax-consultant", "kxcz-financial-analysis", "kxcz-solo-company"}
     roles = {e.id for e in catalog.experts}
-    assert len(roles) == 12 and len(catalog.packages) == 20 and len(catalog.skills) == 67
+    assert len(roles) == 12 and len(catalog.packages) == 23 and len(catalog.skills) == 70
     assert not any(p.id == "kxcz-construction" for p in catalog.packages)
     assert salary | {contract, opportunity} <= roles
     attached = {e.id: expert_groups(verified, e.id) for e in catalog.experts}
-    assert sum(k.startswith("skill:") for k in attached[contract]) == 5
+    pyramid = "kxcz-pyramid-principle"
+    assert sum(k.startswith("skill:") for k in attached[contract]) == 6
     assert sum(k.startswith("skill:kxcz-lead-") for k in attached[opportunity]) == 8
+    assert sum(k.startswith("skill:") for k in attached[opportunity]) == 9
     for eid, groups in attached.items():
         instructions = groups["expert"]["AGENTS.md"].decode()
+        assert "金字塔原理" in instructions and f"skill:{pyramid}" in groups, eid
         assert ("plan_annual_salary" in instructions) == (eid in salary)
         assert ("manage_opportunities" in instructions) == (eid == opportunity)
         assert "财税工作台 → 商机管理" not in instructions
@@ -178,11 +181,36 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
                     assert await workspace.adownload_bytes("tools/watch.py") is None
                 for skill in catalog.skills:
                     key = "skill:" + skill.id
-                    if key not in attached[eid] and eid not in {contract, opportunity}:
+                    if (
+                        uid == admin
+                        and key not in attached[eid]
+                        and eid not in {contract, opportunity}
+                        and skill.id
+                        not in {
+                            "kxcz-practice-decisions",
+                            "kxcz-sales-conversation",
+                            "kxcz-consulting-engagement",
+                        }
+                    ):
                         continue
                     path = f"skills/{skill.runtime_slug}/SKILL.md"
                     actual = await workspace.adownload_bytes(path)
                     assert actual == attached[eid].get(key, {}).get(path), (eid, skill.id)
+                    if (
+                        skill.id
+                        in {
+                            pyramid,
+                            "kxcz-practice-decisions",
+                            "kxcz-sales-conversation",
+                            "kxcz-consulting-engagement",
+                        }
+                        and key in attached[eid]
+                    ):
+                        for relative, expected in attached[eid][key].items():
+                            assert await workspace.adownload_bytes(relative) == expected, (
+                                eid,
+                                relative,
+                            )
         report = {
             "version": catalog.version,
             "sha256": sha256(new),
@@ -194,8 +222,10 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
             "retained_only": sorted(previous.keys() - roles),
             "skills": len(catalog.skills),
             "packages": len(catalog.packages),
-            "contract_skills": 5,
-            "opportunity_skills": 8,
+            "contract_skills": 6,
+            "opportunity_skills": 9,
+            "opportunity_business_skills": 8,
+            "pyramid_experts": sorted(roles),
             "salary": sorted(salary),
             "prior_ids_files_chat_preserved": True,
             "separate_users": True,

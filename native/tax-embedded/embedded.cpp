@@ -81,6 +81,7 @@ bool place(HWND parent, HWND child, const QJsonObject& message, EmbeddedViewport
     const int height = qRound(box.at(3).toDouble() * rect.bottom) - top;
     if (width < 1 || height < 1) return false;
     if (!SetWindowPos(child, HWND_TOP, left, top, width, height, SWP_NOACTIVATE)) return false;
+    dialogs.syncHostState(parent);
     dialogs.resize();
     return true;
 }
@@ -96,7 +97,7 @@ public:
     bool touched = false;
 
     Surface(WorkAuthorization& auth, EmbeddedAccount& account, QWindow* parent)
-        : window(nullptr, &auth, false, false),
+        : window(nullptr, &auth, false, true),
           controller(&window, CreateBusinessAnalysisAdapter()), dialogs(window) {
         window.SetAccountClient(&account.client,
             auth.Allows("purchase-sales-invoices") ? &account.payroll : nullptr);
@@ -255,7 +256,9 @@ int main(int argc, char* argv[]) {
                 lastPlace = msg;
                 mounted = true;
                 if (!account.workspace.retiring()) alive = view->placeIn(host, msg);
-            } else if (op != "heartbeat") alive = false;
+            } else if (op == "heartbeat") {
+                if (mounted) view->dialogs.syncHostState(host);
+            } else alive = false;
             lease.restart();
         }
         const bool retiring = account.workspace.retiring();
@@ -277,10 +280,6 @@ int main(int argc, char* argv[]) {
                     restored->setProperty("resumeSubmission", submission);
                     restored->setPlainText(draft);
                 }
-            }
-            if (explicitRequest) {
-                for (auto* button : view->window.findChildren<QPushButton*>("secondaryNavigation"))
-                    if (button->text() == QStringLiteral("我的")) button->click();
             }
             view->touched = explicitRequest;
             alive = GetParent(view->child) == host && (!mounted || view->placeIn(host, lastPlace));

@@ -90,6 +90,21 @@ OutFile "${INSTALLER_OUTFILE}"
 !endif
 ShowInstDetails show
 Var UpdateBackup
+Var PayloadStage
+Var PayloadFailure
+
+; Only paths created by this installer, never an existing runtime or user tree.
+Function CleanupPayloadStage
+    StrCmp $PayloadStage "" stage_cleanup_done
+    SetOutPath "$TEMP"
+    Delete "$PayloadStage\${PRODUCT_EXECUTABLE}"
+    !ifndef KXCZ_DIRECT_RUNTIME
+    Delete "$PayloadStage\KXCZ-runtime.zip"
+    !endif
+    RMDir "$PayloadStage"
+    StrCpy $PayloadStage ""
+    stage_cleanup_done:
+FunctionEnd
 
 !macro MoveUpdateFile id source destination failure
     ; A scanner or the just-exited interpreter may still hold the directory.
@@ -150,6 +165,7 @@ Function RestoreProgram
 FunctionEnd
 
 Function BackupProgram
+    StrCpy $UpdateBackup ""
     IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 backup_done
     StrCpy $R2 0
     backup_name:
@@ -184,14 +200,33 @@ Function BackupProgram
     Delete "$INSTDIR\$UpdateBackup\rollback.tmp"
     RMDir "$INSTDIR\$UpdateBackup"
     backup_failed:
+    Call CleanupPayloadStage
     SetErrorLevel 1
     Abort "请先完全退出财税管家，检查安装目录的写入权限后重试。"
     backup_restore_failed:
+    Call CleanupPayloadStage
     SetErrorLevel 1
     Abort "旧版本恢复失败，请保留安装目录并联系公司管理员。"
 FunctionEnd
 
+Function .onInstFailed
+    Call CleanupPayloadStage
+FunctionEnd
+
+!ifdef KXCZ_DIRECT_RUNTIME
+    !ifndef KXCZ_PACKAGE_KIB
+        !error "Direct runtime requires the measured Windows customer payload size."
+    !endif
+    ; The archive stays inside the installer. Allow 1024 MiB for signed content
+    ; staging and filesystem overhead in addition to the expanded runtime.
+    !define /math KXCZ_DIRECT_KIB ${KXCZ_PACKAGE_KIB} + 1048576
+!endif
+
 Function .onInit
+    !ifdef KXCZ_DIRECT_RUNTIME
+        ; NSIS counts even unreachable File commands in the directory page.
+        SectionSetSize 0 ${KXCZ_DIRECT_KIB}
+    !endif
     !ifndef KXCZ_CUSTOMER_V2
         IfSilent skipLang
         !insertmacro MUI_LANGDLL_DISPLAY
@@ -252,21 +287,98 @@ Section
     !insertmacro wails.webview2runtime
 
     !ifdef ARG_PORTABLE_ZIP
-    Call BackupProgram
+    ; Stage the new executable and, unless reading directly, the runtime ZIP.
+    StrCpy $PayloadFailure 1
+    StrCpy $PayloadStage ""
+    ClearErrors
+    SetOutPath "$INSTDIR"
+    IfErrors stage_failed
+    !ifdef KXCZ_PACKAGE_KIB
+        !ifdef KXCZ_DIRECT_RUNTIME
+        StrCpy $2 ${KXCZ_DIRECT_KIB}
+        !else
+        ; Include the archive before staging. It is embedded uncompressed, so
+        ; the size of this installer bounds its length without a directory scan.
+        FileOpen $0 "$EXEPATH" r
+        IfErrors stage_failed
+        FileSeek $0 0 END $1
+        FileClose $0
+        IfErrors stage_failed
+        IntOp $1 $1 / 1024
+        IntOp $2 $1 + ${KXCZ_PACKAGE_KIB}
+        IntOp $2 $2 + 1 ; round up the partial archive KiB
+        !endif
+        System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .r0, p 0, p 0) i .r1'
+        StrCmp $1 0 stage_failed
+        System::Int64Op $0 / 1024
+        Pop $0
+        System::Int64Op $0 < $2
+        Pop $0
+        StrCmp $0 1 0 space_ready
+        SetErrorLevel 112
+        Abort "安装盘空间不足，请释放空间或选择其他安装位置。"
+        space_ready:
     !endif
 
-    SetOutPath $INSTDIR
-
+    ; Claim a new directory atomically. Never reuse a stale or foreign stage.
+    System::Call 'kernel32::GetCurrentProcessId() i .r0'
+    StrCpy $1 0
+    claim_stage:
+    IntOp $1 $1 + 1
+    StrCpy $2 "$INSTDIR\.kxcz-stage-$0-$1"
+    System::Call 'kernel32::CreateDirectoryW(w r2, p 0) i .r3'
+    StrCmp $3 0 0 stage_claimed
+    StrCmp $1 10 stage_failed claim_stage
+    stage_claimed:
+    StrCpy $PayloadStage $2
+    ClearErrors
+    ; Keep the original top-level NSIS member names for release verification.
+    Push $INSTDIR
+    StrCpy $INSTDIR $PayloadStage
+    SetOutPath "$INSTDIR"
+    Pop $INSTDIR
+    IfErrors stage_failed
+    SetOverwrite try
     !insertmacro wails.files
-
-    !ifdef ARG_PORTABLE_ZIP
-    ; The runtime archive is already compressed. Stream it directly to the target directory.
+    IfErrors stage_failed
+    IfFileExists "$PayloadStage\${PRODUCT_EXECUTABLE}" 0 stage_failed
+    !ifdef KXCZ_DIRECT_RUNTIME
+    ; Keep the same uncompressed resource for verification, never extract it.
+    Goto runtime_in_installer
+    !endif
     SetCompress off
     File /oname=KXCZ-runtime.zip "${ARG_PORTABLE_ZIP}"
     SetCompress auto
+    SetOverwrite on
+    IfErrors stage_failed
+    IfFileExists "$PayloadStage\KXCZ-runtime.zip" 0 stage_failed
+    !ifdef KXCZ_DIRECT_RUNTIME
+    runtime_in_installer:
+    !endif
+
+    SetOutPath "$INSTDIR"
+    IfErrors stage_failed
+    Call BackupProgram
+    ; BackupProgram changes the working directory while moving the old files.
+    ClearErrors
+    SetOutPath "$INSTDIR"
+    IfErrors activate_failed
+    !insertmacro MoveUpdateFile activate_exe "$PayloadStage\${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}" activate_failed
     DetailPrint "正在准备财税管家运行环境，请稍候…"
-    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --prepare-runtime "$INSTDIR\KXCZ-runtime.zip"' $0
+    ClearErrors
+    !ifdef KXCZ_DIRECT_RUNTIME
+    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --prepare-runtime "$EXEPATH"' $0
+    !else
+    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --prepare-runtime "$PayloadStage\KXCZ-runtime.zip"' $0
+    !endif
+    IfErrors restore_after_probe
     ${If} $0 != 0
+        ${If} $0 == 234
+            StrCpy $PayloadFailure 234
+            IfSilent restore_after_probe
+            MessageBox MB_OK|MB_ICONEXCLAMATION "当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。"
+            Goto restore_after_probe
+        ${EndIf}
         IfSilent restore_after_probe
         StrCpy $3 "$INSTDIR\portable\public-content\install-diagnostics.json"
         StrCpy $4 "$DOCUMENTS\财税管家安装诊断.json"
@@ -292,12 +404,37 @@ Section
         System::Call 'kernel32::CopyFileW(w r3, w r1, i 0) i .r2'
         StrCmp $2 0 0 restore_after_probe
         MessageBox MB_ICONEXCLAMATION "诊断报告保存失败，请检查目标目录是否可写。"
-        restore_after_probe:
-        Call RestoreProgram
-        SetErrorLevel 1
-        Abort "运行环境准备失败，请重试安装。"
+        Goto restore_after_probe
     ${EndIf}
-    Delete "$INSTDIR\KXCZ-runtime.zip"
+    Call CleanupPayloadStage
+    SetOutPath "$INSTDIR"
+    Goto payload_ready
+
+    restore_after_probe:
+    ; A first install can have a stale pointer but no backup from this run.
+    StrCmp $UpdateBackup "" 0 activate_failed
+    !insertmacro MoveUpdateFile withdraw_exe "$INSTDIR\${PRODUCT_EXECUTABLE}" "$PayloadStage\${PRODUCT_EXECUTABLE}" withdraw_failed
+    activate_failed:
+    Call CleanupPayloadStage
+    StrCmp $UpdateBackup "" no_previous_program
+    Call RestoreProgram
+    no_previous_program:
+    SetErrorLevel $PayloadFailure
+    StrCmp $PayloadFailure 234 0 +2
+    Abort "当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。"
+    Abort "运行环境准备失败，请重试安装。"
+    withdraw_failed:
+    Call CleanupPayloadStage
+    SetErrorLevel 1
+    Abort "新程序被占用，无法完成清理。请退出财税管家后重试。"
+    stage_failed:
+    Call CleanupPayloadStage
+    SetErrorLevel 1
+    Abort "安装文件写入失败，请检查可用空间及安装目录的写入权限。"
+    payload_ready:
+    !else
+    SetOutPath "$INSTDIR"
+    !insertmacro wails.files
     !endif
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"

@@ -8,6 +8,7 @@ _HELPERS = r"""#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include "contentcatalog.h"
 
 namespace {
 QMap<QString, QByteArray> EmbeddedTemplateHashes()
@@ -30,11 +31,30 @@ QMap<QString, QByteArray> EmbeddedTemplateHashes()
     return hashes;
 }
 
+// Use the same contract snapshot as LibraryCatalog. Even unavailable entries
+// belong to the publisher. Do not replace them with local versions.
+bool UseBundledContracts()
+{
+    const auto& state = ContentCatalog::Current();
+    if (!state.allowBundledFallback) return false;
+    for (const auto& item : state.entries)
+        if (item.value("kind").toString() == "contract") return false;
+    return true;
+}
+
+bool IsOriginalTemplateGroup(QTreeWidgetItem* item)
+{
+    if (item && item->parent()) item = item->parent();
+    return item && item->data(0, Qt::UserRole).toString() == "group"
+        && item->data(0, Qt::UserRole + 1).toString() == QStringLiteral("原版模板");
+}
+
 bool VerifiedEmbeddedTemplate(const LibraryCatalog& catalog, const LibraryEntry& entry)
 {
     static const auto hashes = EmbeddedTemplateHashes();
     const auto expected = hashes.value(entry.path);
-    if (entry.collection != "contracts" || expected.size() != 64 || !catalog.IsAvailable(entry))
+    if (entry.collection != "contracts" || expected.size() != 64
+        || !UseBundledContracts() || !catalog.IsAvailable(entry))
         return false;
     QFile file(catalog.FilePath(entry.path));
     if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > 8 * 1024 * 1024)
@@ -45,11 +65,15 @@ bool VerifiedEmbeddedTemplate(const LibraryCatalog& catalog, const LibraryEntry&
 QList<LibraryEntry> EmbeddedTemplates(const LibraryCatalog& catalog)
 {
     QList<LibraryEntry> result;
+    if (!UseBundledContracts()) return result;
     QSet<QString> seen;
-    for (const auto& entry : catalog.Entries()) {
+    for (auto entry : catalog.Entries()) {
         if (!entry.path.startsWith("templates/") || seen.contains(entry.path)
                 || !VerifiedEmbeddedTemplate(catalog, entry)) continue;
         seen.insert(entry.path);
+        entry.group = QStringLiteral("原版模板");
+        entry.category = QStringLiteral("原版合同与报表模板");
+        entry.note = QStringLiteral("随包模板，可填写后另存工作副本。");
         result.append(entry);
     }
     return result;
@@ -69,18 +93,22 @@ def adapt_templates(name, text):
         return text
 
     text = _replace(text, "namespace {\n", _HELPERS)
-    category = '    allItem->setData(0, Qt::UserRole, "all");'
+    # Let the original tree, totals, filters, page controls and selection all
+    # see the same entries. No changes to the catalog used by tax scenarios.
     text = _replace(
         text,
-        category,
-        category
-        + r"""
-    if (m_collection == "contracts") {
-        auto* fillable = new QTreeWidgetItem(m_categories, QStringList(
-            QStringLiteral("可填写模板（%1）").arg(EmbeddedTemplates(m_catalog).size())));
-        fillable->setData(0, Qt::UserRole, "fillable");
-        fillable->setToolTip(0, QStringLiteral("选择模板，填写后另存为 DOCX 工作副本。"));
-    }""",
+        "    return listing;",
+        '    if (collection == "contracts") listing.append(EmbeddedTemplates(catalog));\n'
+        "    return listing;",
+    )
+    text = _replace(
+        text,
+        "    return row ? m_catalog.Find(row->data(0, Qt::UserRole).toString()) : 0;",
+        r"""    if (!row) return nullptr;
+    const QString id = row->data(0, Qt::UserRole).toString();
+    for (const auto& entry : m_listing)
+        if (entry.id == id) return &entry;
+    return nullptr;""",
     )
 
     # In a narrow splitter, the 118px override shrinks the six-character
@@ -99,7 +127,7 @@ def adapt_templates(name, text):
         switch,
         r"""    connect(m_categories, &QTreeWidget::currentItemChanged, this,
             [this, debounce](QTreeWidgetItem* current) {
-        if (current && current->data(0, Qt::UserRole).toString() == "fillable") {
+        if (m_collection == "contracts" && IsOriginalTemplateGroup(current)) {
             debounce->stop();
             if (!m_search->text().isEmpty()) {
                 m_search->clear(); // textChanged immediately runs Filter for the new category.
@@ -110,31 +138,14 @@ def adapt_templates(name, text):
     });""",
     )
 
-    loop = "    QList<LibraryEntry> matches;\n    for (const LibraryEntry& entry : m_listing) {"
-    text = _replace(
-        text,
-        loop,
-        r"""    QList<LibraryEntry> matches;
-    const bool fillable = m_collection == "contracts" && mode == "fillable";
-    const auto listing = fillable ? EmbeddedTemplates(m_catalog) : m_listing;
-    if (fillable) node->setText(0, QStringLiteral("可填写模板（%1）").arg(listing.size()));
-    m_open->setVisible(!fillable);
-    m_save->setVisible(!fillable);
-    for (const LibraryEntry& entry : listing) {""",
-    )
-
     count = "    if (!m_loadError.isEmpty()) m_count->setText(m_loadError);"
     text = _replace(
         text,
         count,
         count
         + r"""
-    else if (fillable && listing.isEmpty())
-        m_count->setText(QStringLiteral("未找到通过校验的合同模板，请检查本地资料包。"));
-    else if (fillable && !count)
-        m_count->setText(QStringLiteral("没有匹配的模板，请清空关键词后重试。"));
-    else if (fillable)
-        m_count->setText(QStringLiteral("%1 份可填写模板 · 双击模板或点击“填写模板”后另存副本").arg(count));""",
+    else if (!count && m_collection == "contracts" && IsOriginalTemplateGroup(node))
+        m_count->setText(QStringLiteral("没有匹配的模板，请清空关键词后重试。"));""",
     )
 
     # Recheck at the point of use as well as on selection. Never hand an
@@ -144,10 +155,12 @@ def adapt_templates(name, text):
         text,
         enable,
         r"""    const bool bundled = entry && entry->path.startsWith("templates/");
+    m_open->setVisible(!bundled);
+    m_save->setVisible(!bundled);
     m_fill->setEnabled(ready && allowed && m_collection == "contracts"
         && (!bundled || VerifiedEmbeddedTemplate(m_catalog, *entry))
         && ContractTemplate::IsSupported(m_catalog.FilePath(entry->path)));
-    m_fill->setToolTip(m_fill->isEnabled() ? QString() : QStringLiteral("请在左侧“可填写模板”中选择合同。"));""",
+    m_fill->setToolTip(m_fill->isEnabled() ? QString() : QStringLiteral("请选择已授权且支持填写的模板。"));""",
     )
     editor = "        m_contractDialogs.Open(m_catalog.FilePath(entry->path), m_catalog.Directory(), m_authorization, this);"
     text = _replace(

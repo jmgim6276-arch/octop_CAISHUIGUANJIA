@@ -35,7 +35,9 @@ from octop.infra.agents.threads.deliverables import (
     output_stamps,
 )
 from octop.infra.agents.threads.document_language import text_issue
+from octop.infra.agents.threads.manuscript import typeset_default
 from octop.infra.agents.threads.user_request import inline_output, user_request_text
+from octop.infra.evidence.journal import CitationJournal
 from octop.infra.gateway.media.tool_media import _map_content_blocks, tool_name_base
 
 logger = logging.getLogger(__name__)
@@ -314,8 +316,12 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         agent_id: str = "",
         profile: Path | None = None,
         owner_id: int | None = None,
+        typeset: bool = False,
         can_read: Callable[[str], bool] = lambda _: True,
+        citation_journal: CitationJournal | None = None,
     ) -> None:
+        self._typeset = typeset
+        self._journal = citation_journal
         self._owner_id = owner_id
         self._can_read = can_read
         self._profile = profile
@@ -341,6 +347,27 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         thread = current_thread_id()
         if not thread or not self._can_read(raw):
             return None
+        if (
+            self._typeset
+            and Path(raw).suffix.lower() in {".md", ".txt"}
+            and typeset_default(_question(request))
+        ):
+            # Do not send a second raw attachment after the approved Word/HTML
+            # version has already been delivered in THIS turn. Never assume a
+            # receipt from an earlier turn covers a new request to send a file.
+            for message in reversed((getattr(request, "state", None) or {}).get("messages") or []):
+                if isinstance(message, HumanMessage):
+                    break
+                if (
+                    isinstance(message, ToolMessage)
+                    and message.additional_kwargs.get("kxcz_typeset_source") == raw
+                    and message.status == "success"
+                ):
+                    return ToolMessage(
+                        name=call["name"],
+                        tool_call_id=call["id"],
+                        content="本轮已生成可阅读和编辑的文件卡片，未重复附加源文本。请直接回答。",
+                    )
         try:
             # A separate attachment call can otherwise re-send a rejected
             # draft. Inspect only a private, readable generated file. Never
@@ -406,7 +433,10 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         try:
             before = self._before_write(scope)
             result = await handler(request)
-            self._capture_write(request, result, before)
+            if scope and self._typeset:
+                await asyncio.to_thread(self._capture_write, request, result, before)
+            else:
+                self._capture_write(request, result, before)
         finally:
             if scope:
                 self._output_lock.release()
@@ -472,6 +502,16 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         entries: list[dict[str, str]] = []
         issues: list[str] = []
 
+        def review_citations(text: str) -> str:
+            if self._journal is None or self._owner_id is None:
+                return ""
+            state = getattr(request, "state", None) or {}
+            for msg in reversed(state.get("messages") or []):
+                if isinstance(msg, HumanMessage):
+                    customer = str(msg.additional_kwargs.get("customer_id") or "")
+                    return self._journal.report((self._owner_id, thread, customer), text)
+            return ""
+
         def capture(relative: str, *, created: bool) -> dict[str, str] | None:
             try:
                 entry = store.capture(
@@ -480,7 +520,16 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     receipt,
                     created=created,
                     question=_question(request),
+                    typeset=self._typeset and typeset_default(_question(request)),
+                    citation_review=review_citations if self._journal else None,
                 )
+                if (
+                    entry
+                    and (note := entry.pop("citation_review", ""))
+                    and isinstance(result, ToolMessage)
+                    and isinstance(result.content, str)
+                ):
+                    result.content += f"\n{note}"
                 if (
                     entry
                     and (summary := entry.get("table_summary", ""))
@@ -489,7 +538,7 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     and isinstance(result.content, str)
                 ):
                     result.content += f"\n仅按表内数字复算，{summary}。对照原始依据后用于主答，冲突时先修正，不能直接采用。"
-                return entry
+                return entry or None
             except TableMismatch as exc:
                 issues.append(f"{delivery_name(Path(relative))}中{exc}")
                 return None
@@ -524,6 +573,13 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                         saved = capture(relative, created=relative not in previous)
                         if saved:
                             entries.append(saved)
+                        if (
+                            saved
+                            and Path(relative).suffix.lower() in {".md", ".txt"}
+                            and saved["path"].lower().endswith(".docx")
+                            and tool in {"write_file", "edit_file"}
+                        ):
+                            result.additional_kwargs["kxcz_typeset_source"] = relative.lstrip("/")
                         if saved and tool in {"write_file", "edit_file"}:
                             result.additional_kwargs["kxcz_verified_output"] = relative.lstrip("/")
                             if tool == "write_file":
@@ -591,6 +647,8 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
             return
         tool_call = request.tool_call
         name = str(tool_call.get("name") or "")
+        if result.additional_kwargs.get("kxcz_typeset_source"):
+            return
         if not is_artifact_tool_name(name):
             return
         if tool_name_base(name) in {"send_file", "send_file_to_user"}:

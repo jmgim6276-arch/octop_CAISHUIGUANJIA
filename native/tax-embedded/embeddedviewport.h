@@ -18,6 +18,16 @@ public:
               return w == &root || calculator(w) ? w->geometry() : AdaptiveWindow::AvailableClient(w);
           }), root(window) {}
 
+    void syncHostState(HWND parent) {
+        // A WebView can be nested several levels below the manager frame.
+        // Only the frame carries WS_MAXIMIZE. Never maximize the child itself.
+        const HWND frame = GetAncestor(parent, GA_ROOT);
+        if (!frame || IsIconic(frame)) return;
+        const bool zoomed = IsZoomed(frame) != FALSE;
+        if (root.property("embeddedHostMaximized").toBool() != zoomed)
+            root.setProperty("embeddedHostMaximized", zoomed);
+    }
+
     void resize() {
         for (auto* dialog : root.findChildren<QDialog*>(QString(), Qt::FindDirectChildrenOnly))
             if (dialog->isVisible() && dialog->windowHandle() &&

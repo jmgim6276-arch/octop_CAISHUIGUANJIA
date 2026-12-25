@@ -250,6 +250,14 @@ class DocumentLanguageError(ValueError):
 class TurnDeliverables:
     def __init__(self, profile: Path, thread_id: str) -> None:
         self.directory = profile / "chat-deliverables" / _key(thread_id)
+        if os.name == "nt":
+            # Use the extended path for this private store only, including reads,
+            # temporary siblings and the final atomic rename of nested receipts.
+            longest = self.directory / "entries" / ("0" * 32) / ("0" * 32 + ".json")
+            if len(str(longest.absolute()).encode("utf-16-le", "surrogatepass")) >= 480:
+                from octop.infra.backend.windows_paths import _extended
+
+                self.directory = Path(_extended(self.directory.absolute()))
 
     def capture(
         self,
@@ -260,6 +268,8 @@ class TurnDeliverables:
         created: bool,
         review_only: bool = False,
         question: str = "",
+        typeset: bool = False,
+        citation_review: Callable[[str], str] | None = None,
     ) -> dict[str, str] | None:
         path = output_path(workspace, raw, review=True)
         if not call_id or path is None or not path.is_file():
@@ -318,6 +328,15 @@ class TurnDeliverables:
                             raise exc from err
                         raise
                     if inspect_only:
+                        if citation_review and path.suffix.lower() in {".html", ".htm", ".xhtml"}:
+                            from octop.infra.knowledge.parse import _html_text
+
+                            # Return advice to the writer, never a receipt or a
+                            # native-open link for active web content.
+                            with temporary.open(encoding="utf-8-sig", errors="replace") as html:
+                                visible = _html_text(html.read(500_000))
+                            if note := citation_review(visible):
+                                return {"citation_review": note}
                         return None
                     blob = objects / digest
                     if not blob.exists():
@@ -326,20 +345,117 @@ class TurnDeliverables:
                     out.close()
                     temporary.unlink(missing_ok=True)
         relative = path.relative_to(workspace).as_posix()
+        if typeset and path.suffix.lower() in {".md", ".txt"} and info.st_size <= 400_000:
+            # Convert the reviewed snapshot, never re-open a mutable workspace draft.
+            try:
+                return self.manuscript(
+                    Path(delivery_name(path)).stem,
+                    blob.read_text(encoding="utf-8-sig"),
+                    call_id,
+                    created=created,
+                    parent=PurePosixPath(relative).parent,
+                    citation_review=citation_review,
+                )
+            except Exception:
+                # Keep unsupported or complex user files accessible as originals.
+                logger.warning("Unable to typeset the verified text file", exc_info=True)
+        return self._publish(
+            relative,
+            delivery_name(path),
+            call_id,
+            digest,
+            created,
+            summary,
+            citation_review=citation_review,
+        )
+
+    def manuscript(
+        self,
+        title: str,
+        text: str,
+        call_id: str,
+        *,
+        created: bool = True,
+        parent: PurePosixPath | None = None,
+        citation_review: Callable[[str], str] | None = None,
+    ) -> dict[str, str]:
+        """Store one passive HTML + DOCX pair from the exact same accepted text."""
+        from octop.infra.agents.threads.expert_document import render_expert_document
+
+        if parent is None:
+            parent = PurePosixPath("generated")
+        if not (
+            call_id
+            and title
+            and not title.startswith(".")
+            and not re.search(r'[<>:"|?*\\/\x00-\x1f]', title)
+            and not PureWindowsPath(title + ".docx").is_reserved()
+            and parent.parts
+            and parent.parts[0] in {"outputs", "generated", "outbound"}
+            and not any(part.startswith(".") for part in parent.parts)
+        ):
+            raise ValueError("invalid manuscript name")
+        objects = self.directory / "objects"
+        for directory in (
+            self.directory.parent,
+            self.directory,
+            objects,
+            self.directory / "entries",
+            self.directory / "entries" / _key(call_id),
+        ):
+            if directory.is_symlink() or directory.is_junction():
+                raise ValueError("unsafe manuscript directory")
+        name = title + ".docx"
+        review_note = citation_review(text) if citation_review else ""
+        if review_note:
+            text += "\n\n## 引用复核\n\n" + review_note
+        document, page = render_expert_document(title, text)
+        digest = hashlib.sha256(document).hexdigest()
+        _atomic(objects / digest, document)
+        entry = self._publish((parent / name).as_posix(), name, call_id, digest, created, "", page)
+        if review_note:
+            entry["citation_review"] = review_note
+        return entry
+
+    def _publish(
+        self,
+        relative: str,
+        name: str,
+        call_id: str,
+        digest: str,
+        created: bool,
+        summary: str,
+        html: bytes | None = None,
+        citation_review: Callable[[str], str] | None = None,
+    ) -> dict[str, str]:
+        blob = self.directory / "objects" / digest
         entry = {
             "id": _key(call_id) + _key(relative),
             "call_id": call_id,
             "path": relative,
-            "name": delivery_name(path),
+            "name": name,
             "kind": "created" if created else "updated",
             "digest": digest,
         }
         # One receipt, one version. The derivative is private to this thread.
         # Never grant native-open privileges to arbitrary model-generated HTML.
         page = self._reading_path(entry)
-        if page is not None:
+        review_note = ""
+        if html is not None:
+            if page is None or len(html) > 16 * 1024 * 1024:
+                raise ValueError("reading copy unavailable")
+            _atomic(page, html)
+            entry["reading_digest"] = hashlib.sha256(html).hexdigest()
+        elif page is not None:
             try:
-                rendered = render_reading(entry["name"], blob)
+
+                def check(text: str) -> str:
+                    nonlocal review_note
+                    if citation_review:
+                        review_note = citation_review(text)
+                    return review_note
+
+                rendered = render_reading(entry["name"], blob, check if citation_review else None)
                 _atomic(page, rendered)
                 entry["reading_digest"] = hashlib.sha256(rendered).hexdigest()
             except Exception:
@@ -350,6 +466,8 @@ class TurnDeliverables:
             json.dumps(entry).encode(),
         )
         result = {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
+        if review_note:
+            result["citation_review"] = review_note
         if summary:
             result["table_summary"] = summary
         return result

@@ -10,12 +10,15 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from octop_harness.middleware.tools_filter import ToolsFilterMiddleware
 
 from octop.i18n.domains.attachment import attachment_extracted_body, attachment_path_hint
-from octop.infra.agents.middleware.expert_guides import guide_middleware
+from octop.infra.agents.middleware.expert_guides import guide_middleware, guide_paths
 
 REF = "kxcz-company/qwen3.8-flash"
 SKU = "记账凭证-wuwen"
 STANDARD = "开始任务先读取 `COMMON.md`。用户需要准备材料时读取 `资料清单.md`。\n"
 MOUNTED = "先读取 `COMMON.md` 和 `资料清单.md`，再读取当前业务对应的技能说明：\n"
+COMMON_RULE = (
+    "先读 COMMON.md，按任务选择已挂载的技能和资料。仅向用户说明业务名称，不展示内部目录与来源标识。"
+)
 
 
 def request_for(text="编制记账凭证", slug=SKU, *, spec=None, **config):
@@ -215,3 +218,72 @@ async def test_downstream_live_tool_disable_still_wins():
     assert response is expected
     assert [t.name for t in handler.await_args.args[0].tools] == ["ask_user_question"]
     assert not response.result[0].tool_calls
+
+
+@pytest.mark.parametrize(
+    ("manifest", "slug", "question", "common"),
+    [
+        ("kxcz-growth-advisor", "kxcz-practice-decisions", "这笔生意该不该接？", False),
+        ("kxcz-sales-coach", "kxcz-sales-conversation", "对方嫌贵，怎么接话？", False),
+        (
+            "kxcz-tax-consulting-proposal",
+            "kxcz-consulting-engagement",
+            "按这次访谈安排进场。",
+            True,
+        ),
+    ],
+)
+def test_advisory_method_uses_current_expert_even_for_short_followups(
+    manifest, slug, question, common
+):
+    mw = guide_middleware(manifest, None)
+    spec = f"# 专家\n\n专属方法：`{slug}`。" + ("\n\n" + COMMON_RULE if common else "")
+    spec = spec.replace("\n", "\r\n") + "\r\n"
+    pyramid = "kxcz-pyramid-principle"
+    prefix = ["COMMON.md"] if common else []
+    for text, expected in [
+        (question, slug),
+        ("需要", slug),
+        ("只展开第二项", slug),
+        ("用金字塔原理整理这份客户方案", pyramid),
+    ]:
+        req = request_for(text, spec=spec)
+        visible = [{"path": f"/.kxcz/skills/{name}/SKILL.md"} for name in (pyramid, slug)]
+        req.state["skills_metadata"] = visible
+        paths = [*prefix, f"/.kxcz/skills/{expected}/SKILL.md"]
+        assert guide_paths(spec, text, visible) == paths
+        hint = mw.prepare(req).system_message.text
+        assert hint.splitlines()[1:] == paths
+        assert ("COMMON.md" in hint) == common
+        assert hint.count("SKILL.md") == 1
+        req.state["skills_metadata"] = [s for s in visible if expected not in s["path"]]
+        assert mw.prepare(req) is req
+
+
+def test_advisory_method_requires_exact_owner_suffix_and_visible_file():
+    mw = guide_middleware("kxcz-sales-coach", None)
+    slug = "kxcz-sales-conversation"
+    marker = f"专属方法：`{slug}`。"
+    spec = "# 销冠\n\n" + marker
+    base = request_for("客户异议怎么回", slug, spec=spec)
+    assert mw.prepare(base).system_message.text.endswith(f"skills/{slug}/SKILL.md")
+    assert guide_middleware("kxcz-growth-advisor", None).prepare(base) is base
+    assert guide_middleware("kxcz-other", None).prepare(base) is base
+    for invalid in [
+        spec + "\n\n" + COMMON_RULE,
+        spec + "\n自定义说明",
+        spec + "\n\n" + marker,
+        "# 销冠\n说明" + marker,
+        spec.replace(slug, "../" + slug),
+        spec.replace(slug, "kxcz-other"),
+    ]:
+        req = request_for("帮我准备报价", slug, spec=invalid)
+        assert mw.prepare(req) is req
+    for text in ["你好", "不要调用技能，写一段微信", "不要查知识库，给个报价"]:
+        req = request_for(text, slug, spec=spec)
+        assert mw.prepare(req) is req
+    req = request_for("别用金字塔原理，直接回客户", "kxcz-pyramid-principle", spec=spec)
+    assert mw.prepare(req) is req
+    for paths in [[f"/inbound/skills/{slug}/SKILL.md"], [f"/skills/{slug}/SKILL.md"] * 2]:
+        base.state["skills_metadata"] = [{"path": p} for p in paths]
+        assert mw.prepare(base) is base

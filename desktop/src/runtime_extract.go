@@ -10,8 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // archive/zip issues separate reads for local headers, compressed data
@@ -89,9 +93,108 @@ func planRuntime(files []*zip.File, dest string) ([]installEntry, error) {
 	return jobs, nil
 }
 
+var errRuntimeFilename = errors.New("当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。")
+
+// Probe at most one synthetic name on the staging volume. With a UTF-8
+// system code page some Windows volumes fail a single component with
+// ERROR_MORE_DATA. Length selects a test, never the installation outcome.
+func runtimeNameProbe(jobs []installEntry) string {
+	var longest string
+	for _, job := range jobs {
+		if len(job.rel) <= 64 {
+			continue
+		}
+		for part := range strings.SplitSeq(job.rel, string(filepath.Separator)) {
+			if len(part) <= 64 || len(part) <= len(longest) {
+				continue
+			}
+			size := 0
+			for _, r := range part {
+				size += 2 * utf16.RuneLen(r)
+			}
+			if len(part) > size {
+				longest = part
+			}
+		}
+	}
+	// The threshold can vary by path. A smaller candidate can succeed
+	// even if the largest fails. Preserve both encodings' lengths.
+	return strings.Map(func(r rune) rune {
+		return [...]rune{0, 'x', 'é', '测', '𠀀'}[utf8.RuneLen(r)]
+	}, longest)
+}
+
+// Set by the Windows packager from the verified inner company-content ZIP.
+// Only per-rune UTF-8 widths are linked. Never inflate the nested ZIP here.
+var requiredContentProbe string
+
+func runtimeInstallProbe(jobs []installEntry, widths string) (string, error) {
+	name := runtimeNameProbe(jobs)
+	if widths == "" {
+		return name, nil
+	}
+	content := filepath.FromSlash("company-content/content.zip")
+	for _, job := range jobs {
+		if job.rel != content {
+			continue
+		}
+		const invalid = "invalid packaged filename probe"
+		if len(widths) > 255 {
+			return "", errors.New(invalid)
+		}
+		var candidate strings.Builder
+		units := 0
+		for _, digit := range widths {
+			if digit < '1' || digit > '4' {
+				return "", errors.New(invalid)
+			}
+			r := [...]rune{0, 'x', 'é', '测', '𠀀'}[digit-'0']
+			units += utf16.RuneLen(r)
+			candidate.WriteRune(r)
+		}
+		if units > 255 || candidate.Len() <= 64 || candidate.Len() <= 2*units {
+			return "", errors.New(invalid)
+		}
+		if candidate.Len() > len(name) {
+			name = candidate.String()
+		}
+		break
+	}
+	return name, nil
+}
+
+func checkRuntimeNames(dest string, jobs []installEntry) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	name, err := runtimeInstallProbe(jobs, requiredContentProbe)
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return nil
+	}
+	dir, err := os.MkdirTemp(dest, ".kxcz-")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, name)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		if errors.Is(err, syscall.Errno(234)) { // Windows ERROR_MORE_DATA
+			err = errRuntimeFilename
+		}
+		return errors.Join(err, os.Remove(dir))
+	}
+	return errors.Join(f.Close(), os.Remove(path), os.Remove(dir))
+}
+
 func extractInstalledFiles(files []*zip.File, dest string, inventory map[string]string) error {
 	jobs, err := planRuntime(files, dest)
 	if err != nil {
+		return err
+	}
+	if err := checkRuntimeNames(dest, jobs); err != nil {
 		return err
 	}
 	// Keep one writer. Parallel creation of thousands of small files can

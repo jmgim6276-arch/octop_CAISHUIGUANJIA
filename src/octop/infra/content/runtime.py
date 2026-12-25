@@ -8,7 +8,9 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +127,7 @@ def _probe(
     command: list[str], cwd: Path | None, timeout: int, report: list[dict[str, Any]]
 ) -> bool:
     for attempt in (1, 2):
+        start = time.monotonic()
         output = b""
         stderr = b""
         transient = False
@@ -155,6 +158,7 @@ def _probe(
             {
                 "executable": Path(command[0]).name,
                 "attempt": attempt,
+                "elapsed_ms": round((time.monotonic() - start) * 1000),
                 "outcome": outcome,
                 "modules_started": [line[11:] for line in lines if line.startswith("KXCZ_CHECK ")],
                 "error": "\n".join(errors)
@@ -171,20 +175,27 @@ def _probe(
 def capabilities(*, probe_timeout: int = 30, report_path: Path | None = None) -> set[str]:
     report: list[dict[str, Any]] = []
     result = set(_BUILTIN_CAPABILITIES)
-    if _probe(
-        [sys.executable, "-I", "-X", "utf8", "-c", _PYTHON_PROBE, *_PYTHON_MODULES.split()],
-        None,
-        probe_timeout,
-        report,
-    ):
-        result.add("company-skills-python")
+    python = [sys.executable, "-I", "-X", "utf8", "-c", _PYTHON_PROBE, *_PYTHON_MODULES.split()]
     node = shutil.which("node")
     root = os.environ.get("KXCZ_NODE_RUNTIME")
     if node and root and Path(root).is_dir():
-        if _probe([node, "-e", _NODE_PROBE], Path(root), probe_timeout, report):
+        # Separate subprocesses; join both before using any capability. Keep
+        # the report in the same order even if the shorter Node check wins.
+        node_report: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="node-check") as pool:
+            future = pool.submit(
+                _probe, [node, "-e", _NODE_PROBE], Path(root), probe_timeout, node_report
+            )
+            python_ok = _probe(python, None, probe_timeout, report)
+            node_ok = future.result()
+        report.extend(node_report)
+        if node_ok:
             result.add("company-skills-node")
     else:
+        python_ok = _probe(python, None, probe_timeout, report)
         report.append({"executable": "node", "outcome": "runtime not found"})
+    if python_ok:
+        result.add("company-skills-python")
     if report_path is not None:
         atomic_json(report_path, {"format": 1, "probes": report, "capabilities": sorted(result)})
     if any(entry["outcome"] != "passed" for entry in report):

@@ -33,7 +33,8 @@ export function Embedded({
   const target = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<HostDialogKind | null>(null);
   const dismiss = useRef<() => void>(() => {});
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"host" | "open" | "lost" | null>(null);
+  const restart = useRef<() => void>(() => {});
   const [ready, setReady] = useState(false);
   const [attempt, retry] = useState(0);
   const showing = useRef(visible);
@@ -53,6 +54,13 @@ export function Embedded({
       stopped = false,
       mounted = false,
       failed = false;
+    restart.current = () => {
+      if (stopped || !failed || !showing.current || document.hidden) return;
+      restart.current = () => {};
+      setError(null);
+      setReady(false);
+      retry((n) => n + 1);
+    };
     let last = "",
       raf = 0;
     const lease = crypto.randomUUID();
@@ -64,7 +72,7 @@ export function Embedded({
       sync.current();
     };
     let key = "";
-    const deadline = Date.now() + 10000;
+    let deadline = Date.now() + 10000;
     let renewal = 0,
       linking = false;
     onCloud("connecting");
@@ -116,7 +124,12 @@ export function Embedded({
       queue = queue
         .then(async () => {
           if ((stopped || failed) && op !== "close") return;
-          const result = await advisorApi.surface(key, command);
+          // Retry only an idempotent heartbeat of this lease. A missing
+          // response does not prove the user's original window has closed.
+          const result = await advisorApi.surface(key, command).catch((err) => {
+            if (op !== "heartbeat" || stopped || failed) throw err;
+            return advisorApi.surface(key, command);
+          });
           if (stopped || failed) return;
           if (result.archive) onArchive(result.archive);
           if (result.cloud_error && !linking) onCloud("unavailable");
@@ -157,8 +170,14 @@ export function Embedded({
           if (!stopped && !failed) {
             failed = true;
             onCloud("unavailable");
-            setError(true);
-            if (mounted) send("close");
+            setError(op === "mount" ? "open" : "lost");
+            // Do not close a possibly live workspace on a transport error.
+            // The user chooses whether to replace it with a fresh session.
+            if (mounted) {
+              void advisorApi
+                .surface(key, { op: "hide", lease, sequence: ++sequence })
+                .catch(() => {});
+            }
           }
         });
     }
@@ -166,9 +185,9 @@ export function Embedded({
       if (stopped || failed) return;
       key ||= (window as Host).__kxczAdvisorHostKey || "";
       if (!key) {
-        if (Date.now() > deadline) {
+        if (!document.hidden && Date.now() > deadline) {
           failed = true;
-          setError(true);
+          setError("host");
         }
         return;
       }
@@ -218,7 +237,14 @@ export function Embedded({
       attributeFilter: ["class", "style"],
     });
     window.addEventListener("resize", schedule);
-    document.addEventListener("visibilitychange", schedule);
+    function resume(event: Event) {
+      if (stopped || failed) return;
+      if (!key && !document.hidden && event.type === "visibilitychange")
+        deadline = Date.now() + 10000;
+      update(!document.hidden && mounted);
+    }
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
     const wait = window.setInterval(() => {
       if (key || failed) window.clearInterval(wait);
       else update();
@@ -235,6 +261,8 @@ export function Embedded({
     function dispose() {
       if (stopped) return;
       stopped = true;
+      restart.current = () => {};
+      setError(null);
       setDialog(null);
       dismiss.current = () => {};
       // Start before clearAuthToken removes the JWT. A delayed response for an
@@ -251,7 +279,8 @@ export function Embedded({
       resize.disconnect();
       overlays.disconnect();
       window.removeEventListener("resize", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
       window.removeEventListener("pagehide", dispose);
       window.removeEventListener("octop:auth-clearing", dispose);
       cancelAnimationFrame(raf);
@@ -276,16 +305,16 @@ export function Embedded({
         <Alert
           type="warning"
           showIcon
-          message={t("taxDesk.openFailed")}
+          message={t(
+            error === "lost"
+              ? "taxDesk.nativeDisconnected"
+              : error === "host"
+              ? "taxDesk.nativeHostUnavailable"
+              : "taxDesk.openFailed",
+          )}
           action={
-            <Button
-              onClick={() => {
-                setError(false);
-                setReady(false);
-                retry((n) => n + 1);
-              }}
-            >
-              {t("taxDesk.retry")}
+            <Button onClick={() => restart.current()}>
+              {t(error === "lost" ? "taxDesk.nativeReopen" : "taxDesk.retry")}
             </Button>
           }
         />

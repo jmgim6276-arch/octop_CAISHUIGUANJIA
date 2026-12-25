@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from octop.infra.agents.threads.document_language import localize_comparisons, visible_prose
+from octop.infra.agents.threads.manuscript import public_manuscripts
 
 
 def _client(server: Any) -> bool:
@@ -23,6 +24,8 @@ def _usage_only(message: Any) -> dict[str, Any]:
     ctx = extra.get("context_usage") if isinstance(extra, dict) else None
     if isinstance(ctx, dict) and "decision_saved" in ctx:
         result["additional_kwargs"] = {"context_usage": {"decision_saved": ctx["decision_saved"]}}
+    if entries := public_manuscripts(extra):
+        result.setdefault("additional_kwargs", {})["kxcz_deliverables"] = entries
     return result
 
 

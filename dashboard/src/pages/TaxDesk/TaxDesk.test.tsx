@@ -104,16 +104,19 @@ describe("tax desk", () => {
     expect(await screen.findByText("taxDesk.noReports")).toBeVisible();
   }, 20000);
   it.each([
-    ["offline", "taxDesk.nativeCheckFailed"],
-    ["missing", "taxDesk.nativeFallback"],
+    ["offline", "taxDesk.nativeRequestFailed"],
+    ["missing", "taxDesk.nativeUnknown"],
   ])(
-    "explains the desktop fallback on %s and retries the full view",
+    "keeps the Windows full view on %s until manual retry",
     async (reason, message) => {
       vi.stubGlobal("_wails", { invoke: vi.fn() });
+      const platform = vi
+        .spyOn(navigator, "platform", "get")
+        .mockReturnValue("Win32");
       let checks = 0;
       vi.mocked(request).mockImplementation(async (path) => {
         if (path.endsWith("/status")) {
-          if (++checks === 1) {
+          if (++checks <= 3) {
             if (reason === "offline") throw new Error("offline");
             return { native: false, calculator: true };
           }
@@ -128,13 +131,16 @@ describe("tax desk", () => {
             <TaxDesk />
           </MemoryRouter>,
         );
-        expect(await screen.findByText(message)).toBeVisible();
+        expect(
+          await screen.findByText(message, {}, { timeout: 8000 }),
+        ).toBeVisible();
         expect(screen.queryByTestId("advisor-surface")).toBeNull();
-        expect(screen.getByText("taxDesk.reports")).toBeVisible();
+        expect(screen.queryByText("taxDesk.reports")).toBeNull();
+        expect(screen.getByText("taxDesk.connected")).toBeVisible();
         click("retry");
         expect(await screen.findByTestId("advisor-surface")).toBeVisible();
         expect(screen.queryByText(message)).toBeNull();
-        expect(checks).toBe(2);
+        expect(checks).toBe(4);
         // No injected host key means no mount or authorization request.
         expect(
           vi
@@ -142,6 +148,7 @@ describe("tax desk", () => {
             .mock.calls.some(([path]) => path.includes("/embedded")),
         ).toBe(false);
       } finally {
+        platform.mockRestore();
         vi.unstubAllGlobals();
       }
     },

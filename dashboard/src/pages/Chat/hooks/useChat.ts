@@ -23,6 +23,7 @@ import {
   type ContentBlock,
 } from "../../../utils/messageParser";
 import { normalizeComposerContext } from "../utils/chatMessages";
+import { deliveryEntries } from "../utils/deliveryEntries";
 import { resolveMessageTimestampMs } from "../../../utils/formatMessageTime";
 import { inferKindFromNameAndMime } from "../utils/chatAttachments";
 import {
@@ -447,6 +448,10 @@ function convertCallEntries(entries: CallEntry[]): ChatMessage[] {
             )
           : undefined,
       toolData: tool?.data,
+      deliverables:
+        entry.role === "assistant" && entry.kxcz_deliverables
+          ? deliveryEntries(entry.kxcz_deliverables)
+          : undefined,
       usage: normalizeTokenUsage(entry.usage ?? undefined) ?? undefined,
       metadata: normalizeMessageMetadata(entry.metadata ?? undefined),
       errorInfo:
@@ -661,6 +666,7 @@ function toHistoryContentBlocks(content: unknown): unknown[] {
 }
 
 function isDisplayableHistoryMessage(message: ChatMessage): boolean {
+  if (message.deliverables?.length) return true;
   if (message.hitlData) return true;
   if (message.toolData) return true;
   if (message.decision) return true;
@@ -683,6 +689,7 @@ export function convertHistoryMessages(
     agent_id?: string;
     team_wrapup?: boolean;
     edited_files?: string[];
+    kxcz_deliverables?: unknown;
     decision?: unknown;
   }>,
   agentId?: string,
@@ -712,6 +719,7 @@ export function convertHistoryMessages(
           : undefined,
       team_wrapup: message.team_wrapup === true,
       decision: message.decision,
+      kxcz_deliverables: message.kxcz_deliverables,
       edited_files: Array.isArray(message.edited_files)
         ? message.edited_files.filter(
             (p): p is string => typeof p === "string" && p.trim().length > 0,

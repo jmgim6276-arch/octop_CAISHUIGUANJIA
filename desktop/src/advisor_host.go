@@ -1,15 +1,16 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type advisorHost struct {
@@ -18,13 +19,23 @@ type advisorHost struct {
 	key    string
 }
 
-// Only the main window of a desktop-owned loopback server may embed Qt.
-// boot runs after WindowRuntimeReady. Reused and external dashboards skip it.
-func (a *App) advisorFor(base string) advisorHost {
-	if runtime.GOOS != "windows" || a.window == nil {
-		return advisorHost{}
+// Preparation may start before Wails runs. Only an owned backend needs to
+// wait for its main window, once, before its environment becomes immutable.
+func (a *App) awaitAdvisorWindow(ctx context.Context) (uintptr, error) {
+	if a.advisorReady == nil {
+		return 0, nil // Headless tests and non-Windows desktops.
 	}
-	return newAdvisorHost(uintptr(a.window.NativeWindow()), base)
+	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	select {
+	case <-wait.Done():
+		return 0, wait.Err()
+	case hwnd := <-a.advisorReady:
+		if hwnd == 0 {
+			return 0, fmt.Errorf("main window has no native handle")
+		}
+		return hwnd, nil
+	}
 }
 
 func newAdvisorHost(hwnd uintptr, base string) advisorHost {

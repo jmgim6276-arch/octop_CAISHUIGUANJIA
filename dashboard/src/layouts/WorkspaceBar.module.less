@@ -37,8 +37,23 @@
   }
   @media (max-width: 767px) {
     padding: env(safe-area-inset-top, 0) 12px 0;
+    padding-right: calc(12px + var(--window-controls-inset-end, 0px));
     min-height: calc(54px + env(safe-area-inset-top, 0px));
     gap: 8px;
+  }
+}
+@media (max-width: 380px) {
+  :global([data-octop-desktop-chrome="windows"]) .top {
+    gap: 2px;
+    padding-left: 6px;
+    padding-right: calc(6px + var(--window-controls-inset-end, 0px));
+    button {
+      min-width: 30px;
+      padding-inline: 4px;
+    }
+    .right > button[aria-expanded] span {
+      max-width: clamp(38px, calc(100vw - 272px), 68px);
+    }
   }
 }
 .heading {

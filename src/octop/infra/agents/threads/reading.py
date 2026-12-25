@@ -7,6 +7,7 @@ import csv
 import io
 import logging
 import re
+from collections.abc import Callable
 from html import escape
 from itertools import groupby
 from pathlib import Path
@@ -176,7 +177,9 @@ def _content(name: str, source: Path) -> str:
     return "<pre>" + escape(text) + "</pre>" if text.strip() else ""
 
 
-def render_reading(name: str, source: Path) -> bytes:
+def render_reading(
+    name: str, source: Path, citation_review: Callable[[str], str] | None = None
+) -> bytes:
     title = escape(Path(name).stem)
     try:
         body = _content(name, source)
@@ -187,6 +190,11 @@ def render_reading(name: str, source: Path) -> bytes:
         body = ""
     if not body.strip():
         body = "<p>未能提取可读内容，请下载原件查看。</p>"
+    if citation_review and Path(name).suffix.lower() in {".docx", ".md", ".txt", ".pdf", ".pptx"}:
+        from octop.infra.knowledge.parse import _html_text
+
+        if note := citation_review(_html_text(body[:500_000])):
+            body = "<blockquote>" + escape(note).replace("\n", "<br>") + "</blockquote>" + body
     if body.startswith("<h1>"):
         body = body.replace("<h1>", "<h2>").replace("</h1>", "</h2>")
         body = body.removeprefix(f"<h2>{title}</h2>")

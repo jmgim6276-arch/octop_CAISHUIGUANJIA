@@ -352,8 +352,12 @@ print("Company content and bundled runtime dependencies verified:", profile["con
   (
     cd "$GREEN_RELEASE"
     if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" && "${KXCZ_COMPANY_PROFILE_GENERATION:-}" == "v2" ]]; then
+      customer_flags=(--bundle-feishu --bundle-models)
+      if [[ "${KXCZ_BUNDLE_TOOLS:-0}" == "1" ]]; then
+        customer_flags+=(--bundle-tools)
+      fi
       "$(runtime_python "${staging}/runtime")" -I -B "${REPO_ROOT}/desktop/portable/archive.py" \
-        "$zip_name" "KXCZ-${plat}" --bundle-feishu --bundle-models
+        "$zip_name" "KXCZ-${plat}" "${customer_flags[@]}"
     elif command -v zip >/dev/null 2>&1; then
       zip -qry "$zip_name" "KXCZ-${plat}"
     else

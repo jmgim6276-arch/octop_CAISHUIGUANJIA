@@ -80,6 +80,28 @@ class OpportunityService:
     def list_items(self, customer_id: str = "") -> dict[str, Any]:
         return self._present(self._load(customer_id), _today())
 
+    def collection_ticket(self, customer_id: str, period: str) -> str:
+        """Opaque 0050 receipt. Never transfer a source customer's tasks on merge."""
+        if not customer_id:
+            raise LedgerError("请选择企业客户。")
+        ticket = self._load(customer_id).get("_collections", {}).get(period, "")
+        if not isinstance(ticket, str):
+            raise LedgerError("采集凭据受损，请先核对企享云任务记录。")
+        return ticket
+
+    def replace_ticket(self, customer_id: str, period: str, current: str, replacement: str) -> None:
+        # Claim the slot before submission, without holding a file lock during network I/O.
+        if not customer_id or not replacement:
+            raise LedgerError("缺少客户或采集凭据。")
+        with content_lock(self._root):
+            state = self._load(customer_id)
+            slots = state.setdefault("_collections", {})
+            if slots.get(period, "") != current:
+                raise LedgerError("该月采集记录已变化，请核对企享云任务，勿重复提交。")
+            slots[period] = replacement
+            state["customer_id"] = customer_id
+            atomic_json(self._path(customer_id), state)
+
     def purge(self, customer_id: str) -> None:
         """Remove just one bound snapshot at the end of its archive retention period."""
         if not customer_id:
@@ -188,7 +210,8 @@ class OpportunityService:
         tables = read_tables(data, authorized, today, issues)
         items = Scanner(tables, customer_id, today, issues).run(customer_name)
         with content_lock(self._root):
-            old = {i["id"]: i for i in self._load(customer_id)["items"]}
+            snapshot = self._load(customer_id)
+            old = {i["id"]: i for i in snapshot["items"]}
             now = int(time.time())
             for item in items:
                 previous = old.get(item["id"])
@@ -220,6 +243,8 @@ class OpportunityService:
                 "issues": issues,
                 "scanned": len(tables["客户"]),
             }
+            if "_collections" in snapshot:
+                state["_collections"] = snapshot["_collections"]
             result = self._present(state, today)
             atomic_json(self._path(customer_id), state)
             return result

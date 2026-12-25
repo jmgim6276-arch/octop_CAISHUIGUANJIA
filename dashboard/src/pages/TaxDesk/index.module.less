@@ -457,9 +457,40 @@
   }
 }
 
+.nativeGate {
+  margin: auto;
+  max-width: 520px;
+  padding: 40px 20px 16px;
+  overflow: auto;
+  text-align: center;
+  line-height: 1.65;
+  color: var(--fn-text-secondary);
+  h2 {
+    margin: 0;
+    font-size: 18px;
+    color: var(--fn-text-primary);
+  }
+  > div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+  }
+}
 .fallback {
   flex: none;
   --wails-draggable: no-drag;
+}
+// A separate workspace bar already clears the native window buttons.
+:global([data-workspace-bar="true"]) .switcher {
+  --window-controls-inset-end: 0px;
+}
+@container (max-width: 640px) {
+  .switcher > button[aria-pressed] {
+    padding-inline: 8px;
+  }
 }
 .switcher {
   display: flex;

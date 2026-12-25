@@ -345,6 +345,93 @@ async def test_private_lookup_credentials_stay_with_owner_and_out_of_mcp(env):
         assert (await c.delete(path, headers=owner)).status_code == 204
 
 
+async def test_opencpai_readonly_grant_is_owner_bound_and_excluded_from_mcp(env):
+    from octop.api.routers.connectors import _connector_service
+    from octop.infra.connectors.opencpai import lookup_knowledge
+
+    c, srv, admin, _ = env
+    owner = await create_user(c, admin, username="audit_owner", permissions=["connectors"])
+    user_id = await resolve_user_id(c, admin, "audit_owner")
+    service = _connector_service(srv)
+    repo = srv.services.repos.connector_repo
+    base = "/api/connector-instances"
+    state_id = new_ulid()
+    repo.create_oauth_state(
+        state_id=state_id,
+        state="readonly-state",
+        user_id=user_id,
+        kind="opencpai",
+        code_verifier="verifier",
+        redirect_after="/connectors",
+    )
+    save_oauth_ctx(
+        srv.services.settings_repo,
+        state_id,
+        {
+            "flow": "mcp",
+            "kind": "opencpai",
+            "client_id": "open-client",
+            "metadata": {},
+        },
+    )
+    tokens = {"access_token": "bearer-for-test", "refresh_token": "rotate-me", "expires_at": 1}
+    with patch(
+        "octop.infra.connectors.oauth.registry.exchange_authorization_code",
+        AsyncMock(return_value=tokens),
+    ):
+        callback = await c.get(
+            "/api/connectors/oauth/callback", params={"code": "code", "state": "readonly-state"}
+        )
+    assert callback.status_code == 200
+    assert "bearer-for-test" not in srv.services.settings_repo.get(
+        "connector.oauth.pending." + state_id
+    )
+    url = "/api/connectors/oauth/pending/" + state_id
+    assert (await c.get(url, headers=admin)).status_code == 403
+    pending = await c.get(url, headers=owner)
+    assert pending.status_code == 200 and "bearer-for-test" not in pending.text
+    credentials = pending.json()["tokens"]
+    assert set(credentials) == {"oauth_grant"}
+    payload = {"kind": "opencpai", "display_name": "审小匠", "credentials": credentials}
+    assert (await c.post(base, headers=admin, json=payload)).status_code == 400
+    assert (
+        await c.post(base, headers=owner, json={**payload, "credentials": tokens})
+    ).status_code == 400
+    created = await c.post(base, headers=owner, json=payload)
+    assert created.status_code == 201, created.text
+    iid = created.json()["instance_id"]
+    path = base + "/" + iid
+    assert (await c.get(path, headers=admin)).status_code == 403
+    assert (await c.get(base, headers=owner)).json() == []
+    assert (await c.get(path, headers=owner)).json()["credentials_preview"]["oauth_configured"]
+    assert not repo.list_active_mcp_server_names_for_user(user_id)
+    assert not await service.mcp_configs_for_user(user_id)
+    assert service.decrypt(iid)["scope"] == "audit:read"
+    for patch_payload in ({"credentials": tokens}, {"shared": True}, {"default_open": True}):
+        assert (await c.patch(path, headers=owner, json=patch_payload)).status_code == 400
+    with patch(
+        "octop.infra.connectors.service.refresh_oauth_credentials",
+        AsyncMock(
+            return_value={
+                "access_token": "fresh-token",
+                "expires_at": 4102444800,
+                "scope": "audit:read",
+            }
+        ),
+    ) as refresh:
+        assert (await c.post(path + "/test", headers=owner)).json()["local_only"]
+        refresh.assert_not_awaited()
+        assert (await service.ensure_fresh_credentials(iid, "opencpai"))[
+            "access_token"
+        ] == "fresh-token"
+        refresh.assert_awaited_once()
+        assert service.decrypt(iid)["access_token"] == "fresh-token"
+    assert (await c.patch(path, headers=owner, json={"status": "disabled"})).status_code == 200
+    assert (await lookup_knowledge(service, user_id=user_id, query="准则"))[
+        "error"
+    ] == "not_connected"
+
+
 async def test_chat_accepts_user_instance_mcp(env):
     c, _, auth, agent_id = env
     r = await c.post(

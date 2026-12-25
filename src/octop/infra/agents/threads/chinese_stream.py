@@ -18,6 +18,7 @@ from octop.infra.agents.threads.document_language import (
     prose_issue,
     visible_prose,
 )
+from octop.infra.agents.threads.manuscript import public_manuscripts
 
 # Detect even a single letter: providers routinely split a word across many deltas.
 # This is only a buffering decision; the full prose policy preserves literal data.
@@ -56,6 +57,26 @@ def _assistant_text(data: Any) -> str | None:
     return None
 
 
+def _new_manuscript(data: Any) -> list[dict[str, str]]:
+    """Only the current graph delta can publish a new card, never a snapshot."""
+    messages = data.get("messages") if isinstance(data, dict) else data
+    if not isinstance(messages, (list, tuple)) or len(messages) != 1:
+        return []
+    message = messages[0]
+    if isinstance(message, dict):
+        if (message.get("type") or message.get("role")) not in {"ai", "assistant"}:
+            return []
+        payload = message.get("data", message)
+        return (
+            public_manuscripts(payload.get("additional_kwargs"))
+            if isinstance(payload, dict)
+            else []
+        )
+    if getattr(message, "type", None) == "ai":
+        return public_manuscripts(getattr(message, "additional_kwargs", None))
+    return []
+
+
 def _remaining(sent: str, final: str) -> str:
     """Never replay the Chinese lead-in when the model returns the whole reply again."""
     if final.startswith(sent):
@@ -84,6 +105,7 @@ async def chinese_reply_stream(
     first: dict[str, Any] | None = None
     probing = False
     summary = ""
+    published: list[dict[str, str]] = []
     review = review_question(messages)
 
     def finish(final: str | None = None, *, notice: bool = True) -> dict[str, Any] | None:
@@ -158,13 +180,25 @@ async def chinese_reply_stream(
                 final = _assistant_text(chunk.get("data"))
                 if final is not None and (tail := finish(final)):
                     yield tail
+            if kind == "state_update" and (new := _new_manuscript(chunk.get("data"))):
+                published = new
+                chunk = {**chunk, "kxcz_deliverables": published}
         elif kind in ("error", "hitl_required", "tool_call_chunk", "tool_result", "done"):
             # Never replace an error or an approval card with a second message.
             if tail := finish(notice=kind == "done"):
                 yield tail
+            if kind == "done" and published:
+                chunk = {**chunk, "kxcz_deliverables": published}
+            published = []
             if kind == "tool_result":
-                review = ""
                 results = chunk.get("messages")
+                if not (
+                    isinstance(results, list)
+                    and len(results) == 1
+                    and getattr(results[0], "name", "") == "check_order_capacity"
+                    and getattr(results[0], "status", None) == "success"
+                ):
+                    review = ""
                 summary = (
                     sales_summary(results[-1]) if isinstance(results, list) and results else ""
                 )

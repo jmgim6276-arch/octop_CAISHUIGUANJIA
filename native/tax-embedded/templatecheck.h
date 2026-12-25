@@ -2,6 +2,7 @@
 // Offline QA only, using the shipped 1220 library and a synthetic application session.
 #include "libraryworkspace.h"
 #include "mainwindow.h"
+#include "contentcatalog.h"
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QFile>
@@ -37,6 +38,77 @@ inline bool singleLineFits(QPushButton* button)
            metrics.tightBoundingRect(button->text()).height() <= box.height();
 }
 
+// Model a server snapshot with synthetic metadata and the nine permitted
+// fixture documents. No independent account files or network are involved.
+inline bool checkPublishedTemplates(const QTemporaryDir& dir, const LibraryCatalog& catalog,
+                                    const QStringList& ids, WorkAuthorization& auth)
+{
+    struct Restore {
+        ContentCatalog::Snapshot previous = ContentCatalog::Current();
+        ~Restore() { ContentCatalog::Current() = previous; }
+    } restore;
+    auto& state = ContentCatalog::Current();
+    state.directory = dir.path();
+    state.allowBundledFallback = false;
+    {
+        LibraryWorkspace blocked("contracts");
+        if (blocked.VisibleEntryCount() != 1358) return false;
+    }
+    state.allowBundledFallback = true;
+    QFile file(":/contracts/templates.json");
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const auto definitions = QJsonDocument::fromJson(file.readAll()).array();
+    for (int i = 0; i < ids.size(); ++i) {
+        const auto* entry = catalog.Find(ids.at(i));
+        if (!entry) return false;
+        const auto path = catalog.FilePath(entry->path);
+        QFile input(path);
+        if (!input.open(QIODevice::ReadOnly)) return false;
+        const QString hash = QString::fromLatin1(QCryptographicHash::hash(
+            input.readAll(), QCryptographicHash::Sha256).toHex());
+        if (!QFile::copy(path, dir.filePath(hash))) return false;
+        QJsonObject info;
+        for (const auto& row : definitions)
+            if (row.toObject().value("sha256").toString() == hash) info = row.toObject();
+        if (info.isEmpty()) return false;
+        info.insert("group", QStringLiteral("原版模板"));
+        info.insert("category", QStringLiteral("原版合同与报表模板"));
+        const auto key = QString("qa-template-%1").arg(i);
+        state.entries.insert(key, QJsonObject{{"key", key}, {"kind", "contract"},
+            {"title", entry->title}, {"catalog", info}, {"sha256", hash},
+            {"bytes", int(input.size())}, {"state", "published"}});
+    }
+    for (bool withdrawn : {false, true}) {
+        if (withdrawn) state.entries["qa-template-0"].insert("state", "unavailable");
+        LibraryWorkspace page("contracts");
+        page.SetAuthorization(&auth);
+        auto* tree = page.findChild<QTreeWidget*>("libraryCategories");
+        auto* files = page.findChild<QTreeWidget*>("libraryFiles");
+        auto* fill = page.findChild<QPushButton*>("libraryFillTemplate");
+        if (!tree || !files || !fill || page.VisibleEntryCount() != 1367) return false;
+        tree->setCurrentItem(tree->topLevelItem(tree->topLevelItemCount() - 1));
+        if (page.VisibleEntryCount() != 9) return false;
+        for (int i = 0; i < 9; ++i) {
+            auto* row = files->topLevelItem(i);
+            if (row->data(0, Qt::UserRole).toString() != QString("published-qa-template-%1").arg(i))
+                return false;
+            files->setCurrentItem(row);
+            const bool allowed = !withdrawn || i != 0;
+            if (fill->isEnabled() != allowed) return false;
+            int actions = 0;
+            for (auto* button : page.findChildren<QPushButton*>()) {
+                if (button->text() != QStringLiteral("系统程序预览") &&
+                    button->text() != QStringLiteral("下载工作副本…")) continue;
+                if (button->isHidden() || button->isEnabled() != allowed) return false;
+                ++actions;
+            }
+            if (actions != 2) return false;
+        }
+    }
+    std::printf("audit templates published=9 total=1367 duplicate=0 withdrawnBlocked=1 fallbackDisabled=1\n");
+    return true;
+}
+
 inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
 {
     auto* modules = window.findChild<QListWidget*>("moduleList");
@@ -56,10 +128,13 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
     auto* fill = page->findChild<QPushButton*>("libraryFillTemplate");
     if (!categories || !files || !fill || categories->topLevelItemCount() < 2) return false;
     auto* all = categories->topLevelItem(0);
-    auto* templates = categories->topLevelItem(1);
-    if (templates->data(0, Qt::UserRole).toString() != "fillable") return false;
+    auto* templates = categories->topLevelItem(categories->topLevelItemCount() - 1);
+    if (templates->data(0, Qt::UserRole + 1).toString() != QStringLiteral("原版模板") ||
+        templates->childCount() != 1 ||
+        templates->child(0)->data(0, Qt::UserRole + 1).toString() != QStringLiteral("原版合同与报表模板")) return false;
     categories->setCurrentItem(all);
-    if (page->VisibleEntryCount() != 1358) return false;
+    if (page->VisibleEntryCount() != 1367) return false;
+    QStringList ids;
     QSet<QString> ordinary;
     for (int i = 0; i < files->topLevelItemCount(); ++i)
         ordinary.insert(files->topLevelItem(i)->data(0, Qt::UserRole).toString());
@@ -80,7 +155,7 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
     if (!singleLineFits(fill)) return false;
     if (categories->currentItem() != templates || page->VisibleEntryCount() != 9 || grid->count() != 9) return false;
     std::printf("template ordinary=0 enter=9 search=0 clear=9\n");
-    if (ordinary.size() != 1358) return false;
+    if (ordinary.size() != 1367) return false;
 
     LibraryCatalog catalog;
     QFile definitions(":/contracts/templates.json");
@@ -93,7 +168,8 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
         grid->setCurrentRow(i);
         const QString id = grid->item(i)->data(Qt::UserRole).toString();
         const auto* entry = catalog.Find(id);
-        if (ordinary.contains(id) || !entry || !entry->path.startsWith("templates/") ||
+        ids.append(id);
+        if (!ordinary.remove(id) || !entry || !entry->path.startsWith("templates/") ||
             !fill->isVisible() || !fill->isEnabled() || !files->currentItem() ||
             files->currentItem()->data(0, Qt::UserRole).toString() != id) return false;
         QFile source(catalog.FilePath(entry->path));
@@ -102,6 +178,9 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
             return false;
     }
 
+    if (ordinary.size() != 1358) return false;
+    categories->setCurrentItem(templates->child(0));
+    if (page->VisibleEntryCount() != 9 || grid->count() != 9) return false;
     QTemporaryDir output;
     if (!output.isValid() || !approved.isEmpty()) return false;
     WorkAuthorization denied;
@@ -148,7 +227,8 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
     const auto xml = saved.fileData("word/document.xml");
     if (saved.status() != QZipReader::NoError || !xml.contains(marker.toUtf8())) return false;
     categories->setCurrentItem(all);
-    if (page->VisibleEntryCount() != 1358) return false;
+    if (page->VisibleEntryCount() != 1367) return false;
+    if (!checkPublishedTemplates(output, catalog, ids, auth)) return false;
     std::printf("audit templates ordinary=1358 verified=9 denied=1 cancelled=1 docx=1 sourceUnchanged=1\n");
     return true;
 }

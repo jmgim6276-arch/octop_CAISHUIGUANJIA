@@ -7,11 +7,13 @@ from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+from octop.infra.agents.threads.advisory_review import is_advisory_question, review_advisory
 from octop.infra.agents.threads.answer_scope import check_answer_scope
 from octop.infra.agents.threads.answer_tables import check_answer_tables
 from octop.infra.agents.threads.business_checks import check_order_schedule, supporting_facts
 from octop.infra.agents.threads.business_tables import check_sales_reply
 from octop.infra.agents.threads.contract_summary import check_contract_summary
+from octop.infra.agents.threads.evidence_bounds import is_bounds_question, review_bounds
 from octop.infra.agents.threads.user_request import plain_text_task, user_request_text
 
 _SAVED = ("文件已保存", "已保存")
@@ -84,10 +86,35 @@ def review_question(messages: object) -> str:
     """Only hold self-contained tasks where a local check can change the answer."""
     if not isinstance(messages, (list, tuple)) or not messages:
         return ""
+    # Permit a single, successful, local calculation to inform this turn.
+    # Never step back through other tools, an approval or another user's message.
+    last = messages[-1]
+    if isinstance(last, ToolMessage):
+        if (
+            last.name != "check_order_capacity"
+            or last.status != "success"
+            or len(messages) < 3
+            or not isinstance(messages[-2], AIMessage)
+            or len(messages[-2].tool_calls) != 1
+            or messages[-2].tool_calls[0].get("name") != last.name
+            or not last.tool_call_id
+            or messages[-2].tool_calls[0].get("id") != last.tool_call_id
+        ):
+            return ""
+        messages = messages[:-2]
     human = messages[-1]
     if not isinstance(human, HumanMessage):
         return ""
     text = user_request_text(human)
+    if len(text) > 1800:
+        return ""
+    # Remove only a stand-alone negative instruction for this read-only review.
+    # Never alter the request sent to a model or used in permission checks.
+    text = re.sub(
+        r"(?:^|(?<=[，。！？；\n]))(?:无需|不用|不要)(?:联网(?:或|和|、))?(?:实际)?执行操作(?=[。！\n]|$)",
+        "",
+        text,
+    ).replace("。。", "。")
     if not plain_text_task(human, text) or re.search(
         "原话|原文|照抄|原样|逐字|引用|翻译|按模板|润色|生成.{0,4}文件.{0,12}保存|按上文|刚才|上一轮",
         text,
@@ -95,6 +122,8 @@ def review_question(messages: object) -> str:
         return ""
     if len(messages) > 1 and not re.search("只用以下|仅用以下|仅依据以下|只用下列", text):
         return ""
+    if is_bounds_question(text) or is_advisory_question(text) or _cash_flow_comparison(text):
+        return text
     if re.search(r"时间价值|汇总.{0,50}不联系|声明.{0,80}地址", text, re.S):
         return text
     if re.search(r"去重|[订定]金|含税", text) and supporting_facts(text):
@@ -102,9 +131,33 @@ def review_question(messages: object) -> str:
     return ""
 
 
+def _cash_flow_comparison(question: str) -> bool:
+    return (
+        "现金流" in question
+        and "利润" in question
+        and "费用" in question
+        and not re.search(
+            "行业|参考|比较|同[行期]|上期|历史|目标|预算|原文|标准|基准|偏高|偏低|例子|举例|改写|假如",
+            question,
+        )
+        and bool(re.search("仅(?:用|依据)|只用|仅按", question))
+    )
+
+
 def review_generated_answer(question: str, text: str) -> str:
     if not question or not text.strip() or len(text) > 24000 or "```" in text or "~~~" in text:
         return text
+    if is_advisory_question(question):
+        revised = review_advisory(question, text)
+        if revised != text:
+            return revised
+    text = review_bounds(question, text)
+    if _cash_flow_comparison(question):
+        text = re.sub(
+            r"(?m)(?<![>])(?<=[，。])费用占比偏(?:高|低)(?=[，。])",
+            "费用水平需结合可比数据判断",
+            text,
+        )
     text = check_answer_scope(question, text)
     text = check_answer_tables(question, text)
     text = check_order_schedule(question, text)

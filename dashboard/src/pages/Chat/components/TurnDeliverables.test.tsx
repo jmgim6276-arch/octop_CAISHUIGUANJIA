@@ -7,6 +7,7 @@ import type { ChatMessage } from "../hooks/useChat";
 
 vi.mock("../../../api/request", () => ({ requestBlob: vi.fn() }));
 vi.mock("../../../utils/saveBlobAsFile", () => ({ saveBlobAsFile: vi.fn() }));
+vi.mock("../../../utils/antdMessage", () => ({ message: { error: vi.fn() } }));
 beforeEach(() => {
   // jsdom does not implement the pseudo-element lookup used for modal scrollbars.
   const style = window.getComputedStyle;
@@ -37,6 +38,97 @@ function tool(id: string, kind: "created" | "updated"): ChatMessage {
 }
 
 describe("turn deliverables", () => {
+  const report = {
+    id: "b".repeat(64),
+    path: "outputs/核算.docx",
+    name: "核算.docx",
+    kind: "created" as const,
+    producer: "A",
+  };
+  const readingHtml =
+    '<!doctype html><meta name="kxcz-reading" content="1"><p>财务核算</p>';
+
+  it("provides both downloads and direct reading from one version on its card", async () => {
+    const reading = {
+      type: "text/html",
+      text: async () => readingHtml,
+    } as Blob;
+    const document = new Blob(["Word"]);
+    const base = "/agents/A/threads/t%2F3/deliverables/" + report.id;
+    vi.mocked(requestBlob)
+      .mockResolvedValueOnce(reading)
+      .mockResolvedValueOnce(document)
+      .mockResolvedValueOnce(reading);
+    render(<DeliveryFiles rows={[report]} agentId="A" threadId="t/3" />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByText("预览")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "下载 HTML" }));
+    await waitFor(() =>
+      expect(saveBlobAsFile).toHaveBeenCalledWith(reading, "核算.html"),
+    );
+    expect(requestBlob).toHaveBeenCalledWith(
+      base + "/reading",
+      expect.objectContaining({ redirect: "error" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下载 Word" }));
+    await waitFor(() =>
+      expect(saveBlobAsFile).toHaveBeenCalledWith(document, "核算.docx"),
+    );
+    expect(requestBlob).toHaveBeenCalledWith(
+      base,
+      expect.objectContaining({ redirect: "error" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "直接阅读" }));
+    const frame = await screen.findByTitle("核算.docx · 阅读版");
+    expect(frame).toHaveAttribute("sandbox", "");
+    expect(frame).toHaveAttribute("srcdoc", readingHtml);
+  });
+
+  it("never saves a login page in place of either report format", async () => {
+    vi.mocked(requestBlob)
+      .mockResolvedValueOnce({
+        type: "text/html",
+        text: async () => "<html>Login</html>",
+      } as Blob)
+      .mockResolvedValueOnce(new Blob(["login"], { type: "text/html" }));
+    render(<DeliveryFiles rows={[report]} agentId="A" threadId="t" />);
+    for (const name of ["下载 HTML", "下载 Word"]) {
+      const button = screen.getByRole("button", { name });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).not.toHaveClass("ant-btn-loading"));
+    }
+    expect(requestBlob).toHaveBeenCalledTimes(2);
+    expect(saveBlobAsFile).not.toHaveBeenCalled();
+  });
+
+  it("keeps private Word and HTML copies out of shared in-app download links", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(
+      "MicroMessenger",
+    );
+    render(<DeliveryFiles rows={[report]} agentId="A" threadId="t" />);
+    expect(screen.getByRole("button", { name: "直接阅读" })).toBeVisible();
+    expect(screen.getByText("请用系统浏览器登录后下载文件")).toBeVisible();
+    expect(screen.queryByText("下载 HTML")).toBeNull();
+    expect(screen.queryByText("下载 Word")).toBeNull();
+  });
+
+  it("groups assistant and tool receipts by version and keeps distinct experts", () => {
+    const receipt = {
+      ...tool("a", "created"),
+      role: "assistant" as const,
+      toolData: undefined,
+      deliverables: [report],
+    };
+    const same = tool("a", "created");
+    same.toolData!.artifact = {
+      kxcz_deliverables: [{ ...report, producer: undefined }],
+    };
+    const other = { ...report, producer: "B", id: "c".repeat(64) };
+    expect(
+      groupDeliverables([same, receipt, { ...receipt, deliverables: [other] }]),
+    ).toEqual([report, other]);
+  });
+
   it("reads and downloads the authenticated HTML for one version without adding a second file", async () => {
     const html =
       '<!doctype html><html><head><meta name="kxcz-reading" content="1"></head><body>核算结果</body></html>';

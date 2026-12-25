@@ -45,6 +45,7 @@ type App struct {
 	drops          dropServer
 	ownsListenPort bool
 	advisor        advisorHost
+	advisorReady   chan uintptr
 }
 
 func (a *App) ServiceName() string { return "desktop" }
@@ -296,6 +297,15 @@ func (a *App) boot() {
 		a.showDashboard(existing)
 		return
 	}
+	// Wait outside a.mu so shutdown can cancel us. Reuse the window across
+	// port retries, but issue a fresh capability for each loopback origin.
+	hwnd, err := a.awaitAdvisorWindow(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			a.setBootError(err, "桌面窗口未能就绪，请从托盘退出财税管家后重新打开。")
+		}
+		return
+	}
 	start := preferred
 	deadline, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -337,7 +347,7 @@ func (a *App) boot() {
 		}
 		failures := make(chan error, 1)
 		base = dashboardURL(host, port)
-		advisor = a.advisorFor(base)
+		advisor = newAdvisorHost(hwnd, base)
 		cmd, startErr := startBackend(root, port, octopHome(), failures, advisor)
 		a.cmd = cmd
 		a.mu.Unlock()
@@ -539,6 +549,9 @@ func main() {
 				_ = os.WriteFile(filepath.Join(filepath.Dir(exe), "runtime-prepare-error.log"), []byte(err.Error()), 0o600)
 			}
 			fmt.Fprintln(os.Stderr, err)
+			if errors.Is(err, errRuntimeFilename) {
+				os.Exit(234) // NSIS reports the filesystem error before rollback.
+			}
 			os.Exit(1)
 		}
 		if exe, err := os.Executable(); err == nil {
@@ -663,8 +676,11 @@ func main() {
 		log.Printf("enable sleep prevention: %v", err)
 	}
 
-	// Start one owned backend alongside WebView2 on Windows. Even a fast
-	// reconnect must wait for the controller before touching the window.
+	// Prepare the runtime alongside WebView2. The channel must also accept
+	// a late event after timeout or when we reuse an existing dashboard.
+	if runtime.GOOS == "windows" {
+		api.advisorReady = make(chan uintptr, 1)
+	}
 	if runtime.GOOS == "windows" && freshCompanyProfile() {
 		api.shell = &startupWindow{}
 		go api.boot()
@@ -672,6 +688,11 @@ func main() {
 	var bootOnce sync.Once
 	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 		bootOnce.Do(func() {
+			if api.advisorReady != nil {
+				application.InvokeAsync(func() {
+					api.advisorReady <- uintptr(win.NativeWindow())
+				})
+			}
 			go instance.watch(func() {
 				if !api.isQuitting() {
 					restoreMainAfterDockClick(win, settingsWin)

@@ -260,6 +260,7 @@ export default function MainLayout() {
 
           {/* Right column: mobile header (if any) + page content */}
           <div
+            data-workspace-bar={showBar || undefined}
             style={{
               flex: 1,
               minWidth: 0,

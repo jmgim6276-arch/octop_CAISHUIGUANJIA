@@ -2,6 +2,11 @@ import { request, requestUpload } from "../request";
 
 export type AdvisorStatus = {
   native: boolean;
+  native_reason?:
+    | "not_local"
+    | "host_unavailable"
+    | "runtime_unavailable"
+    | null;
   calculator: boolean;
   analysis: boolean;
   version: string;
@@ -99,7 +104,8 @@ const root = "/tax-desk/advisor";
 const customer = (id?: string) =>
   id ? "?customer_id=" + encodeURIComponent(id) : "";
 export const advisorApi = {
-  status: () => request<AdvisorStatus>(root + "/status"),
+  status: (signal?: AbortSignal) =>
+    request<AdvisorStatus>(root + "/status", { cache: "no-store", signal }),
   surface: (key: string, command: SurfaceCommand) =>
     request<{
       ok: true;

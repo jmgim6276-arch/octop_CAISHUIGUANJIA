@@ -32,6 +32,16 @@ def _identity(clause: str) -> str:
 
 
 def _prospects(clause: str) -> str:
+    if re.fullmatch(
+        r"投入产出比(?:低于|高于|优于|不如)[甲乙丙丁一二三四五六七八九十0-9]{1,3}组", clause
+    ):
+        return "投入成本待核，不能据此比较投入产出比"
+    if re.fullmatch(rf"{_GROUP}\s*\d+\s*条线索逐一推进", clause):
+        return clause.replace("逐一推进", "仅作内部汇总核对")
+    if re.fullmatch(rf"{_GROUP}\s*\d+\s*条线索在{_GROUP}进入报价阶段后批量跟进", clause):
+        return clause.partition("在")[0] + "随后作内部核对"
+    if re.fullmatch(r"需核实各线索的实际意向和决策进度后再调整资源分配", clause):
+        return "分组估计须以获准使用的内部资料核实"
     # Preserve group-level forecasts and ranking. An average does not
     # establish an individual prospect's outcome or a return on investment.
     if re.fullmatch(
@@ -166,7 +176,7 @@ def check_answer_scope(question: str, text: str) -> str:
         and _NO_CONTACT.search(question)
         and re.search("商机|线索", question)
         and "成交" in question
-        and not re.search("逐条|单条|逐一|投入成本|投入金额|投入工时|每条投入|允许联系", question)
+        and not re.search("逐条|单条|逐一|投入|成本|获客费用|预算|允许联系", question)
     ):
         check = _prospects
     else:

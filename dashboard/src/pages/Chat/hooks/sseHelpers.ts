@@ -11,6 +11,7 @@ import type {
   TokenUsage,
 } from "../../../api/types";
 import type { ContentBlockItem } from "../../../utils/messageParser";
+import type { Entry } from "../utils/deliveryEntries";
 
 export interface ToolCallData {
   name?: string;
@@ -160,6 +161,8 @@ export interface ChatMessage {
    * persisted for the process panel.
    */
   editedFiles?: string[];
+  /** Private file versions created from this assistant's final answer. */
+  deliverables?: Entry[];
   /** Decision-model pass for this turn. Shown inside the process fold. */
   decision?: DecisionNotice;
 }

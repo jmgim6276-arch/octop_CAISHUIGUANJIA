@@ -16,17 +16,17 @@ import {
   isDesktopShell,
   DESKTOP_DRAG_REGION_CLASS,
 } from "../../utils/desktopChrome";
-import {
-  advisorApi,
-  type AdvisorStatus,
-  type ArchiveState,
-  type CloudState,
+import type {
+  AdvisorStatus,
+  ArchiveState,
+  CloudState,
 } from "../../api/modules/taxAdvisor";
 import { customersApi, type Customer } from "../../api/modules/customers";
 import { Annual, Reports } from "./Annual";
 import { SmartTax } from "./SmartTax";
 import { Analysis } from "./Analysis";
 import { Embedded } from "./Embedded";
+import { useAdvisorStatus } from "./useAdvisorStatus";
 import styles from "./index.module.less";
 
 const tabs = [
@@ -45,15 +45,32 @@ export default function TaxDesk() {
   return <AdvisorDesk />;
 }
 
+function statusMessage(status: AdvisorStatus | null) {
+  if (!status) return "taxDesk.nativeRequestFailed";
+  switch (status.native_reason) {
+    case "not_local":
+      return "taxDesk.nativeNotLocal";
+    case "host_unavailable":
+      return "taxDesk.nativeHostUnavailable";
+    case "runtime_unavailable":
+      return "taxDesk.nativeRuntimeUnavailable";
+    default:
+      return "taxDesk.nativeUnknown";
+  }
+}
+
 function AdvisorDesk() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const cid = params.get("customer") || "";
   const tab = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "smart-tax";
-  const [status, setStatus] = useState<AdvisorStatus | null>();
   const desktop = isDesktopShell();
-  const [probe, setProbe] = useState(0);
-  const [checking, setChecking] = useState(false);
+  const windows =
+    desktop &&
+    (/Windows/i.test(navigator.userAgent) ||
+      navigator.platform.startsWith("Win"));
+  const preferNative = windows && !params.has("tab") && !cid;
+  const { status, checking, retry } = useAdvisorStatus(preferNative);
   const native = desktop && !!status?.native;
   const original = native && !params.has("tab") && !cid;
   const [visited, setVisited] = useState(false);
@@ -72,23 +89,6 @@ function AdvisorDesk() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    advisorApi
-      .status()
-      .then((data) => {
-        if (active) setStatus(data);
-      })
-      .catch(() => {
-        if (active) setStatus(null);
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [probe]);
   useEffect(() => {
     let active = true;
     customersApi
@@ -135,6 +135,30 @@ function AdvisorDesk() {
       setSaving(false);
     }
   }
+  if (preferNative && !native) {
+    const pending = checking || status === undefined;
+    return (
+      <div className={styles.workspace}>
+        <section className={styles.nativeGate}>
+          <h2>{t("taxDesk.original")}</h2>
+          <div role={pending ? "status" : "alert"}>
+            {pending && <Spin size="small" />}
+            {t(pending ? "taxDesk.nativeChecking" : statusMessage(status))}
+          </div>
+          <div>
+            {!pending && (
+              <Button type="primary" onClick={retry}>
+                {t("taxDesk.retry")}
+              </Button>
+            )}
+            <Button onClick={() => change("smart-tax")}>
+              {t("taxDesk.connected")}
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
   if (desktop && status === undefined) return <Spin />;
   return (
     <div className={styles.workspace}>
@@ -151,14 +175,7 @@ function AdvisorDesk() {
               : "taxDesk.nativeFallback",
           )}
           action={
-            <Button
-              size="small"
-              loading={checking}
-              onClick={() => {
-                setChecking(true);
-                setProbe((n) => n + 1);
-              }}
-            >
+            <Button size="small" loading={checking} onClick={retry}>
               {t("taxDesk.retry")}
             </Button>
           }

@@ -24,6 +24,7 @@ from octop.infra.taxdesk.archive import pending_reports
 class AdvisorStatus(BaseModel):
     version: str
     native: bool
+    native_reason: Literal["not_local", "host_unavailable", "runtime_unavailable"] | None = None
     calculator: bool
     analysis: bool
 
@@ -116,11 +117,18 @@ def _errors() -> Iterator[None]:
 
 @router.get("/status", summary="Check the bundled Tax Advisor components")
 def status(request: Request) -> AdvisorStatus:
+    # Only disclose a coarse recovery reason. Never return host, path or credential values.
+    reason: Literal["not_local", "host_unavailable", "runtime_unavailable"] | None = None
+    if not _local(request):
+        reason = "not_local"
+    elif embedded.Host.current() is None:
+        reason = "host_unavailable"
+    elif not runtime.available("native"):
+        reason = "runtime_unavailable"
     return AdvisorStatus(
         version=runtime.VERSION,
-        native=_local(request)
-        and embedded.Host.current() is not None
-        and runtime.available("native"),
+        native=reason is None,
+        native_reason=reason,
         calculator=runtime.available("calculator"),
         analysis=runtime.available("analysis"),
     )

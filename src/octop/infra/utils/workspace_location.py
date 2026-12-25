@@ -37,8 +37,11 @@ def user_downloads_directory() -> Path:
         ]
         shell.SHGetKnownFolderPath.restype = ctypes.c_long
         try:
+            # A fresh profile may have no Downloads directory yet. Resolve its
+            # configured location and leave creation to the workspace policy.
+            kf_flag_dont_verify = 0x00004000
             result = shell.SHGetKnownFolderPath(
-                ctypes.byref(folder_id), 0, None, ctypes.byref(value)
+                ctypes.byref(folder_id), kf_flag_dont_verify, None, ctypes.byref(value)
             )
             if result != 0 or not value.value:
                 raise OSError(result, "Cannot resolve the Windows Downloads folder")

@@ -202,7 +202,33 @@ LIBS += -lwinhttp -lcrypt32 -lbcrypt
     bindPayroll();
 """,
         )
-        return change(text, "apply(); ShowAccountPage();", "apply();")
+        # With a nested HWND Qt 5 can keep the last enlarged width after restore.
+        # Keep the desktop brand slot (145 logical px at factor 1) deterministic.
+        text = change(
+            text,
+            "brand->setMinimumWidth(qRound(145*factor));",
+            "brand->setFixedWidth(qRound(145*factor));",
+        )
+        # Keep the desktop login landing page. Navigation to a module stays
+        # under the user's control and does not run again on host placement.
+        return text
+    if file == "windowreadability.h":
+        # A child HWND is never maximized by Qt. Reuse the desktop's exact
+        # fitting policy with the embedded client's logical bounds.
+        text = change(
+            text,
+            "if(object==m_window) {",
+            """if(object==m_window) {
+            if(event->type()==QEvent::DynamicPropertyChange &&
+               static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName()=="embeddedHostMaximized")
+                Schedule();""",
+        )
+        return change(
+            text,
+            "Factor(m_window->contentsRect().size(),m_window->isMaximized())",
+            "Factor(m_window->contentsRect().size(),m_window->isMaximized() || "
+            'm_window->property("embeddedHostMaximized").toBool())',
+        )
     if file == "analysisworkspace.h":
         return change(
             text,

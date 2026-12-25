@@ -81,6 +81,7 @@ export interface OctopThreadHistory {
     error_code?: string;
     agent_id?: string;
     team_wrapup?: boolean;
+    kxcz_deliverables?: unknown;
     decision?: unknown;
   }>;
   pinned?: boolean;

@@ -305,7 +305,16 @@ func unzipGreen(zipPath, dest string, inventory map[string]string) error {
 		if err != nil {
 			return err
 		}
-		r, err := zip.NewReader(&runtimeZipSource{src: f}, info.Size())
+		var src io.ReaderAt = f
+		size := info.Size()
+		if strings.EqualFold(filepath.Ext(zipPath), ".exe") {
+			section, err := verifiedInstallerRuntime(f, size, requiredRuntimeBuild)
+			if err != nil {
+				return err
+			}
+			src, size = section, section.Size()
+		}
+		r, err := zip.NewReader(&runtimeZipSource{src: src}, size)
 		if err != nil {
 			return err
 		}

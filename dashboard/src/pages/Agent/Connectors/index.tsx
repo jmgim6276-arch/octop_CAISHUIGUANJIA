@@ -370,6 +370,7 @@ export function ConnectorConfigDrawer({
   // Chat keeps only the task draft. Credentials and the connector page’s
   // sharing preferences must stay out of this one-task authorization.
   const isPrivate = entry?.mcp_mode === "private";
+  const privateOAuth = isPrivate && entry?.auth_kind === "oauth2";
   const draftScope =
     !fromChat && entry && !isPrivate
       ? instance
@@ -915,7 +916,10 @@ export function ConnectorConfigDrawer({
           credentials.oauth_client_secret = tokens.oauth_client_secret;
         if (tokens.openid) credentials.openid = tokens.openid;
 
-        if (!credentials.access_token) {
+        if (privateOAuth) credentials.oauth_grant = tokens.oauth_grant;
+        if (
+          privateOAuth ? !credentials.oauth_grant : !credentials.access_token
+        ) {
           message.error(t("connectors.oauthFailed", "获取授权结果失败"));
           return;
         }
@@ -926,8 +930,8 @@ export function ConnectorConfigDrawer({
             description: String(values.description || entry.description),
             credentials,
             ...(!fromChat && {
-              default_open: values.default_open === true,
-              shared: values.shared === true,
+              default_open: !isPrivate && values.default_open === true,
+              shared: !isPrivate && values.shared === true,
             }),
           });
         } else {
@@ -936,8 +940,8 @@ export function ConnectorConfigDrawer({
             display_name: String(values.display_name || entry.name),
             description: String(values.description || entry.description),
             credentials,
-            default_open: values.default_open === true,
-            shared: values.shared === true,
+            default_open: !isPrivate && values.default_open === true,
+            shared: !isPrivate && values.shared === true,
           });
         }
         clearFormDraft(draftScope);
@@ -945,6 +949,12 @@ export function ConnectorConfigDrawer({
         onSaved();
         onClose();
       } catch (e) {
+        if (privateOAuth) {
+          message.error(
+            apiErrorMessage(e, t("connectors.createFailed", "创建失败"), t),
+          );
+          return;
+        }
         console.error(e);
         form.setFieldsValue({
           display_name: entry.name,
@@ -1257,7 +1267,10 @@ export function ConnectorConfigDrawer({
           <Button
             icon={<Activity size={14} />}
             loading={probing}
-            disabled={entry.kind === "agently-cli" && !hasStoredCredentials}
+            disabled={
+              (privateOAuth || entry.kind === "agently-cli") &&
+              !hasStoredCredentials
+            }
             onClick={() => void handleProbe()}
           >
             {isPrivate
@@ -1267,6 +1280,7 @@ export function ConnectorConfigDrawer({
           <Button
             type="primary"
             loading={saving}
+            disabled={privateOAuth && (!hasStoredCredentials || authorizing)}
             onClick={() => void handleSubmit()}
           >
             {t("common.save")}
@@ -1985,7 +1999,25 @@ export function ConnectorConfigDrawer({
               </>
             )}
 
-          {entry.auth_kind === "oauth2" && (
+          {privateOAuth && (
+            <div className={styles.configuredBadge}>
+              {!hasOAuthPopup
+                ? t(
+                    "connectors.readOnlyOAuthUnavailable",
+                    "请在本机地址或已登记的 HTTPS 地址完成授权。",
+                  )
+                : preview?.oauth_configured
+                ? t(
+                    "connectors.readOnlyOAuthSaved",
+                    "已保存只读授权，可再次授权以更新连接。",
+                  )
+                : t(
+                    "connectors.readOnlyOAuthHint",
+                    "点击「一键授权」，登录并同意只读访问后自动保存。",
+                  )}
+            </div>
+          )}
+          {entry.auth_kind === "oauth2" && !privateOAuth && (
             <>
               <Form.Item name="access_token" hidden>
                 <Input />

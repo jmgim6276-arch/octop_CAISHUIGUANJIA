@@ -249,3 +249,60 @@ it.each(["hidden", "logout", "switch", "unknown"])(
   },
   20000,
 );
+
+it("retries an interrupted heartbeat on the same lease without another mount", async () => {
+  await mounted();
+  let retries = 0;
+  respond = async (frame) => {
+    if (frame.op === "heartbeat" && retries++ === 0)
+      throw new Error("transient");
+    return receipt;
+  };
+  fireEvent.focus(window);
+  await waitFor(() => expect(retries).toBeGreaterThanOrEqual(2));
+  const calls = vi
+    .mocked(advisorApi.surface)
+    .mock.calls.map(([, frame]) => frame);
+  expect(calls.filter((frame) => frame.op === "mount")).toHaveLength(1);
+  const beats = calls.filter((frame) => frame.op === "heartbeat");
+  expect(beats[0]).toEqual(beats[1]);
+  expect(ops).not.toContain("close");
+  expect(screen.queryByText("taxDesk.nativeDisconnected")).toBeNull();
+}, 12000);
+
+it("requires a user action before replacing a lost surface and reauthorizes it once", async () => {
+  await mounted();
+  respond = async (frame) => {
+    if (frame.op === "heartbeat") throw new Error("expired");
+    return receipt;
+  };
+  fireEvent.focus(window);
+  await visible("taxDesk.nativeDisconnected");
+  fireEvent.focus(window);
+  expect(ops).not.toContain("close");
+  expect(ops.filter((op) => op === "mount")).toHaveLength(1);
+  respond = async () => receipt;
+  fireEvent.click(screen.getByRole("button", { name: "taxDesk.nativeReopen" }));
+  await waitFor(() => expect(advisorApi.cloud).toHaveBeenCalledTimes(2), {
+    timeout: 5000,
+  });
+  const auth = vi.mocked(advisorApi.cloud).mock.calls;
+  expect(auth[0][1]).not.toBe(auth[1][1]);
+  expect(ops.filter((op) => op === "mount")).toHaveLength(2);
+  expect(ops.filter((op) => op === "close")).toHaveLength(1);
+}, 14000);
+
+it("will not retry or recreate a failed lease after the account is cleared", async () => {
+  await mounted();
+  respond = async (frame) => {
+    if (frame.op === "heartbeat") throw new Error("expired");
+    return receipt;
+  };
+  fireEvent.focus(window);
+  await visible("taxDesk.nativeDisconnected");
+  fireEvent(window, new Event("octop:auth-clearing"));
+  fireEvent.focus(window);
+  expect(screen.queryByText("taxDesk.nativeReopen")).toBeNull();
+  expect(ops.filter((op) => op === "mount")).toHaveLength(1);
+  expect(advisorApi.cloud).toHaveBeenCalledTimes(1);
+}, 12000);

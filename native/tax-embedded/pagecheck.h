@@ -196,8 +196,8 @@ inline bool library(MainWindow& window, QWidget* page, bool contracts)
     if (!categories || categories->topLevelItemCount() < 2 || !files) return false;
     auto* all = categories->topLevelItem(0);
     categories->setCurrentItem(all);
-    if (files->topLevelItemCount() != (contracts ? 1358 : 149)) return false;
-    auto* first = categories->topLevelItem(1);
+    if (files->topLevelItemCount() != (contracts ? 1367 : 149)) return false;
+    auto* first = categories->topLevelItem(contracts ? categories->topLevelItemCount() - 1 : 1);
     if (!contracts) {
         if (!first->childCount()) return false;
         first->setExpanded(true);
@@ -217,13 +217,13 @@ inline bool library(MainWindow& window, QWidget* page, bool contracts)
             !reachable(back) || !snapshot(window, "contracts-page-2")) return false;
         back->click();
         if (grid->count() != 10 || grid->item(0)->data(Qt::UserRole) != id ||
-            first->data(0, Qt::UserRole).toString() != "fillable") return false;
+            first->data(0, Qt::UserRole + 1).toString() != QStringLiteral("原版模板")) return false;
         categories->setCurrentItem(first);
         if (grid->count() != 9 || !reachable(page->findChild<QPushButton*>("libraryFillTemplate")) ||
             !snapshot(window, "contracts-templates")) return false;
     }
     categories->setCurrentItem(all);
-    return files->topLevelItemCount() == (contracts ? 1358 : 149);
+    return files->topLevelItemCount() == (contracts ? 1367 : 149);
 }
 
 inline bool reports(MainWindow& window, QStackedWidget* stack)
