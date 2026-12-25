@@ -72,6 +72,42 @@
   min-height: 0;
 }
 
+.skillsNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+
+  > [role="tablist"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+
+    @media (max-width: 767px) {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 2px;
+
+      > [role="tab"] {
+        padding: 6px 3px;
+        font-size: 13px;
+
+        @media (max-width: 359px) {
+          padding-inline: 1px;
+          font-size: 12px;
+        }
+
+        > span {
+          flex-direction: column;
+          gap: 4px;
+        }
+      }
+    }
+  }
+}
+
 .skillsTabsContent {
   flex: 1;
   min-height: 0;
@@ -223,30 +259,18 @@
 
 .skillsTable {
   width: 100%;
+  min-width: 0;
+}
 
-  :global(.ant-table-wrapper),
-  :global(.octop-ant-table-wrapper) {
-    overflow-x: clip;
-  }
+.tableSkillName {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 
-  :global(.ant-table),
-  :global(.octop-ant-table) {
-    width: 100% !important;
-    min-width: 0 !important;
-  }
-
-  :global(.ant-table-container),
-  :global(.octop-ant-table-container),
-  :global(.ant-table-content),
-  :global(.octop-ant-table-content),
-  :global(.ant-table-body),
-  :global(.octop-ant-table-body) {
-    overflow-x: hidden !important;
-  }
-
-  :global(table) {
-    width: 100% !important;
-    table-layout: fixed;
+  > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
@@ -801,19 +825,24 @@
 
 .skillHubToolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
 }
 
 .skillHubSearch {
-  flex: 1;
+  flex: 1 1 168px;
   max-width: 480px;
+
+  @media (max-width: 460px) {
+    flex-basis: 100%;
+  }
 }
 
 .communityNote {
   font-size: 12px;
-  color: var(--fn-text-quaternary, #9ca3af);
+  color: var(--fn-text-tertiary);
   margin-bottom: 16px;
 }
 
@@ -905,6 +934,20 @@
 
   :global(.ant-segmented-item-label) {
     font-weight: 500;
+  }
+
+  @media (max-width: 520px) {
+    .skillHubContainer
+      &
+      :global(.octop-segmented-item)
+      :global(.octop-segmented-item-label),
+    .skillHubContainer
+      &
+      :global(.ant-segmented-item)
+      :global(.ant-segmented-item-label) {
+      font-size: 13px;
+      padding-inline: 3px;
+    }
   }
 }
 

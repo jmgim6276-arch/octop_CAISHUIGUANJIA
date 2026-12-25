@@ -4,6 +4,7 @@ import { Copy, Info } from "lucide-react";
 import { message } from "@/utils/antdMessage";
 import { useTranslation } from "react-i18next";
 import { skillPackagesApi } from "../../../../api/modules/skillPackages";
+import type { ContentChanges } from "../../../../api/modules/contentUpdates";
 import type {
   SkillPackage,
   SkillPackageDetail,
@@ -11,6 +12,7 @@ import type {
 } from "../../../../api/types/skillPackage";
 import { useAgent } from "../../../../context/AgentContext";
 import { PackageIcon } from "../../../SkillPackages/PackageIcon";
+import ContentUpdateBadge from "../../../SkillPackages/ContentUpdateBadge";
 import { showApiError } from "../../../../utils/showApiToast";
 import { createDetailRequestGate } from "../../../../utils/detailRequestGate";
 import { supportsHostSkillPackagesFromConfig } from "../../../Experts/components/agentBackendForm";
@@ -20,6 +22,7 @@ import styles from "../index.module.less";
 
 interface SkillPackagesTabProps {
   agentId: string;
+  changes?: ContentChanges | null;
   skills: SkillSpec[];
   fetchSkills: () => Promise<void>;
   toggleEnabled: (skill: SkillSpec) => Promise<boolean>;
@@ -62,6 +65,7 @@ function PackageSkillIcon({
 
 export default function SkillPackagesTab({
   agentId,
+  changes,
   skills,
   fetchSkills,
   toggleEnabled,
@@ -294,6 +298,7 @@ export default function SkillPackagesTab({
                           count: pack.skill_count,
                         })}
                       </span>
+                      <ContentUpdateBadge pack={pack} changes={changes} />
                       {mounted ? (
                         <span className={styles.enabledBadge}>
                           ✓ {t("common.enabled")}
@@ -433,6 +438,11 @@ export default function SkillPackagesTab({
                           </div>
                           <div className={styles.packageSkillRowMeta}>
                             <div className={styles.packageSkillRowLabel}>
+                              <ContentUpdateBadge
+                                pack={detailPackage}
+                                skillSlug={packageSkill.slug}
+                                changes={changes}
+                              />{" "}
                               {displayName}
                             </div>
                             <div

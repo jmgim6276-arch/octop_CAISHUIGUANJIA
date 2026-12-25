@@ -15,6 +15,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from octop import __version__
 from octop.infra.company_accounts.access import RESTRICTED_MEMBERSHIP_ACTIONS
 from octop.infra.company_accounts.service import digest
 from octop.infra.db.services import SharedServices
@@ -60,6 +61,10 @@ class CompanyClient:
         from octop.infra.company_accounts.model_client import CompanyModelAccess
 
         self.models = CompanyModelAccess(self)
+        from octop.infra.db.repos.company_usage_queue import UsageQueue
+
+        self.usage_queue = UsageQueue(services.db, self.url)
+        self._usage_monitor: asyncio.Task[None] | None = None
 
     async def request(
         self,
@@ -70,6 +75,11 @@ class CompanyClient:
         method: str = "POST",
         timeout: float = 8,
     ) -> dict[str, Any]:
+        # Registration and login have no bearer token yet, but the new authority
+        # must be able to check the installed build before sending a text message.
+        headers = {"X-KXCZ-App-Version": __version__}
+        if token:
+            headers["Authorization"] = "Bearer " + token
         try:
             async with httpx.AsyncClient(
                 timeout=timeout, follow_redirects=False, trust_env=False, transport=self.transport
@@ -77,7 +87,7 @@ class CompanyClient:
                 response = await client.request(
                     method,
                     self.url + "/api/company-auth/" + path,
-                    headers={"Authorization": "Bearer " + token} if token else {},
+                    headers=headers,
                     json=body or {},
                 )
             if response.status_code in {400, 401, 403, 404, 409, 422, 426, 429, 503}:
@@ -312,14 +322,29 @@ class CompanyClient:
         ref = self.services.settings_repo.get("company:active:" + str(user_id)) or ""
         identity = await self.verify(ref, user_id, force=True, allow_restricted=not require_full)
         binding = self.binding(ref, user_id)
-        await self.request(
-            "activity",
-            token=binding["remote_token"],
-            body={
-                "active_tasks": active_tasks,
-                "membership_version": identity.membership_version,
-            },
-        )
+        # This endpoint replaces the session's task count. Under the activity
+        # lock a single transport retry can send the same snapshot safely.
+        # Never replay a model request or retry a rejected authorization.
+        for attempt in range(2):
+            try:
+                await self.request(
+                    "activity",
+                    token=binding["remote_token"],
+                    body={
+                        "active_tasks": active_tasks,
+                        "membership_version": identity.membership_version,
+                    },
+                )
+                return
+            except OctopError as exc:
+                if (
+                    attempt
+                    or not require_full
+                    or exc.code != ErrorCode.COMPANY_AUTH_UNAVAILABLE
+                    or not isinstance(exc.__cause__, (httpx.TimeoutException, httpx.NetworkError))
+                ):
+                    raise
+                await asyncio.sleep(0.2)
 
     async def report_activity(self, user_id: int) -> None:
         await self.services.repos.company_task_activity.report_current(
@@ -340,6 +365,24 @@ class CompanyClient:
                 # on behalf of an unreachable or revoked device session.
                 continue
 
+    async def flush_usage(self) -> None:
+        if not self.usage_queue.pending_count():
+            return
+        for _ in range(20):
+            batch = self.usage_queue.take(int(time.time()))
+            if not batch:
+                return
+            try:
+                reply = await self.request(
+                    "model-usage",
+                    token=batch.receipt,
+                    body={"events": batch.events, "final_count": batch.final_count},
+                )
+            except OctopError:
+                continue
+            if reply.get("accepted") is True:
+                self.usage_queue.ack(batch)
+
     def start_activity_monitor(self) -> None:
         if self._activity_monitor is not None and not self._activity_monitor.done():
             return
@@ -351,7 +394,20 @@ class CompanyClient:
 
         self._activity_monitor = asyncio.create_task(monitor(), name="company-device-activity")
 
+        async def sync_usage() -> None:
+            while True:
+                with contextlib.suppress(Exception):
+                    await self.flush_usage()
+                await asyncio.sleep(30)
+
+        self._usage_monitor = asyncio.create_task(sync_usage(), name="company-usage-sync")
+
     async def stop_activity_monitor(self) -> None:
+        sync, self._usage_monitor = self._usage_monitor, None
+        if sync:
+            sync.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sync
         task, self._activity_monitor = self._activity_monitor, None
         if task:
             task.cancel()
@@ -394,9 +450,14 @@ class CompanyClient:
         result = await self.request("membership", token=binding["remote_token"], body=body)
         if body.get("action") in {"invite", "create-member"}:
             # Public invitations target the pinned company service, never this device.
+            authority = urlsplit(self.url)
+            # The /v2 service prefix routes desktop API requests only.
+            public_url = (
+                authority._replace(path="").geturl() if authority.path == "/v2" else self.url
+            )
             result["invitation_url"] = (
-                self.url + "/company-invite#token=" + quote(str(result["token"]), safe="")
-                if urlsplit(self.url).scheme == "https"
+                public_url + "/company-invite#token=" + quote(str(result["token"]), safe="")
+                if authority.scheme == "https"
                 else None
             )
         if (

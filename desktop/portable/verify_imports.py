@@ -16,6 +16,7 @@ import importlib
 import re
 import site
 import sys
+import tempfile
 from pathlib import Path
 
 _REQ_RE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?:\s*==\s*(?P<ver>[^\s;#]+))?")
@@ -27,6 +28,10 @@ _SMOKE_IMPORTS = (
     "cryptography.fernet",
     "langchain_core",
     "langchain_openai",
+    "markdown_it",
+    "openpyxl",
+    "PIL.Image",
+    "pypdf",
 )
 
 
@@ -83,6 +88,21 @@ def _dist_version(dist_name: str) -> str | None:
         return None
 
 
+def _check_reading(packages: Path) -> None:
+    """Exercise actual rendering: a missing Markdown parser otherwise silently falls back."""
+    reading = importlib.import_module("octop.infra.agents.threads.reading")
+    if not Path(reading.__file__).resolve().is_relative_to(packages):
+        raise RuntimeError("Reading module loaded outside portable packages")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "review.md"
+        path.write_text(
+            "| 项目 | 数量 |\n|---|---|\n| 订单 | 4 |\n\n<script>test</script>", encoding="utf8"
+        )
+        data = reading.render_reading(path.name, path).decode("utf8")
+    if "<table>" not in data or "订单" not in data or "<script>" in data:
+        raise RuntimeError("HTML reading smoke check failed")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packages", required=True, type=Path)
@@ -101,7 +121,18 @@ def main() -> int:
     pins = {**req_pins, **override_pins}
 
     errors: list[str] = []
-    for dist in ("langchain-core", "langchain-openai", "cryptography"):
+    for dist in (
+        "langchain-core",
+        "langchain-openai",
+        "cryptography",
+        "markdown-it-py",
+        "mdurl",
+        "pillow",
+        "openpyxl",
+        "pypdf",
+        "anthropic",
+        "openai",
+    ):
         expected = pins.get(dist)
         if expected is None:
             continue
@@ -116,6 +147,17 @@ def main() -> int:
             importlib.import_module(mod)
         except Exception as exc:
             errors.append(f"import {mod}: {type(exc).__name__}: {exc}")
+
+    try:
+        _check_reading(packages)
+        sdk_path = packages / "kxcz-models.zip"
+        if sdk_path.is_file():
+            for sdk in ("openai", "anthropic"):
+                client = importlib.import_module(sdk)
+                if not Path(client.__file__).is_relative_to(sdk_path):
+                    raise RuntimeError(f"{sdk} loaded outside bundled client archive")
+    except Exception as exc:
+        errors.append(f"customer runtime: {type(exc).__name__}: {exc}")
 
     # Sanity: launch.py must stay importable as a file (no compile errors).
     try:

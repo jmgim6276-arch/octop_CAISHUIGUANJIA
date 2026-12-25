@@ -26,6 +26,7 @@ import KeyLifecycle from "./KeyLifecycle";
 
 export default function KeyPool({
   refreshKey,
+  catalogPublished,
   disabled,
   mutate,
   onOpenCustomer,
@@ -34,6 +35,7 @@ export default function KeyPool({
   onChanged,
 }: {
   refreshKey: unknown;
+  catalogPublished: boolean;
   disabled: boolean;
   mutate: (work: () => Promise<unknown>) => Promise<void>;
   onOpenCustomer: (id: string) => void;
@@ -115,6 +117,11 @@ export default function KeyPool({
       : formatServerDateTime(value, zone);
   const number = (value: number | null) =>
     value === null ? t("companyModels.unknown") : value.toLocaleString();
+  const canAssign = (key: CompanyModelKey) =>
+    catalogPublished &&
+    key.lifecycle === "available" &&
+    key.enabled === 1 &&
+    key.account_id === null;
   return (
     <>
       {actionKey && (
@@ -165,6 +172,16 @@ export default function KeyPool({
           ]}
         />
       </div>
+      {!catalogPublished ? (
+        <p>{t("companyModels.registrationNoCatalog")}</p>
+      ) : data && !loading && !error ? (
+        <p role="status">
+          {t("companyModels.registrationPage", {
+            ready: data.keys.filter(canAssign).length,
+            shown: data.keys.length,
+          })}
+        </p>
+      ) : null}
       {error && (
         <Alert
           type="error"
@@ -201,19 +218,22 @@ export default function KeyPool({
                 <strong>
                   {key.customer_name ||
                     t(
-                      key.ownership_status === "unresolved"
-                        ? "companyModels.unresolvedOwner"
-                        : "companyModels.unbound",
+                      key.account_id === null
+                        ? "companyModels.unbound"
+                        : "companyModels.unresolvedOwner",
                     )}
                 </strong>
-                <p>
-                  {t("companyModels.ownerLogin")}:{" "}
-                  {key.owner_username || t("companyModels.unknown")}
-                </p>
-                <p>
-                  {t("companyModels.customerId")}:{" "}
-                  {key.account_id || t("companyModels.unbound")}
-                </p>
+                {key.account_id !== null && (
+                  <>
+                    <p>
+                      {t("companyModels.ownerLogin")}:{" "}
+                      {key.owner_username || t("companyModels.unknown")}
+                    </p>
+                    <p>
+                      {t("companyModels.customerId")}: {key.account_id}
+                    </p>
+                  </>
+                )}
                 <p>
                   {t("companyModels.keyId")}: {key.key_id} · {key.workspace} ·{" "}
                   {key.region}
@@ -221,9 +241,11 @@ export default function KeyPool({
                 {key.description && <p>{key.description}</p>}
               </div>
               <div className={styles.actions}>
-                {["pending_retirement", "quarantined", "retired"].includes(
-                  key.lifecycle,
-                ) && (
+                {(key.account_id === null
+                  ? key.lifecycle === "retired"
+                  : ["pending_retirement", "quarantined"].includes(
+                      key.lifecycle,
+                    )) && (
                   <Button disabled={disabled} onClick={() => setActionKey(key)}>
                     {t(
                       key.lifecycle === "retired"
@@ -233,6 +255,15 @@ export default function KeyPool({
                   </Button>
                 )}
                 <Tag>{t(`companyModels.lifecycle.${key.lifecycle}`)}</Tag>
+                {key.account_id === null && (
+                  <Tag color={canAssign(key) ? "success" : "default"}>
+                    {t(
+                      canAssign(key)
+                        ? "companyModels.assignable"
+                        : "companyModels.notAssignable",
+                    )}
+                  </Tag>
+                )}
                 <Tag>
                   {t(
                     key.enabled
@@ -331,6 +362,9 @@ export default function KeyPool({
                       {t("companyModels.customerId")}: {row.account_id}
                     </p>
                     <p>
+                      {t("companyModels.bindingReference")} · {row.binding_id}
+                    </p>
+                    <p>
                       {t("companyModels.bindingPeriod", {
                         start: date(row.bound_at),
                         end:
@@ -345,6 +379,13 @@ export default function KeyPool({
                         final: number(row.final_usage),
                       })}
                     </p>
+                    {row.reported_tokens != null && (
+                      <p>
+                        {t("companyModels.bindingReported", {
+                          tokens: row.reported_tokens.toLocaleString(),
+                        })}
+                      </p>
+                    )}
                     {row.closure_note && <p>{row.closure_note}</p>}
                   </div>
                 </li>

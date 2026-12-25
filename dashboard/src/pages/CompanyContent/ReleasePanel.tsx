@@ -17,6 +17,7 @@ import {
   type ContentPreview,
 } from "../../api/modules/companyContent";
 import { contentError } from "./contentError";
+import ContentChangeList from "../SkillPackages/ContentChangeList";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
 import styles from "./index.module.less";
@@ -81,6 +82,7 @@ export function PublishPreview({
           experts: preview.experts,
         })}
       </p>
+      {preview.items && <ContentChangeList items={preview.items} />}
       <Collapse
         items={["added", "changed", "removed"].map((key) => {
           const files = preview[key as "added" | "changed" | "removed"];

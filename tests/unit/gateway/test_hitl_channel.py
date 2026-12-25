@@ -396,6 +396,50 @@ def test_hitl_store_resolve_pending_for_thread() -> None:
     assert store.pending_thread_ids(agent_id="agent1", user_id=2) == frozenset()
 
 
+def test_identical_report_requests_in_different_customer_threads_get_distinct_approvals() -> None:
+    store = HitlPendingStore()
+
+    def request_list(thread: str):
+        return store.register(
+            thread_id=thread,
+            agent_id="tax-expert",
+            user_id=1,
+            session_key="dashboard-session",
+            channel_type="dashboard",
+            action_requests=[{"name": "tax_advisor_review", "args": {"action": "list"}}],
+            review_configs=None,
+        )
+
+    first = request_list("customer-a")
+    second = request_list("customer-b")
+    assert second.pending_id != first.pending_id
+    # Dashboard approvals belong to the customer thread even when both
+    # threads use the same sign-in session and request the same operation.
+    assert first.status == "pending"
+    assert request_list("customer-b") is second
+    assert (
+        store.resolve_pending_for_thread(
+            "customer-b", agent_id="tax-expert", user_id=1, pending_id=first.pending_id
+        )
+        is None
+    )
+    assert (
+        store.resolve_pending_for_thread(
+            "customer-a", agent_id="tax-expert", user_id=1, pending_id=second.pending_id
+        )
+        is None
+    )
+    assert (
+        store.resolve_pending_for_thread(
+            "customer-b", agent_id="tax-expert", user_id=1, pending_id=second.pending_id
+        )
+        is second
+    )
+    store.mark_resolved(second.pending_id, "approved")
+    assert store.resolve_pending_for_thread("customer-b", agent_id="tax-expert", user_id=1) is None
+    assert store.resolve_pending_for_thread("customer-a", agent_id="tax-expert", user_id=1) is first
+
+
 def test_hitl_store_reuses_equivalent_pending() -> None:
     store = HitlPendingStore()
     actions = [{"name": "execute", "args": {"command": "df"}}]
@@ -707,3 +751,16 @@ async def test_slash_outcome_completed_turn() -> None:
     ):
         pass
     assert outcome.completed_turn is True
+
+
+async def test_company_channel_never_forwards_provider_drafts():
+    from types import SimpleNamespace
+
+    async def chunks(*args):
+        yield {"type": "reasoning", "content": "Let me check the files."}
+        yield {"type": "token", "content": "收入待核对。"}
+
+    agent = SimpleNamespace(stream=chunks, octop_config=SimpleNamespace(company_auth_mode="client"))
+    received = [event async for event in project_stream(agent, "a", {})]
+    assert len(received) == 1 and "收入待核对" in str(received[0])
+    assert "Let me" not in str(received)

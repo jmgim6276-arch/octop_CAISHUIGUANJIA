@@ -36,6 +36,7 @@ def verify():
     new = Path(sys.argv[1]).read_bytes()
     a, aa = inspect_archive(old)
     b, bb = inspect_archive(new)
+    extended = any(e.id == "kxcz-opportunity" for e in b.experts)
     key = Ed25519PrivateKey.generate()
     pub = ContentPublisher(qa / "authority", key)
     row = pub.import_draft(new)
@@ -77,9 +78,11 @@ def verify():
         prior = installer.state()["users"]["1"]["experts"]
         assert (
             len(prior) == 18
-            and len(b.experts) == 8
-            and a.skills == b.skills
-            and a.packages == b.packages
+            and len(b.experts) == 8 + extended
+            and a.skills == b.skills[: len(a.skills)]
+            and len(b.skills) == len(a.skills) + 8 * extended
+            and a.packages == b.packages[: len(a.packages)]
+            and len(b.packages) == len(a.packages) + extended
         )
         for path, data in aa.items():
             if path != "catalog.json":
@@ -114,11 +117,13 @@ def verify():
         fresh = {k: v["agent_id"] for k, v in users[str(member_id)]["experts"].items()}
         assert all(oldids[k] == v and manager.get_row(v).user_id == 1 for k, v in ids1.items())
         assert (
-            len(oldids) == 20
-            and len(fresh) == 8
+            len(oldids) == 20 + extended
+            and len(fresh) == 8 + extended
             and not (set(oldids.values()) & set(fresh.values()))
         )
-        assert len(services.agent_repo.list_by_user(member_id, include_disabled=True)) == 8
+        assert (
+            len(services.agent_repo.list_by_user(member_id, include_disabled=True)) == 8 + extended
+        )
         for eid in (extra, contract):
             ws = manager.workspace_for_agent(ids1[eid])
             for path, data in contents.items():
@@ -146,6 +151,10 @@ def verify():
                 assert await ws.adownload_bytes("AGENTS.md")
                 if owner == member_id:
                     assert await ws.adownload_bytes("inbound/evidence.txt") is None
+                if expert.id == "kxcz-opportunity":
+                    assert await ws.adownload_bytes("tools/radar.py")
+                    for slug in expert.skills:
+                        assert await ws.adownload_bytes(f"skills/{slug}/SKILL.md")
                 if expert.id == "kxcz-tax-consultant":
                     for asset in expert.assets:
                         if asset.target.startswith("tools/"):

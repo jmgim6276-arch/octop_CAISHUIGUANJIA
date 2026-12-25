@@ -12,7 +12,11 @@ from weakref import WeakKeyDictionary
 from octop.config import OctopConfig
 from octop.infra.connectors import qcc
 from octop.infra.connectors.builder import build_http_mcp_spec, mcp_server_name, new_internal_token
-from octop.infra.connectors.catalog import get_catalog_entry, uses_internal_http_mcp
+from octop.infra.connectors.catalog import (
+    get_catalog_entry,
+    is_private_connector,
+    uses_internal_http_mcp,
+)
 from octop.infra.connectors.crypto import decrypt_credentials, encrypt_credentials
 from octop.infra.connectors.custom_mcp import (
     CUSTOM_MCP_DISPLAY_NAME,
@@ -69,7 +73,7 @@ def list_user_connector_instances(
     with_credentials: bool = False,
 ) -> list[ConnectorRow]:
     """List connector instances for *user_id* with optional filters."""
-    rows = repo.list_by_user(user_id)
+    rows = [r for r in repo.list_by_user(user_id) if not is_private_connector(r.kind)]
     if active_only:
         rows = [r for r in rows if r.status == "active"]
     if with_credentials:
@@ -463,12 +467,16 @@ class ConnectorService:
     ) -> dict[str, Any]:
         return self.patch_custom_server(user_id, server_name, default_open=default_open)
 
-    def list_instances_for_api(self, user_id: int) -> list[dict[str, Any]]:
+    def list_instances_for_api(
+        self, user_id: int, *, include_private: bool = False
+    ) -> list[dict[str, Any]]:
         """Built-in rows + expanded custom servers (hide parent custom-mcp row)."""
         out: list[dict[str, Any]] = []
         custom_row = self._repo.get_by_user_kind(user_id, CUSTOM_MCP_KIND)
         for inst in self._repo.list_visible(user_id):
             if is_custom_mcp_kind(inst.kind):
+                continue
+            if is_private_connector(inst.kind) and (not include_private or inst.user_id != user_id):
                 continue
             config = ConnectorRepo.parse_config_json(inst)
             out.append(
@@ -512,7 +520,7 @@ class ConnectorService:
     def list_active_mcp_server_names(self, user_id: int) -> list[str]:
         names: list[str] = []
         for inst in self._repo.list_visible(user_id):
-            if is_custom_mcp_kind(inst.kind):
+            if is_custom_mcp_kind(inst.kind) or is_private_connector(inst.kind):
                 continue
             if inst.status != "active" or not inst.has_credentials:
                 continue
@@ -532,7 +540,7 @@ class ConnectorService:
         """Active connectors marked default_open (dashboard + all IM channels)."""
         names: list[str] = []
         for inst in self._repo.list_by_user(user_id):
-            if is_custom_mcp_kind(inst.kind):
+            if is_custom_mcp_kind(inst.kind) or is_private_connector(inst.kind):
                 continue
             if inst.status != "active" or not inst.has_credentials:
                 continue
@@ -607,7 +615,7 @@ class ConnectorService:
             if is_custom_mcp_kind(inst.kind):
                 continue
             entry = get_catalog_entry(inst.kind)
-            if entry is None:
+            if entry is None or entry.mcp_mode == "private":
                 continue
             creds = await self.ensure_fresh_credentials(inst.instance_id, inst.kind)
             if not creds:

@@ -1,3 +1,4 @@
+import { CUSTOMER_ZH_ONLY } from "../../../utils/localePrefs";
 import { useTranslation } from "react-i18next";
 import { Radio, Space } from "antd";
 import { message } from "@/utils/antdMessage";
@@ -23,6 +24,8 @@ export default function LanguagePage() {
       );
     }
   };
+
+  if (CUSTOMER_ZH_ONLY) return null;
 
   return (
     <div style={{ padding: "32px 40px", maxWidth: 600 }}>

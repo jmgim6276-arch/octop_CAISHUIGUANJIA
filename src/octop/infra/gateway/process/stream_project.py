@@ -93,6 +93,8 @@ async def _project_chunks(
 ) -> AsyncIterator[MessageEvent]:
     loc = normalize_locale(str(locale))
     tool_state = _ToolProjectionState()
+    cfg = getattr(agent_manager, "octop_config", None)
+    customer = getattr(cfg, "company_auth_mode", None) == "client"
     harness_workspace = harness_workspace_for_agent(agent_manager, agent_id)
 
     def _tool_label(raw: str) -> str:
@@ -134,6 +136,10 @@ async def _project_chunks(
                 yield MessageEvent.delta(content)
 
         elif ctype == "reasoning":
+            # Customer channels already have localized tool progress. Never relay
+            # raw provider thoughts to chat integrations even when enabled there.
+            if customer:
+                continue
             content = chunk.get("content") or ""
             if content:
                 yield MessageEvent.thinking_delta(content)

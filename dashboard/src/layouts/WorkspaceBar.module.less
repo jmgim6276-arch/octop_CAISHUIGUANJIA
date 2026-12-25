@@ -1,0 +1,105 @@
+.top {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  min-height: 61px;
+  padding: 0 calc(4% + var(--window-controls-inset-end, 0px)) 0 36px;
+  background: var(--fn-bg-elevated);
+  border-bottom: 1px solid var(--fn-border-secondary);
+  color: var(--fn-text-secondary);
+  font-size: 14px;
+  button {
+    border: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+    &:hover,
+    &:focus-visible {
+      background: var(--fn-sidebar-item-hover);
+    }
+  }
+  kbd {
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--fn-text-secondary);
+    padding: 0 4px;
+    border: 1px solid var(--fn-border-primary);
+    border-radius: 4px;
+    line-height: 19px;
+  }
+  @media (max-width: 767px) {
+    padding: env(safe-area-inset-top, 0) 12px 0;
+    min-height: calc(54px + env(safe-area-inset-top, 0px));
+    gap: 8px;
+  }
+}
+.heading {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  @media (max-width: 767px) {
+    gap: 2px;
+  }
+}
+.results {
+  max-height: 55vh;
+  overflow: auto;
+  strong {
+    display: block;
+    padding: 18px 6px 8px;
+    color: var(--fn-text-secondary);
+    font-weight: 500;
+    font-size: 13px;
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    width: 100%;
+    min-width: 0;
+    padding: 9px;
+    border: none;
+    background: transparent;
+    color: var(--fn-text-primary);
+    border-radius: 6px;
+    text-align: left;
+    &:hover,
+    &:focus-visible {
+      background: var(--fn-sidebar-item-hover);
+    }
+    small,
+    span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    small {
+      margin-left: auto;
+      color: var(--fn-text-secondary);
+      max-width: 40%;
+    }
+    svg {
+      flex-shrink: 0;
+    }
+  }
+}
+.pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}

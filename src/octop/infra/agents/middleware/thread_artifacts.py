@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -14,7 +15,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.config import get_config
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
@@ -23,14 +24,55 @@ from octop.infra.agents.threads.artifact import (
     extract_artifact_paths,
     is_artifact_tool_name,
 )
+from octop.infra.agents.threads.business_tables import TableMismatch, review_table
 from octop.infra.agents.threads.deliverables import (
+    REVIEW_TYPES,
+    DocumentLanguageError,
     TurnDeliverables,
     declared_manifest,
     declared_script_outputs,
+    delivery_name,
     output_stamps,
 )
+from octop.infra.agents.threads.document_language import text_issue
+from octop.infra.agents.threads.user_request import inline_output, user_request_text
+from octop.infra.gateway.media.tool_media import _map_content_blocks, tool_name_base
 
 logger = logging.getLogger(__name__)
+
+_MAX_VERIFIED_TEXT_BYTES = 256 * 1024
+
+
+def _verified_text_chars(entry: dict[str, str], content: Any) -> int | None:
+    """Count non-whitespace only when the captured bytes match the proposed text."""
+    if (
+        Path(entry["path"]).suffix.lower() not in {".md", ".txt"}
+        or not isinstance(content, str)
+        or not 0 < len(content) <= _MAX_VERIFIED_TEXT_BYTES
+    ):
+        return None
+    try:
+        data = content.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if len(data) > _MAX_VERIFIED_TEXT_BYTES:
+        return None
+    # Compare the existing snapshot digest in memory. Do not strip, add a
+    # trailing newline, or treat standalone CR as a newline conversion.
+    digest = entry["digest"]
+    if hashlib.sha256(data).hexdigest() != digest:
+        lf = data.replace(b"\r\n", b"\n")
+        if b"\r" in lf or b"\n" not in lf:
+            return None
+        crlf = lf.replace(b"\n", b"\r\n")
+        if not any(
+            candidate != data
+            and len(candidate) <= _MAX_VERIFIED_TEXT_BYTES
+            and hashlib.sha256(candidate).hexdigest() == digest
+            for candidate in (lf, crlf)
+        ):
+            return None
+    return sum(not c.isspace() for c in content) or None
 
 
 class ArtifactThreadStore(Protocol):
@@ -63,6 +105,199 @@ def current_thread_id() -> str:
     return ""
 
 
+def _generated_path(raw: Any, workspace: Path) -> str | None:
+    """Normalize proposed workspace paths without opening files or following links."""
+    if not isinstance(raw, str) or not raw:
+        return None
+    path = Path(raw.replace("\\", "/"))
+    if path.is_absolute() and path.is_relative_to(workspace):
+        path = path.relative_to(workspace)
+    relative = path.as_posix().removeprefix("/").removeprefix("workspace/")
+    if ".." in relative.split("/") or not relative.startswith(
+        ("outputs/", "outbound/", "generated/")
+    ):
+        return None
+    return relative
+
+
+def _question(request: ToolCallRequest) -> str:
+    state = getattr(request, "state", None) or {}
+    for message in reversed(state.get("messages") or []):
+        if isinstance(message, HumanMessage):
+            return user_request_text(message)
+    return ""
+
+
+def _draft_issue(question: str, draft: str) -> str | None:
+    """Check newly drafted terms, never edit a customer's original or infer missing facts."""
+    if re.search(r"原样|照抄|模板|举例|示例|假设新增", question):
+        return None
+    text = draft.replace(r"\_", "_")
+    # Reject only an explicit, unconditional instruction within one sentence.
+    comparison = re.search(
+        r"(?:比较|对比|分别).{0,10}(?:方案|情景|情形|情况|场景)|(?:方案|情景|情形|情况|场景).{0,8}(?:比较|对比)",
+        question,
+    )
+    on_acceptance = re.search(
+        r"(?<!非)(?<!不是)接单(?:即|就|时)收[^，。；\n]{0,12}[订定]金", question
+    )
+    no_contact = re.search(
+        r"(?:不(?:要|得|可|允许)?|禁止|勿)(?:主动|直接)?(?:联系|联络|致电|触达)客户(?!经理)",
+        question,
+    )
+    if (
+        on_acceptance
+        and "正常工时" in question
+        and not re.search("成本|外包|加班", question)
+        and re.search("成本不划算|无额外成本|不影响客户体验|已覆盖.{0,8}现金流", text)
+    ):
+        return "未提供额外成本、客户体验或现金支出数据。请只依据已给工时、金额和收款条件说明排期。"
+    if (
+        no_contact
+        and "汇总" in question
+        and "成交" in question
+        and re.search("待核实条件|待核实的条件", question)
+        and not re.search("预算|需求|决策时间|决策周期|决策日期", text)
+        and not re.search(r"只核对报价|不涉及预算|不要建议", question)
+    ):
+        return "请补充会影响预计成交的具体条件，例如预算是否落实。仅提示核实报价口径不足。只用获准的内部汇总资料，不安排外联。"
+    if (no_contact or on_acceptance) and not comparison:
+        for sentence in re.split(r"[。；！\n]", re.sub(r"[*\x60_ \t]", "", text)):
+            if re.search(
+                r"[?？]|若|如|假设|除非|一旦|同意后|授权后|获批后|不得|禁止|不要|勿|无需|避免|不应|不可|不能|不建议",
+                sentence,
+            ):
+                continue
+            if no_contact and re.search(
+                r"(?:^\d*[.)）]?|[，,：:、-])(?:请|建议|应|需|先|立即|马上|直接|主动|尽快|逐一|逐条|分别){0,3}"
+                r"(?:(?:联系|联络|致电|触达)(?:\w{1,4}组)?客户(?:[，,]|$|核实|确认|询问|了解)"
+                r"|(?:与|向|跟)客户(?:沟通|确认|核实|询问))",
+                sentence,
+            ):
+                return "用户要求不联系客户。请限于内部资料核对，缺失的信息列为待核实。"
+            if (
+                on_acceptance
+                and re.search(
+                    r"未接的?订单|未接单|(?:下[周期月季]|明天)(?:再|才)?接(?:单|下|[，,:：]|$)",
+                    sentence,
+                )
+                and not re.search(r"已接|已签|另[一笔]|其他订单", sentence)
+                and re.search(
+                    r"(?:本[周期月季]|当期|今天|现在)(?:应|需|可|要)?(?:先|提前)收取?(?:该单|此单|这单)?的?[订定]金",
+                    sentence,
+                )
+            ):
+                return "约定接单时收款，顺延未接的订单不得本期提前收取。请核对收款合计和下一步。"
+    if (
+        "合同" in question
+        and re.search(r"替换|改写|修订", question)
+        and re.search(r"(?:签约|签订|验收).{0,8}(?:付|支付)", question)
+        and not re.search(
+            r"账期|期限|宽限|天内|日内|(?:变更|增加|调整|另拟).{0,6}(?:付款|节点)", question
+        )
+        and re.search(
+            r"(?:签约|签订|验收).{0,6}后\s*[\d_＿一二三四五六七八九十]+(?:\s*个)?\s*(?:工作|自然)?[日天]内.{0,14}(?:付|支付)",
+            text,
+        )
+    ):
+        return (
+            "替换条款新增了未约定的账期。请保持原付款节点，不要增填天数或留空。价税测算应列明税额。"
+        )
+    if (
+        "合同" in question
+        and re.search("替换|改写|修订", question)
+        and re.search(r"验收(?:时)?(?:付|支付)", question)
+        and not re.search(
+            "验收合格|通过验收|验收通过|另拟|调整|变更|宽限|期限|账期|天内|日内", question
+        )
+        and any(
+            re.search(r"验收(?:合格|通过)后(?:应|须|需)?(?:付|支付)", line)
+            and not re.search("不|未|避免|禁止|若|如|原文|风险|删除|建议", line)
+            for line in re.split(r"[，。；！\n]", text)
+        )
+    ):
+        return "付款条件新增了验收合格后的限定。请保留原文约定的付款节点，不另设前提。"
+    if "报价" in question and re.search(r"回应|话术|草稿", question):
+        if "税" not in question and re.search(
+            r"(?:报价|定价|价格|月付|口径)[^。\n]{0,18}(?:不?含税)(?:[。！\n]|$)", text
+        ):
+            return "报价未给税费口径。请移除自行添加的含税或不含税断言。"
+        if (
+            re.search(r"预计.{0,12}(?:省|减少|少占用)", question)
+            and not re.search(
+                r"客户(?:已)?(?:确认|认可|说|估计)[^，。]{0,10}(?:省|减少|少占用)", question
+            )
+            and re.search(
+                r"(?:按您说的|您(?:已)?(?:认可|确认)|客户(?:已)?认可)[^，。\n]{0,12}(?:省|减少|少占用)",
+                text,
+            )
+        ):
+            return "预计节约时间不能写成客户已确认。请将估计和客户认可的成本分别表述。"
+    return None
+
+
+def _check_new_text(request: ToolCallRequest, workspace: Path) -> ToolMessage | None:
+    """Catch English drafts before writing, even for remote or shared experts."""
+    call = request.tool_call
+    name = tool_name_base(call.get("name", ""))
+    if name not in {"write_file", "edit_file"}:
+        return None
+    args = call.get("args") or {}
+    path = _generated_path(args.get("file_path") or args.get("path"), workspace)
+    content = args.get("content" if name == "write_file" else "new_string")
+    if name == "write_file" and isinstance(content, str):
+        state = getattr(request, "state", None) or {}
+        latest = next(
+            (m for m in reversed(state.get("messages") or []) if isinstance(m, HumanMessage)), None
+        )
+        if latest:
+            question = user_request_text(latest)
+            target = inline_output(latest, question)
+            if target.startswith("outputs/"):
+                problem = (
+                    f"路径不符。仅使用用户指定的相对路径 {target} ，不要添加临时目录或根目录。"
+                    if target != path
+                    else _draft_issue(question, content)
+                    if target.lower().endswith((".md", ".txt"))
+                    else None
+                )
+                if problem:
+                    return ToolMessage(
+                        name=call["name"],
+                        tool_call_id=call["id"],
+                        status="error",
+                        content=f"尚未写入文件。{problem}只修正本次生成内容，不改原件或重复执行业务。",
+                    )
+    if not path or not isinstance(content, str):
+        return None
+    # A replacement in a customer row is not necessarily a column header.
+    # Check the full table snapshot after the edit instead.
+    if name == "edit_file" and Path(path).suffix.lower() in {".csv", ".tsv"}:
+        return None
+    issue = text_issue(content, Path(path).suffix)
+    if not issue:
+        if name == "write_file" and Path(path).suffix.lower() in {".csv", ".tsv"}:
+            try:
+                review_table(content, Path(path).suffix, _question(request))
+            except TableMismatch as exc:
+                return ToolMessage(
+                    name=call["name"],
+                    tool_call_id=call["id"],
+                    status="error",
+                    content=f"尚未写入文件。{exc}只修正生成表，不改原件或重复执行业务。",
+                )
+        return None
+    return ToolMessage(
+        name=call["name"],
+        tool_call_id=call["id"],
+        status="error",
+        content=(
+            f"尚未写入文件。{issue}含未转成中文的说明。请用简体中文改写面向用户的内容后再保存。"
+            "保留原始凭据、数据及公式，不得更改客户原件。"
+        ),
+    )
+
+
 class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
     """Append successful file-producing tool paths onto the current thread row.
 
@@ -90,12 +325,63 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         self._workspace_dir = workspace_dir.expanduser()
         self._agent_id = (agent_id or "").strip()
 
+    def _check_delivery(self, request: ToolCallRequest) -> ToolMessage | None:
+        if blocked := _check_new_text(request, self._workspace_dir):
+            return blocked
+        call = request.tool_call
+        if self._profile is None or tool_name_base(call.get("name", "")) not in {
+            "send_file",
+            "send_file_to_user",
+        }:
+            return None
+        args = call.get("args") or {}
+        raw = _generated_path(args.get("file_path") or args.get("path"), self._workspace_dir)
+        if not raw or Path(raw).suffix.lower() not in REVIEW_TYPES:
+            return None
+        thread = current_thread_id()
+        if not thread or not self._can_read(raw):
+            return None
+        try:
+            # A separate attachment call can otherwise re-send a rejected
+            # draft. Inspect only a private, readable generated file. Never
+            # publish a new version or retry the underlying business action.
+            TurnDeliverables(self._profile, thread).capture(
+                self._workspace_dir,
+                raw,
+                call.get("id") or "attachment-review",
+                created=False,
+                review_only=True,
+            )
+        except TableMismatch as exc:
+            return ToolMessage(
+                name=call["name"],
+                tool_call_id=call["id"],
+                status="error",
+                content=f"附件尚未发送。{exc}请先修正生成表，勿重复执行业务。",
+            )
+        except DocumentLanguageError as exc:
+            return ToolMessage(
+                name=call["name"],
+                tool_call_id=call["id"],
+                status="error",
+                content=(
+                    f"附件尚未发送。{exc}含未转成中文的说明。"
+                    "请只修正生成文件的中文表述，保留原始数据和公式。不要重复执行业务操作。"
+                ),
+            )
+        except (OSError, ValueError):
+            # Let the existing file tool handle inaccessible paths and permissions.
+            logger.debug("Attachment unavailable for language review", exc_info=True)
+        return None
+
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
+        if blocked := self._check_delivery(request):
+            return blocked
         scope = self._write_scope(request)
         with self._output_lock if scope else nullcontext():
             before = self._before_write(scope)
@@ -110,6 +396,8 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
         request = self._rewrite_plan_path(request)
+        if blocked := self._check_delivery(request):
+            return blocked
         scope = self._write_scope(request)
         if scope:
             # Poll only on contention. Cancellation while waiting cannot orphan the lock.
@@ -182,6 +470,33 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         # Some providers reuse tool_call_id across turns. Stamp this particular result.
         receipt = uuid4().hex
         entries: list[dict[str, str]] = []
+        issues: list[str] = []
+
+        def capture(relative: str, *, created: bool) -> dict[str, str] | None:
+            try:
+                entry = store.capture(
+                    self._workspace_dir,
+                    relative,
+                    receipt,
+                    created=created,
+                    question=_question(request),
+                )
+                if (
+                    entry
+                    and (summary := entry.get("table_summary", ""))
+                    and request.tool_call["name"] in {"write_file", "edit_file"}
+                    and isinstance(result, ToolMessage)
+                    and isinstance(result.content, str)
+                ):
+                    result.content += f"\n仅按表内数字复算，{summary}。对照原始依据后用于主答，冲突时先修正，不能直接采用。"
+                return entry
+            except TableMismatch as exc:
+                issues.append(f"{delivery_name(Path(relative))}中{exc}")
+                return None
+            except DocumentLanguageError as exc:
+                issues.append(f"{delivery_name(Path(relative))}的{exc}含未转成中文的说明")
+                return None
+
         try:
             tool = request.tool_call["name"]
             if tool == "reconcile_invoice_ledger":
@@ -206,13 +521,15 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     if stamp != previous.get(relative) and (
                         manifest is None or relative in manifest
                     ):
-                        saved = store.capture(
-                            self._workspace_dir, relative, receipt, created=relative not in previous
-                        )
+                        saved = capture(relative, created=relative not in previous)
                         if saved:
                             entries.append(saved)
                         if saved and tool in {"write_file", "edit_file"}:
                             result.additional_kwargs["kxcz_verified_output"] = relative.lstrip("/")
+                            if tool == "write_file":
+                                content = (request.tool_call.get("args") or {}).get("content")
+                                if count := _verified_text_chars(saved, content):
+                                    result.additional_kwargs["kxcz_verified_chars"] = count
             elif request.tool_call["name"] == "run_tax_calculation":
                 payload = json.loads(result.content) if isinstance(result.content, str) else None
                 if isinstance(payload, dict) and payload.get("status") == "completed":
@@ -222,9 +539,17 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                             and raw.startswith("outputs/tax-calculation/")
                             and self._can_read(raw)
                         ):
-                            saved = store.capture(self._workspace_dir, raw, receipt, created=True)
+                            saved = capture(raw, created=True)
                             if saved:
                                 entries.append(saved)
+            if issues:
+                result.status = "error"
+                result.content = (
+                    "文件已写入工作区，相关附件暂未交付。"
+                    + "、".join(issues[:5])
+                    + "。请依据原始凭据只修正生成文件的问题并核验后交付，保留原始数据及引用。"
+                    "不要重复执行原业务操作或修改客户原件。无法修正时用中文说明，不能声称已交付。"
+                )
             if entries and (result.artifact is None or isinstance(result.artifact, dict)):
                 result.artifact = {
                     **(result.artifact or {}),
@@ -268,6 +593,10 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         name = str(tool_call.get("name") or "")
         if not is_artifact_tool_name(name):
             return
+        if tool_name_base(name) in {"send_file", "send_file_to_user"}:
+            # Direct file blocks bypass the turn snapshot's display name.
+            # Only project generated labels, never paths, URLs or source files.
+            result.content = _map_content_blocks(result.content, self._attachment_label)
         thread_id = current_thread_id()
         if not thread_id:
             return
@@ -285,6 +614,19 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         if room:
             self._append(room, paths)
         self._maybe_record_pending_plan(thread_id, paths)
+
+    def _attachment_label(self, block: Any) -> Any:
+        if not isinstance(block, dict) or block.get("type") != "file":
+            return block
+        raw = _generated_path(block.get("path"), self._workspace_dir)
+        if not raw:
+            return block
+        path = Path(raw)
+        if path.suffix.lower() not in REVIEW_TYPES | {".pdf"}:
+            return block
+        if block.get("filename") and block["filename"] != path.name:
+            return block
+        return {**block, "filename": delivery_name(path)}
 
     def _append(self, thread_id: str, paths: Sequence[str]) -> None:
         try:

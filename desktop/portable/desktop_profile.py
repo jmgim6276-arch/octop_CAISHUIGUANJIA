@@ -68,13 +68,38 @@ def company_authority(archive: Path, platform: str, *, required: bool = False) -
     return url.rstrip("/")
 
 
+def check_generation(archive: Path, platform: str, url: str, generation: str) -> None:
+    """A reused portable ZIP must be for the same service generation and UI."""
+    authority = "https://csgj.uf-tree.com/v2"
+    if not generation and url != authority:
+        return
+    if generation != "v2" or url != authority:
+        raise ValueError("clean registration requires the v2 service and profile together")
+    prefix = f"KXCZ-{platform}/packages/octop/dashboard/"
+    with ZipFile(archive) as package:
+        entries = package.infolist()
+        html = [item for item in entries if item.filename == prefix + "index.html"]
+        if (
+            len(html) != 1
+            or html[0].file_size > 512 * 1024
+            or b'<html lang="zh-CN">' not in package.read(html[0])
+            or any(item.filename.startswith(prefix + "assets/en.") for item in entries)
+            or not any(item.filename.startswith(prefix + "assets/zh.") for item in entries)
+        ):
+            raise ValueError("clean registration requires a Chinese-only dashboard")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--platform", required=True)
     parser.add_argument("--require-company", action="store_true")
+    parser.add_argument("--generation", choices=["", "v2"])
     args = parser.parse_args()
-    print(company_authority(args.archive, args.platform, required=args.require_company))
+    url = company_authority(args.archive, args.platform, required=args.require_company)
+    if args.generation is not None:
+        check_generation(args.archive, args.platform, url, args.generation)
+    print(url)
 
 
 if __name__ == "__main__":

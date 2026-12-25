@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { RefreshCw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { contentUpdatesApi } from "../../api/modules/contentUpdates";
+import { checkContent, isContentUpgrade } from "../../hooks/companyContent";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import styles from "./index.module.less";
 
 export default function CompanyContentUpdatePrompt() {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
   const user = useCurrentUser();
   const userId = user?.id;
   const client = user?.company_auth_mode === "client";
@@ -23,17 +24,10 @@ export default function CompanyContentUpdatePrompt() {
       setVersion(null);
     };
     window.addEventListener("company-content:installed", onInstalled);
-    void contentUpdatesApi
-      .check()
-      .then(({ latest, installed_version: installed }) => {
-        if (!active || !latest) return;
-        if (
-          installed &&
-          latest.version.localeCompare(installed, undefined, {
-            numeric: true,
-          }) <= 0
-        )
-          return;
+    void checkContent(user, true)
+      .then((status) => {
+        const { latest } = status;
+        if (!active || !latest || !isContentUpgrade(status)) return;
         try {
           if (sessionStorage.getItem(dismissalKey) === latest.version) return;
         } catch {
@@ -48,7 +42,7 @@ export default function CompanyContentUpdatePrompt() {
       active = false;
       window.removeEventListener("company-content:installed", onInstalled);
     };
-  }, [client, userId, dismissalKey]);
+  }, [client, user, userId, dismissalKey]);
 
   if (!client || !version) return null;
   const dismiss = () => {
@@ -67,9 +61,16 @@ export default function CompanyContentUpdatePrompt() {
         <span>{t("contentUpdates.reminder", { version })}</span>
       </div>
       <div className={styles.actions}>
-        <Link className={styles.link} to="/skill-packages" onClick={dismiss}>
-          {t("contentUpdates.goToPackages")}
-        </Link>
+        {pathname !== "/skill-packages" &&
+          pathname !== "/personalization/skills" && (
+            <Link
+              className={styles.link}
+              to="/skill-packages"
+              onClick={dismiss}
+            >
+              {t("contentUpdates.goToPackages")}
+            </Link>
+          )}
         <button
           className={styles.dismiss}
           type="button"

@@ -919,12 +919,11 @@
 .plusFlyout {
   position: relative;
   width: max-content;
-  min-width: 260px;
+  min-width: 0;
   max-width: min(440px, calc(100vw - 32px));
 }
 
 .plusFlyoutMenu,
-.plusFlyoutPanel,
 .plusFlyoutPanelInPlace {
   background: var(--fn-bg-elevated, #fff);
   border-radius: 12px;
@@ -937,9 +936,10 @@
   min-width: 260px;
   max-width: min(320px, calc(100vw - 32px));
   height: fit-content;
+  max-height: min(72vh, 560px);
+  overflow-y: auto;
 }
 
-.plusFlyoutPanel,
 .plusFlyoutPanelInPlace {
   display: flex;
   flex-direction: column;
@@ -955,7 +955,7 @@
   .modelPickerPanel {
     display: flex;
     flex-direction: column;
-    min-width: 280px;
+    min-width: min(280px, calc(100vw - 48px));
     max-width: min(440px, calc(100vw - 48px));
     padding: 6px;
     box-sizing: border-box;
@@ -1018,18 +1018,6 @@
   }
 }
 
-.plusFlyoutPanel {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 16px);
-  max-width: calc(100vw - 48px);
-}
-
-.plusFlyoutPanelAlignBottom {
-  top: auto;
-  bottom: 0;
-}
-
 .plusFlyoutPanelInPlace {
   max-width: calc(100vw - 32px);
   max-height: min(72vh, 560px);
@@ -1038,7 +1026,7 @@
 .plusFlyoutPanelBody {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
   display: flex;
   flex-direction: column;
 
@@ -1181,4 +1169,18 @@
 .connectorMenuItem {
   flex-direction: row !important;
   align-items: center !important;
+}
+
+.composerMoreActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--fn-border-secondary);
+}
+
+.plusFlyout button:focus-visible {
+  outline: 2px solid var(--fn-color-brand);
+  outline-offset: -2px;
 }

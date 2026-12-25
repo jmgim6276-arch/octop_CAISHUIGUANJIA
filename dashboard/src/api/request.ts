@@ -94,6 +94,8 @@ export function getAuthToken(): string {
 
 /** Remove JWT token from both storages. */
 export function clearAuthToken() {
+  // Let owned desktop surfaces close while the current credential is still valid.
+  window.dispatchEvent(new Event("octop:auth-clearing"));
   clearCustomerSelections();
   localStorage.removeItem(AUTH_TOKEN_KEY);
   sessionStorage.removeItem(AUTH_TOKEN_KEY);

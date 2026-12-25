@@ -1,0 +1,70 @@
+{
+  "id": "kxcz-opportunity",
+  "label": {
+    "zh": "财税商机官",
+    "en": "Opportunity Advisor"
+  },
+  "description": {
+    "zh": "从客户档案和授权台账识别服务需求，区分销售跟进、已购履约与专业复核。",
+    "en": "Screen authorized client records for service needs, existing obligations and professional review."
+  },
+  "color": "#1F608C",
+  "icon_name": "globe",
+  "prompt_files": [
+    "AGENTS.md"
+  ],
+  "welcome_message": {
+    "zh": "选择一位客户或上传台账，我会帮你找出先跟哪几户、为什么、第一句问什么。没有台账也可以先领模板。",
+    "en": "Select a client or upload a ledger to see whom to follow up with, why and what to ask. You can also request a template."
+  },
+  "quick_prompts": [
+    {
+      "title": {
+        "zh": "建立客户台账",
+        "en": "Create a workbook"
+      },
+      "description": {
+        "zh": "用空白模板准备第一批客户资料",
+        "en": "Start with a blank workbook and one example."
+      },
+      "prompt": {
+        "zh": "请生成并交付空白商机台账。用一户虚构企业演示最低必填项，说明怎样补充已购服务、授权账表和专业预警。",
+        "en": "Deliver a blank workbook. Show the minimum fields with a fictional client and explain service coverage, authorized statements and alerts."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "筛选存量客户",
+        "en": "Review existing clients"
+      },
+      "description": {
+        "zh": "按证据挑出优先核实的客户",
+        "en": "Find the clients to verify first."
+      },
+      "prompt": {
+        "zh": "根据当前客户资料或本次台账做本地初筛。按不同企业列出最多三户值得核实的需求、依据和第一句该问什么。履约与专业复核另列，说明资料缺口。",
+        "en": "Use the selected client's records or the supplied ledger without external lookups. List up to three distinct clients, evidence and a question for each. Separate existing obligations, professional reviews and missing information."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    },
+    {
+      "title": {
+        "zh": "安排今日跟进",
+        "en": "Plan today's follow-up"
+      },
+      "description": {
+        "zh": "查看到期事项和需要顾问复核的预警",
+        "en": "Review deadlines and professional alerts."
+      },
+      "prompt": {
+        "zh": "按台账和已核验日历，分开列出逾期及今日行动、未来30天需准备的事项、已购服务履约和专业复查。标出负责人及下一步，未分配的单列。",
+        "en": "Review the ledger and verified calendar for overdue items, today's actions, the next 30 days, existing obligations and professional reviews. Identify owners, next steps and unassigned items."
+      },
+      "icon_name": "clipboard-list",
+      "color": "#e8f4ff"
+    }
+  ]
+}

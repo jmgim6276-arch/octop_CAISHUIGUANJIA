@@ -1,0 +1,234 @@
+"""Fold independent guide lookups into one ordinary model tool round.
+
+No backend reads or synthetic tool calls here: the harness applies its final
+per-turn tool filters *after* host middleware and owns approval and execution.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain_core.messages import HumanMessage, SystemMessage
+from octop_harness.middleware.runtime import runtime_config
+
+from octop.infra.agents.threads.user_request import user_request_text
+from octop.infra.company_accounts.model_client import COMPANY_PROVIDER
+from octop.infra.content.catalog import ContentError, distributable_path
+
+# Parse only published AGENTS.md conventions. The user supplies
+# the topic, never a path. Leave conditional or multi-skill instructions alone.
+_START = re.compile(
+    r"^(?:开始任务)?先读取\s*`COMMON\.md`(?:\s*和\s*(`资料清单\.md`))?(?=[。，]|$)",
+    re.MULTILINE,
+)
+_ENTRY = re.compile(
+    r"^- ([^：:`\r\n]+)[：:][ \t]*`(?:tools/wuwen/([a-zA-Z0-9一-龥][a-zA-Z0-9一-龥_-]{0,79})/SKILL\.md"
+    r"|(kxcz-[a-z0-9][a-z0-9-]{0,74}))`(?:（技能包 [A-Za-z0-9-]+）)?[。.]?[ \t]*$",
+    re.MULTILINE,
+)
+_ALIASES = {
+    "记账凭证-wuwen": r"编[制写].{0,6}凭证|会计分录|借贷分录",
+    "合同审查-wuwen": r"合同|条款|协议",
+    "tax-planning-consultant": r"税负|税率|税后|税收方案",
+    "税费计算-wuwen": r"销项|进项|增值税|价税|含税|应纳税",
+    "kxcz-financial-analysis": r"经营复盘|经营分析|财务分析|财报分析",
+}
+# Use only published terminal paragraphs, never a path from the conversation.
+_TAXDESK_RULE = (
+    "先读 COMMON.md，按任务选择已挂载的技能和资料。仅向用户说明业务名称，不展示内部目录与来源标识。"
+)
+_TAXDESK_TOPICS = {
+    "kxcz-tax-audit-papers": "税审底稿、税审工作底稿、税务审计",
+    "kxcz-tax-consulting": "税务咨询",
+    "kxcz-accounting-standards": "会计准则",
+    "kxcz-crs": "CRS、账户尽职调查",
+    "kxcz-solo-company": "一人公司",
+    "kxcz-financial-analysis": "经营分析、财务分析、财报分析、经营复盘",
+    "kxcz-pyramid-principle": "金字塔原理",
+    "tax-planning-consultant": "税务筹划",
+    "合同涉税审核": "合同涉税审核、合同涉税审查",
+    "税费计算": "税费计算",
+}
+_ADVISORY = {
+    "kxcz-practice-decisions": "kxcz-growth-advisor",
+    "kxcz-consulting-engagement": "kxcz-tax-consulting-proposal",
+    "kxcz-sales-conversation": "kxcz-sales-coach",
+}
+# The expert selection identifies the method. These broad intents and elliptical
+# replies keep it available across turns without inspecting prior client facts.
+_ADVISORY_REQUEST = re.compile(
+    r"客户|老板|团队|企业|公司|机构|生意|业务|财税|代账|咨询|顾问|行业|市场|转型|"
+    r"门店|店铺|电商|增长|获客|拓客|试点|试单|产品|定价|成本|利润|收入|回款|"
+    r"续费|预算|报价|服务|方案|建议书|尽调|访谈|纪要|进场|底稿|诊断|整改|交付|"
+    r"销售|邀约|签约|成交|演示|跟进|合同|话术|异议|微信|嫌贵|太贵|砍价|"
+    r"值不值|该不该|怎么(?:办|接|回|谈|说|卖|开口|收费|算)|接下来|"
+    r"继续|展开|补全|改成|换成|只要|只给|第.{1,6}[项步问题条个]|都要|"
+    r"^(?:好[的啊]?|可以|需要|要|行|是的|发给我)[。！!？?]*$"
+)
+_SKIP = re.compile(
+    r"(?:禁止|勿|不允许|不准|不要|不用|不得|无需|不能|不可|别|不必|不).{0,6}"
+    r"(?:读取|读.{0,6}(?:文件|资料|材料|指南|文档)|工具|技能|读写|并行|并列|同时读)"
+    r"|(?:顺序|依次|逐个|逐一|串行)读"
+)
+
+
+def guide_middleware(manifest_id: str, system_prompt: str | None) -> ExpertGuides | None:
+    if not re.fullmatch(r"kxcz-[a-z0-9][a-z0-9-]{0,74}", manifest_id):
+        return None
+    return ExpertGuides(system_prompt or "", manifest_id)
+
+
+def guide_paths(
+    prompt: str, text: str, skills: list[Any], *, manifest_id: str | None = None
+) -> list[str]:
+    """Resolve the same visible, unambiguous guide set in the client and release checks."""
+    if _SKIP.search(text):
+        return []
+    prompt = prompt.replace("\r\n", "\n").rstrip()
+    start = _START.search(prompt)
+    common = prompt.endswith("\n\n" + _TAXDESK_RULE)
+    if "专属方法：" in prompt:
+        # Only the proposal expert has COMMON.md. Neither coach may be
+        # instructed to load an asset absent from its workspace.
+        tail = prompt.removesuffix("\n\n" + _TAXDESK_RULE).rsplit("\n\n", 1)[-1]
+        marker = re.fullmatch(r"专属方法：`([a-z0-9-]+)`。", tail)
+        if not marker or prompt.count("专属方法：") != 1 or start:
+            return []
+        method = marker[1]
+        owner = _ADVISORY.get(method)
+        if (
+            not owner
+            or (manifest_id is not None and manifest_id != owner)
+            or common != (owner == "kxcz-tax-consulting-proposal")
+            or re.search(
+                r"(?:不|勿|别|禁止|无需)[^，。！？\n]{0,6}(?:知识库|金字塔原理|专属方法)", text
+            )
+        ):
+            return []
+        if "金字塔原理" in text:
+            method = "kxcz-pyramid-principle"
+        elif not _ADVISORY_REQUEST.search(text.strip()):
+            return []
+        return _visible_guide(method, skills, ["COMMON.md"] if common else [])
+    if start:
+        entries = _ENTRY.findall(prompt, start.end())
+    elif common:
+        entries = [(topic, "", slug) for slug, topic in _TAXDESK_TOPICS.items()]
+    else:
+        return []
+    # Short fragments such as 清单 can refer to several business contexts.
+    minimum = 2 if len(entries) == 1 else 3
+    direct, related = set(), set()
+    for title, mounted, standard in entries:
+        slug = mounted or standard
+        if any(term.strip() in text for term in title.split("、") if len(term.strip()) >= minimum):
+            direct.add((slug, bool(mounted)))
+        elif (
+            slug in _ALIASES
+            and re.search(_ALIASES[slug], text)
+            # E.g. a contract mentioning a tax rate need not be tax planning.
+            and (len(entries) == 1 or slug not in {"tax-planning-consultant", "税费计算-wuwen"})
+        ):
+            related.add((slug, bool(mounted)))
+    matches = direct or related
+    if len(matches) != 1:
+        return []
+    slug, is_mount = matches.pop()
+    paths = ["COMMON.md"]
+    if start and start.group(1):
+        paths.append("资料清单.md")
+    return _visible_guide(slug, skills, paths, is_mount)
+
+
+def _visible_guide(
+    slug: str, skills: list[Any], paths: list[str], is_mount: bool = False
+) -> list[str]:
+    try:
+        distributable_path(slug)
+    except ContentError:
+        return []
+    suffix = f"{slug}/SKILL.md"
+    # The client reports installed skills under /.kxcz/skills, not the legacy mount.
+    legacy = f"skills/{suffix}"
+    installed = f"/.kxcz/skills/{suffix}"
+    roots = {legacy: legacy, f"/{legacy}": legacy, installed: installed}
+    visible = [
+        roots[path]
+        for skill in skills
+        if isinstance(skill, dict)
+        and (path := str(skill.get("path", "")).replace("\\", "/")) in roots
+    ]
+    if len(visible) != 1:
+        return []
+    paths.append(f"tools/wuwen/{suffix}" if is_mount else visible[0])
+    return paths
+
+
+class ExpertGuides(AgentMiddleware[Any, Any]):
+    def __init__(self, prompt: str, manifest_id: str) -> None:
+        self.prompt = prompt
+        self.manifest_id = manifest_id
+
+    def prepare(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
+        # The first request only. Deliver raw tool results, errors and follow-ups
+        # unchanged; never claim a read succeeded or suppress a necessary retry.
+        if not request.messages or not isinstance(request.messages[-1], HumanMessage):
+            return request
+        text = user_request_text(request.messages[-1])
+        if not text:
+            return request
+        cfg = runtime_config(request).get("configurable") or {}
+        if (
+            not str(cfg.get("model", "")).startswith(COMPANY_PROVIDER + "/")
+            or cfg.get("conversation_mode", "craft") != "craft"
+            or cfg.get("skills") is not None
+            or not any(getattr(t, "name", None) == "read_file" for t in request.tools)
+        ):
+            return request
+        # Real installed experts use memory_contents; a profile may also carry
+        # the instruction as its own system prompt. Respect guide customisation.
+        memory = request.state.get("memory_contents") or {}
+        skills = request.state.get("skills_metadata")
+        if not isinstance(memory, dict) or not isinstance(skills, list):
+            return request
+        current = [
+            body
+            for key, body in memory.items()
+            if isinstance(key, str) and key.replace("\\", "/") in {"AGENTS.md", "/AGENTS.md"}
+        ]
+        if len(current) > 1:
+            return request
+        prompt = current[0] if current else self.prompt
+        if not isinstance(prompt, str) or not (
+            paths := guide_paths(prompt, text, skills, manifest_id=self.manifest_id)
+        ):
+            return request
+        hint = (
+            "本轮若需按专家说明读取业务指南，路径已列明，无须先搜索或列目录。"
+            "请在同一次回复中并列发出各自的 read_file 调用，按以下顺序使用结果，"
+            "不重复读取已完整取得的同版资料。遵守工具权限，遇缺页或错误照常处理，保留业务核验。\n"
+            + "\n".join(paths)
+        )
+        system = request.system_message
+        blocks: list[Any] = list(system.content_blocks) if system else []
+        blocks.append({"type": "text", "text": hint})
+        return request.override(
+            system_message=system.model_copy(update={"content": blocks})
+            if system
+            else SystemMessage(content=blocks)
+        )
+
+    def wrap_model_call(
+        self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
+    ) -> ModelResponse[Any]:
+        return handler(self.prepare(request))
+
+    async def awrap_model_call(
+        self,
+        request: ModelRequest[Any],
+        handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
+    ) -> ModelResponse[Any]:
+        return await handler(self.prepare(request))

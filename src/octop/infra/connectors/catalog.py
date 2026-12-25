@@ -21,7 +21,7 @@ AuthKind = Literal[
 ]
 CredentialFieldType = Literal["text", "password", "url", "tags"]
 RemoteTransport = Literal["raw_http", "streamable_http", "sse"]
-McpMode = Literal["remote", "gateway", "internal", "stdio"]
+McpMode = Literal["remote", "gateway", "internal", "stdio", "private"]
 ConnectorCategory = Literal[
     "office",
     "knowledge",
@@ -272,6 +272,12 @@ def get_catalog_entry(kind: str) -> ConnectorCatalogEntry | None:
     return None
 
 
+def is_private_connector(kind: str) -> bool:
+    """A credential store for an approved business tool, with no MCP transport."""
+    entry = get_catalog_entry(kind)
+    return entry is not None and entry.mcp_mode == "private"
+
+
 def _resolve_optional(text: LocalizedText | None, locale: str) -> str | None:
     return None if text is None else text.resolve(locale)
 
@@ -312,5 +318,7 @@ def catalog_entry_to_dict(
             }
             for field in entry.credential_fields
         ],
-        "supports_quick_auth": entry.phase == "available" and entry.auth_kind != "api_credentials",
+        "supports_quick_auth": entry.phase == "available"
+        and entry.auth_kind != "api_credentials"
+        and entry.mcp_mode != "private",
     }
