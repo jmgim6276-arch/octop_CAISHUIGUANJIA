@@ -1,7 +1,7 @@
 """Stage the pinned Windows x64 税参谋 runtime or verify it in a customer ZIP.
 
-Use the signed installation only for unchanged assets and the x86 Qt runtime.
-The embedded host, calculators and native x64 workers come from the new revision.
+Use the 1220 stable inventory for every shipped dependency. Only the three
+Guanjia helper programs replace the original desktop application.
 """
 
 from __future__ import annotations
@@ -17,22 +17,14 @@ import time
 from pathlib import Path
 from zipfile import ZipFile
 
-RELEASE = "stable-bridge-1208"
+RELEASE = "stable-1220"
 MANIFEST = f"manifests/{RELEASE}.json"
-MANIFEST_SHA256 = "f7528cd7fe28fb69cb2afc54f162a01f0dc1f3e2acd73da32526f9965825e5eb"
+MANIFEST_SHA256 = "b46eb01278625155ac8fc2e377b1b2b485a22bc64f47cde140fb8e5864239fad"
 PREFIX = "KXCZ-windows-amd64/tax-advisor/"
-REVISION = "ecef32cac72400e46f24c85cf405b12fd9231444"
-REPLACED = {
-    "program/caishui-ui-shell.exe",
-    "program/pdf-parser.exe",
-    "program/excel-parser.exe",
-    "program/invoice-processing-pdf-worker.exe",
-    "program/invoicebatch-ofd/lib/batik-all-1.19.jar",
-    "program/imageformats/qicns.dll",
-    "program/imageformats/qtga.dll",
-    "program/imageformats/qwbmp.dll",
-}
+REVISION = "ba24bf33dd6db5b72026f1fadde2075c522b769a"
+REPLACED = {"program/caishui-ui-shell.exe"}
 ASSETS = {
+    "report-center-batch.py": "report-center-batch.py",
     "invoice-turnover-worker.py": "invoice-turnover-worker.py",
     "minimum-wage/regions.json": "minimum-wage/regions.json",
     "social-contribution/regions.json": "assets/social-contribution/regions.json",
@@ -86,29 +78,19 @@ def _machine(path: Path) -> bytes:
 
 
 def seal_overlay(overlay: Path, source: Path) -> None:
-    """Finish a clean upstream native runtime build. Never seal an installed user tree."""
-    program = overlay / "program"
-    for key, name in ASSETS.items():
-        target = program / key
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("xb") as stream:
-            stream.write((source / "app" / name).read_bytes().replace(b"\r\n", b"\n"))
+    """Index the verified 1220 workers in place, never mix separate installations."""
+    if overlay.resolve(strict=True) != (source / "versions" / RELEASE).resolve(strict=True):
+        raise ValueError("use the runtime from the same stable release")
+    signed = program_files((source / MANIFEST).read_bytes())
     rows = {}
-    for path in program.rglob("*"):
-        if path.is_file():
-            key = path.relative_to(program).as_posix()
-            if key not in REQUIRED and not key.startswith(
-                ("runtime/python/", "third-party/native64/", "third-party/msvc/")
-            ):
-                raise ValueError(f"unexpected overlay asset: {key}")
-            if path.resolve(strict=True) != path.absolute() or path.suffix.lower() in {
-                ".db",
-                ".log",
-                ".pyc",
-                ".sqlite",
-            }:
-                raise ValueError(f"invalid overlay asset: {key}")
-            rows[key] = [path.stat().st_size, _digest(path)]
+    for name in sorted(REQUIRED):
+        path = overlay / "program" / name
+        if path.resolve(strict=True) != path.absolute():
+            raise ValueError(f"linked worker: {name}")
+        item = (path.stat().st_size, _digest(path))
+        if signed.get("program/" + name) != item:
+            raise ValueError(f"unexpected release component: {name}")
+        rows[name] = item
     _validate_overlay(overlay, rows)
     with (overlay / "files.json").open("x", encoding="utf-8") as receipt:
         json.dump({"revision": REVISION, "files": rows}, receipt, sort_keys=True)
@@ -132,22 +114,18 @@ def overlay_files(overlay: Path) -> dict[str, tuple[int, str]]:
         raise ValueError("unexpected tax advisor revision")
     rows = receipt["files"]
     _validate_overlay(overlay, rows)
-    result = {}
-    for name, (size, sha) in rows.items():
-        if (
-            "\\" in name
-            or ":" in name
-            or set(name.split("/")) & {"", ".", ".."}
-            or (
-                name not in REQUIRED
-                and not name.startswith(
-                    ("runtime/python/", "third-party/native64/", "third-party/msvc/")
-                )
-            )
-        ):
-            raise ValueError(f"unexpected tax advisor path: {name}")
-        result["program/" + name] = (size, sha)
-    return result
+    if rows.keys() != REQUIRED:
+        raise ValueError("unexpected worker inventory")
+    return {"program/" + name: (size, sha) for name, (size, sha) in rows.items()}
+
+
+def verified_files(manifest: bytes, overlay: Path) -> dict[str, tuple[int, str]]:
+    """The external index cannot replace, add or modify a signed entry."""
+    files = program_files(manifest)
+    for name, item in overlay_files(overlay).items():
+        if files.get(name) != item:
+            raise ValueError(f"unapproved worker: {name}")
+    return files
 
 
 def program_files(manifest: bytes) -> dict[str, tuple[int, str]]:
@@ -157,9 +135,10 @@ def program_files(manifest: bytes) -> dict[str, tuple[int, str]]:
     payload = json.loads(base64.b64decode(json.loads(manifest)["payload"], validate=True))
     if (
         payload["release_id"] != RELEASE
-        or payload["version"] != "2.0.0.1208"
+        or payload["version"] != "2.0.0.1220"
+        or payload.get("channel") != "stable"
         or payload["platform"] != "windows-x64"
-        or payload["source_commit"] != "8ef6731ec02398dae3fda15bdb3791197ed91491"
+        or payload["source_commit"] != REVISION
     ):
         raise ValueError("unexpected tax advisor release")
     files = {}
@@ -169,14 +148,14 @@ def program_files(manifest: bytes) -> dict[str, tuple[int, str]]:
             continue
         if "\\" in name or ":" in name or set(name.split("/")) & {"", ".", ".."}:
             raise ValueError("invalid tax advisor path")
+        if name in files:
+            raise ValueError("duplicate tax advisor path")
         files[name] = (item["size"], item["sha256"])
     if "program/caishui-ui-shell.exe" not in files:
         raise ValueError("missing tax advisor application")
-    return {
-        k: v
-        for k, v in files.items()
-        if k not in REPLACED and not k.startswith(("program/runtime/", "program/third-party/msvc/"))
-    }
+    if "program/invoice-turnover-template.xlsx" not in files:
+        raise ValueError("missing turnover template")
+    return {k: v for k, v in files.items() if k not in REPLACED}
 
 
 def _helpers(cli: Path, analysis: Path, embedded: Path) -> dict[str, bytes]:
@@ -193,7 +172,7 @@ def _helpers(cli: Path, analysis: Path, embedded: Path) -> dict[str, bytes]:
         # A 64-bit helper cannot load its Qt5Core.dll.
         if _machine(path) != b"\x4c\x01":
             raise ValueError(f"expected a Windows x86 executable: {name}")
-        version = "2.0.0.1219" if name == "tax-embedded.exe" else REVISION[:8]
+        version = "2.0.0.1220" if name == "tax-embedded.exe" else REVISION[:8]
         if not any(version.encode(charset) in data for charset in ("ascii", "utf-16le")):
             raise ValueError(f"unexpected tax advisor helper version: {name}")
         result[f"program/{name}"] = data
@@ -214,7 +193,7 @@ def stage(
         raise ValueError("use a new tax advisor output directory outside the installation")
     manifest = (source / MANIFEST).read_bytes()
     current = overlay_files(overlay)
-    files = program_files(manifest) | current
+    files = verified_files(manifest, overlay)
     additions = {"manifest.json": manifest, **_helpers(cli, analysis, embedded)}
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
@@ -270,7 +249,7 @@ def verify_archive(
         if package.getinfo(PREFIX + "manifest.json").file_size > 2_000_000:
             raise ValueError("oversized tax advisor ZIP manifest")
         manifest = package.read(PREFIX + "manifest.json")
-        files = program_files(manifest) | overlay_files(overlay)
+        files = verified_files(manifest, overlay)
         for name, data in {"manifest.json": manifest, **_helpers(cli, analysis, embedded)}.items():
             files[name] = (len(data), hashlib.sha256(data).hexdigest())
         for member in members:

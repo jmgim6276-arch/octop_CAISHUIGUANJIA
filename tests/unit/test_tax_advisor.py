@@ -26,7 +26,7 @@ def fake_engine(component, body):
         assert body["values"] == {"gross": 10000}
         return {
             "ok": True,
-            "version": "ecef32ca",
+            "version": "ba24bf33",
             "title": "个人股东分红",
             "rows": [{"label": "税后分红", "value": 8000, "percent": False}],
             "notes": [],

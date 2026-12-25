@@ -1,5 +1,5 @@
 #pragma once
-// Offline QA only, using the shipped 1219 library and a synthetic application session.
+// Offline QA only, using the shipped 1220 library and a synthetic application session.
 #include "libraryworkspace.h"
 #include "mainwindow.h"
 #include <QApplication>
@@ -66,7 +66,7 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
     auto* search = page->findChild<QLineEdit*>("librarySearch");
     auto* count = page->findChild<QLabel*>("libraryCount");
     if (!search || !count) return false;
-    const QString unrelated = QStringLiteral("无关关键词-QA1219");
+    const QString unrelated = QStringLiteral("无关关键词-QA1220");
     search->setText(unrelated);
     if (page->VisibleEntryCount() != 0) return false;
     categories->setCurrentItem(templates);
@@ -111,7 +111,7 @@ inline bool checkTemplates(MainWindow& window, WorkAuthorization& auth)
     page->SetAuthorization(&auth);
     if (!blocked || !fill->isEnabled()) return false;
     const QString path = output.filePath("synthetic.docx");
-    const QString marker = QStringLiteral("QA-FICTION-1219");
+    const QString marker = QStringLiteral("QA-FICTION-1220");
     grid->setCurrentRow(0);
     // Exercise the real modal entry twice. SaveTo bypasses only the native file picker.
     for (bool cancel : {true, false}) {

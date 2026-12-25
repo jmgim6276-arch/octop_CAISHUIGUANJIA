@@ -12,10 +12,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-VERSION = "2.0.0.1219"
-SOURCE = "ecef32cac72400e46f24c85cf405b12fd9231444"
+VERSION = "2.0.0.1220"
+SOURCE = "ba24bf33dd6db5b72026f1fadde2075c522b769a"
 _REVISION = SOURCE[:8]
-_MANIFEST = "f7528cd7fe28fb69cb2afc54f162a01f0dc1f3e2acd73da32526f9965825e5eb"
+_MANIFEST = "b46eb01278625155ac8fc2e377b1b2b485a22bc64f47cde140fb8e5864239fad"
 Component = Literal["native", "calculator", "analysis"]
 _FILES: dict[Component, str] = {
     "native": "tax-embedded.exe",

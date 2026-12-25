@@ -24,41 +24,50 @@ def bundle(tmp_path, monkeypatch):
     (source / "state.json").write_bytes(b"private")
     payload = {
         "release_id": advisor.RELEASE,
-        "version": "2.0.0.1208",
+        "version": "2.0.0.1220",
+        "channel": "stable",
         "platform": "windows-x64",
-        "source_commit": "8ef6731ec02398dae3fda15bdb3791197ed91491",
+        "source_commit": advisor.REVISION,
         "files": [
             {"path": SHELL, "size": 6, "sha256": hashlib.sha256(b"MZ-app").hexdigest()},
             {"path": LIB, "size": 4, "sha256": hashlib.sha256(b"base").hexdigest()},
-            {"path": "program/pdf-parser.exe", "size": 0, "sha256": "old"},
-            {"path": "program/runtime/python/python.exe", "size": 0, "sha256": "old"},
+            {
+                "path": "program/invoice-turnover-template.xlsx",
+                "size": 4,
+                "sha256": hashlib.sha256(b"test").hexdigest(),
+            },
             {"path": "samples/test.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()},
         ],
     }
-    encoded = base64.b64encode(json.dumps(payload).encode()).decode()
-    manifest = json.dumps({"payload": encoded}).encode()
-    monkeypatch.setattr(advisor, "MANIFEST_SHA256", hashlib.sha256(manifest).hexdigest())
-    (source / advisor.MANIFEST).parent.mkdir()
-    (source / advisor.MANIFEST).write_bytes(manifest)
+    (program / "invoice-turnover-template.xlsx").write_bytes(b"test")
     cli = tmp_path / "tax-advisor-cli.exe"
     analysis = tmp_path / "tax-analysis.exe"
     header = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x4c\x01"
     cli.write_bytes(header + advisor.REVISION[:8].encode("utf-16le"))
     analysis.write_bytes(header + advisor.REVISION[:8].encode("ascii"))
     embedded = tmp_path / "tax-embedded.exe"
-    embedded.write_bytes(header + "2.0.0.1219".encode("utf-16le"))
-    overlay = tmp_path / "overlay"
+    embedded.write_bytes(header + "2.0.0.1220".encode("utf-16le"))
+    overlay = program.parent
     x64 = header[:-2] + b"\x64\x86"
     monkeypatch.setattr(advisor, "FONT_HASH", hashlib.sha256(x64).hexdigest())
-    for name in advisor.REQUIRED - advisor.ASSETS.keys():
-        asset = overlay / "program" / name
+    for name in advisor.REQUIRED:
+        asset = program / name
         asset.parent.mkdir(parents=True, exist_ok=True)
-        asset.write_bytes(x64)
-    for name in advisor.ASSETS.values():
-        asset = tmp_path / "app" / name
-        asset.parent.mkdir(parents=True, exist_ok=True)
-        asset.write_bytes(b"new\r\n")
-    advisor.seal_overlay(overlay, tmp_path)
+        data = b"new\n" if name in advisor.ASSETS else x64
+        asset.write_bytes(data)
+        payload["files"].append(
+            {
+                "path": "program/" + name,
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        )
+    encoded = base64.b64encode(json.dumps(payload).encode()).decode()
+    manifest = json.dumps({"payload": encoded}).encode()
+    monkeypatch.setattr(advisor, "MANIFEST_SHA256", hashlib.sha256(manifest).hexdigest())
+    (source / advisor.MANIFEST).parent.mkdir()
+    (source / advisor.MANIFEST).write_bytes(manifest)
+    advisor.seal_overlay(overlay, source)
     return source, cli, analysis, embedded, overlay, tmp_path / "tax-advisor"
 
 
@@ -67,6 +76,7 @@ def test_only_pinned_files_and_helpers_are_staged(bundle):
     advisor.stage(*bundle)
     assert {p.relative_to(output).as_posix() for p in output.rglob("*") if p.is_file()} == {
         LIB,
+        "program/invoice-turnover-template.xlsx",
         *("program/" + filename for filename in advisor.REQUIRED),
         "manifest.json",
         "revision.txt",
@@ -79,6 +89,7 @@ def test_only_pinned_files_and_helpers_are_staged(bundle):
     }
     assert (output / "manifest.json").read_bytes() == (source / advisor.MANIFEST).read_bytes()
     assert (output / "revision.txt").read_text().strip() == advisor.REVISION
+    assert (output / "program/report-center-batch.py").read_bytes() == b"new\n"
     assert (output / "program/pension-data/initial.json").read_bytes() == b"new\n"
     for helper, checksum in [
         (cli, "cli.sha256"),
@@ -164,3 +175,16 @@ def test_reused_customer_archive_is_checked_against_approved_inputs(bundle, tmp_
         with pytest.raises(ValueError):
             advisor.verify_archive(archive, cli, analysis, embedded, overlay)
     advisor.verify_archive(archive, None, None, None, None, optional=True)
+
+
+def test_no_local_inventory_can_override_a_signed_worker(bundle):
+    source, cli, analysis, embedded, overlay, output = bundle
+    receipt = overlay / "files.json"
+    changed = json.loads(receipt.read_text())
+    path = "report-center-batch.py"
+    (overlay / "program" / path).write_bytes(b"changed")
+    changed["files"][path] = [7, hashlib.sha256(b"changed").hexdigest()]
+    receipt.write_text(json.dumps(changed))
+    with pytest.raises(ValueError, match="unapproved worker"):
+        advisor.stage(*bundle)
+    assert not output.exists()

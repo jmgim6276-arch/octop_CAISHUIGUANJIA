@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Source = "$PSScriptRoot\..\..\.dev-state\tax-current",
-    [string]$BuildDir = "$PSScriptRoot\..\..\.dev-state\analysis-adapter-1219",
+    [string]$BuildDir = "$PSScriptRoot\..\..\.dev-state\analysis-adapter-1220",
     [string]$Output = "$PSScriptRoot\..\..\.dev-state\tax-analysis.exe",
     [string]$QtRoot = "$HOME\Qt\5.9\mingw53_32",
     [string]$MingwRoot = "$HOME\Qt\Tools\mingw530_32",
@@ -9,8 +9,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $ref = git -C $Source rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or $ref -ne "ecef32cac72400e46f24c85cf405b12fd9231444") {
-    throw "Expected the 2.0.0.1219 source checkout."
+if ($LASTEXITCODE -ne 0 -or $ref -ne "ba24bf33dd6db5b72026f1fadde2075c522b769a") {
+    throw "Expected the 2.0.0.1220 source checkout."
 }
 $changes = git -C $Source status --porcelain --untracked-files=normal
 if ($LASTEXITCODE -ne 0 -or $changes) { throw "Use a clean tax advisor source checkout." }

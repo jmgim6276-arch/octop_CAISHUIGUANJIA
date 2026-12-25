@@ -1,7 +1,8 @@
-"""Broker a company device session for a short-lived, payroll-only native session."""
+"""Broker a company device session for short-lived native access and optional workspace tickets."""
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import os
@@ -14,7 +15,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import jwt
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
 from octop.infra.company_accounts.client import CompanyClient
 from octop.infra.company_accounts.service import CompanyAccounts, digest
@@ -49,6 +50,61 @@ def _origin(value: str) -> str:
     return value
 
 
+class WorkspaceAccess(BaseModel):
+    """Optional, purpose-specific bearer tickets. Never part of the company response."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    content_token: str | None = Field(
+        default=None, repr=False, pattern=r"^[A-Za-z0-9_.:-]{64,1024}$"
+    )
+    feedback_token: str | None = Field(
+        default=None, repr=False, pattern=r"^[A-Za-z0-9_.:-]{64,1024}$"
+    )
+    expires_at: int
+
+    def usable(self, grant: Grant) -> bool:
+        tokens = [x for x in (self.content_token, self.feedback_token) if x]
+        return (
+            bool(tokens)
+            and len(set(tokens)) == len(tokens)
+            and grant.access_token not in tokens
+            and time.time() + 1 < self.expires_at <= grant.expires_at
+        )
+
+
+async def _workspace(grant: Grant) -> WorkspaceAccess | None:
+    # Only the local backend negotiates the extra tickets. Existing payroll-only
+    # servers may return 404, and local calculators must remain usable offline.
+    try:
+        async with (
+            asyncio.timeout(4),
+            httpx.AsyncClient(trust_env=False, timeout=3, follow_redirects=False) as client,
+            client.stream(
+                "POST",
+                grant.origin + "/api/v2/sso/workspace",
+                headers={
+                    "Authorization": "Bearer " + grant.access_token,
+                    "Accept-Encoding": "identity",
+                },
+                json={},
+            ) as reply,
+        ):
+            if (
+                reply.status_code != 200
+                or reply.headers.get("content-encoding", "identity") != "identity"
+            ):
+                return None
+            body = bytearray()
+            async for chunk in reply.aiter_bytes():
+                if len(body) + len(chunk) > 4096:
+                    return None
+                body.extend(chunk)
+            access = WorkspaceAccess.model_validate_json(body)
+            return access if access.usable(grant) else None
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        return None
+
+
 class Grant(BaseModel):
     """Never return this object to the dashboard or persist it on the desktop."""
 
@@ -58,6 +114,15 @@ class Grant(BaseModel):
     account_id: str = Field(pattern=r"^[1-9][0-9]{0,23}$")
     expires_at: int
     info: dict[str, Any] = Field(repr=False)
+
+    _workspace_access: WorkspaceAccess | None = PrivateAttr(default=None)
+
+    def native_payload(self) -> dict[str, Any]:
+        payload = self.model_dump(mode="json")
+        access = self._workspace_access
+        if access and access.usable(self):
+            payload["workspace"] = access.model_dump(exclude_none=True)
+        return payload
 
     @field_validator("origin")
     @classmethod
@@ -184,8 +249,20 @@ async def connect(client: CompanyClient, ref: str, uid: int) -> tuple[str, Grant
             return (state if state in _DENIALS or state == "disabled" else "unavailable"), None
         grant = Grant.model_validate(result["cloud"])
         grant.validate_session()
-        if client.binding(ref, uid)["remote_token"] == binding["remote_token"]:
-            return "connected", grant
+        # Both calls can outlive a logout or a switch of company membership.
+        # Do not deliver either grant to a new binding, even on cancellation.
+        deliver = False
+        try:
+            if client.binding(ref, uid)["remote_token"] != binding["remote_token"]:
+                return "unavailable", None
+            grant._workspace_access = await _workspace(grant)
+            grant.validate_session()
+            if client.binding(ref, uid)["remote_token"] == binding["remote_token"]:
+                deliver = True
+                return "connected", grant
+        finally:
+            if not deliver:
+                await asyncio.to_thread(grant.revoke)
     except (TypeError, ValueError, KeyError, OctopError):
         pass
     return "unavailable", None

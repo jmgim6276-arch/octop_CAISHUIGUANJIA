@@ -185,7 +185,7 @@ describe("tax desk", () => {
   it("mounts only in the desktop, reuses the surface and never launches a second app", async () => {
     vi.mocked(request).mockImplementation(async (path) => {
       if (path.endsWith("/status"))
-        return { native: true, version: "2.0.0.1219" };
+        return { native: true, version: "2.0.0.1220" };
       if (path.endsWith("/embedded/cloud"))
         return {
           state: "connected",

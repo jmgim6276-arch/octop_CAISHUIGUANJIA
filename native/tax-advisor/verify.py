@@ -76,7 +76,7 @@ def main():
         )
         result = json.loads(response.stdout)
         if (
-            result["version"] != "ecef32ca"
+            result["version"] != "ba24bf33"
             or result["ok"] is not valid
             or (not valid and not result.get("error"))
         ):
@@ -85,7 +85,7 @@ def main():
 
     catalog = call({"op": "catalog"})
     scenarios = {s["id"]: s for s in catalog["scenarios"]}
-    if len(scenarios) != 54 or catalog["version"] != "ecef32ca":
+    if len(scenarios) != 54 or catalog["version"] != "ba24bf33":
         raise AssertionError("Unexpected engine or scenario count")
     for name, scenario in scenarios.items():
         request = example(scenario)

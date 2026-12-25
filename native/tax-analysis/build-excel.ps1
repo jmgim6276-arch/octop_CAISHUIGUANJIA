@@ -1,14 +1,14 @@
 param(
     [string]$Source = "$PSScriptRoot\..\..\.dev-state\tax-current",
     [string]$MingwRoot = "$PSScriptRoot\..\..\.dev-state\embedded-sdk\Tools\mingw810_64",
-    [string]$BuildDir = "$PSScriptRoot\..\..\.dev-state\excel-build-1219",
+    [string]$BuildDir = "$PSScriptRoot\..\..\.dev-state\excel-build-1220",
     [string]$Output = "$PSScriptRoot\..\..\.dev-state\excel-parser.exe",
     [ValidateRange(1,12)][int]$Jobs = 2
 )
 $ErrorActionPreference = 'Stop'
 $Source = (Resolve-Path -LiteralPath $Source).Path
-if ((git -C $Source rev-parse HEAD) -ne 'ecef32cac72400e46f24c85cf405b12fd9231444') {
-    throw 'Expected the 2.0.0.1219 source checkout.'
+if ((git -C $Source rev-parse HEAD) -ne 'ba24bf33dd6db5b72026f1fadde2075c522b769a') {
+    throw 'Expected the 2.0.0.1220 source checkout.'
 }
 $changes = git -C $Source status --porcelain -- excel-parser packaging/windows
 if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Modified Excel parser or Windows resources.' }

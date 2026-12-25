@@ -2,8 +2,15 @@
 #include "archive.h"
 #include "cloud.h"
 #include "embeddedviewport.h"
+#include "manageractions.h"
+#include "customerpromptstyle.h"
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QLocale>
 #include "mainwindow.h"
 #include "businessanalysiscontroller.h"
+#include "analysisworkspace.h"
 #include "businessanalysisadapter.h"
 #include "desktopbuttontranslator.h"
 #include "desktopdisplaypolicy.h"
@@ -77,6 +84,62 @@ bool place(HWND parent, HWND child, const QJsonObject& message, EmbeddedViewport
     dialogs.resize();
     return true;
 }
+
+// Rebuild only on a pristine surface or after the user explicitly saves work
+// and confirms. The same host, lease, customer, account and archive are kept.
+class Surface final : public QObject {
+public:
+    MainWindow window;
+    BusinessAnalysisController controller;
+    EmbeddedViewport dialogs;
+    HWND child;
+    bool touched = false;
+
+    Surface(WorkAuthorization& auth, EmbeddedAccount& account, QWindow* parent)
+        : window(nullptr, &auth, false, false),
+          controller(&window, CreateBusinessAnalysisAdapter()), dialogs(window) {
+        window.SetAccountClient(&account.client,
+            auth.Allows("purchase-sales-invoices") ? &account.payroll : nullptr);
+        installManagerActions(window, account.client);
+        window.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        window.setAttribute(Qt::WA_ShowWithoutActivating);
+        window.setMinimumSize(0, 0);
+        child = HWND(window.winId());
+        window.windowHandle()->setParent(parent);
+        qApp->installEventFilter(this);
+    }
+    bool eventFilter(QObject*, QEvent* event) override {
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::KeyPress:
+        case QEvent::TouchBegin:
+        case QEvent::InputMethod:
+        case QEvent::Drop:
+            touched = true;
+            break;
+        default: break;
+        }
+        return false;
+    }
+    bool placeIn(HWND host, const QJsonObject& message) {
+        if (!place(host, child, message, dialogs)) return false;
+        if (window.isVisible()) return true;
+        window.show();
+        return place(host, child, message, dialogs);
+    }
+    bool busy() const {
+        if (QApplication::activeModalWidget() || QApplication::activePopupWidget()) return true;
+        for (auto* page : window.findChildren<AnalysisWorkspace*>())
+            if (page->EmbeddedBusy()) return true;
+        for (auto* dialog : window.findChildren<QDialog*>())
+            if (dialog->isVisible()) return true;
+        for (auto* process : window.findChildren<QProcess*>())
+            if (process->state() != QProcess::NotRunning) return true;
+        for (auto* thread : window.findChildren<QThread*>())
+            if (thread->isRunning()) return true;
+        return false;
+    }
+};
 }
 
 int main(int argc, char* argv[]) {
@@ -104,11 +167,14 @@ int main(int argc, char* argv[]) {
         profile != QString::number(profile.toLongLong())) return 5;
 
     DesktopDisplayPolicy::Initialize();
+    if (!QLocale::system().uiLanguages().value(0).startsWith("zh", Qt::CaseInsensitive))
+        QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     DesktopButtonTranslator translator;
     app.installTranslator(&translator);
     DesktopDisplayPolicy::AfterApplication();
     DesktopDisplayPolicy::MonitorChanges monitor(&app);
+    CustomerPromptStyle::Policy promptStyle(&app);
     app.setApplicationName("TaxAdvisor-" + profile);
     app.setApplicationDisplayName(QStringLiteral("税参谋2.0"));
     app.setOrganizationName("KXCZ");
@@ -136,17 +202,37 @@ int main(int argc, char* argv[]) {
     EmbeddedAccount account(&auth, customer);
     const bool initialCloud = !initial["cloud"].toObject().isEmpty();
     if (initialCloud) account.apply(initial.take("cloud").toObject());
-    MainWindow window(nullptr, &auth, false, false);
-    window.SetAccountClient(&account.client,
-        auth.Allows("purchase-sales-invoices") ? &account.payroll : nullptr);
-    BusinessAnalysisController controller(&window, CreateBusinessAnalysisAdapter());
-    EmbeddedViewport dialogs(window);
-    window.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-    window.setAttribute(Qt::WA_ShowWithoutActivating);
-    window.setMinimumSize(0, 0);
-    const HWND child = HWND(window.winId());
-    window.windowHandle()->setParent(parent.get());
-    if (GetParent(child) != host || !(GetWindowLongPtr(child, GWL_STYLE) & WS_CHILD)) return 8;
+    std::unique_ptr<Surface> view(new Surface(auth, account, parent.get()));
+    if (GetParent(view->child) != host || !(GetWindowLongPtr(view->child, GWL_STYLE) & WS_CHILD)) return 8;
+    account.workspace.deferRetirement = true;
+    bool applyRequested = false, mounted = false;
+    QObject::connect(&account.client, &AccountClient::WorkspaceContentCleared, &app, [&] {
+        if (!view) return;
+        view->window.setEnabled(false);
+        for (auto* dialog : view->window.findChildren<QDialog*>())
+            if (dialog->isVisible()) dialog->reject();
+        view->window.hide();
+    });
+    QJsonObject lastPlace;
+    QObject::connect(&account.client, &AccountClient::HostAction, &app, [&](const QString& action) {
+        if (action != "account" && action != "updates" && action != "refresh" && action != "logout") return;
+        if (!validHost(host, pid)) return;
+        const auto line = QByteArray("HOST_ACTION ") + action.toLatin1() + '\n';
+        DWORD sent = 0;
+        if (WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line.constData(), DWORD(line.size()), &sent, nullptr)
+            && sent == DWORD(line.size()) && action == "refresh") account.refreshing();
+    });
+    QObject::connect(&account.client, &AccountClient::ApplyWorkspaceContent, &app, [&] {
+        if (!account.workspace.pending()) return;
+        if (view->busy() || account.client.property("feedbackSending").toBool()) {
+            QMessageBox::information(&view->window, QStringLiteral("应用新资料"),
+                QStringLiteral("请先等待当前任务完成，关闭业务对话框后再应用。"));
+            return;
+        }
+        applyRequested = QMessageBox::question(&view->window, QStringLiteral("应用新资料"),
+            QStringLiteral("应用后将重新打开税参谋工作区，未保存的输入和结果会清空。确认已保存并继续？"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+    });
     QElapsedTimer lease;
     lease.start();
     QTimer timer;
@@ -154,31 +240,56 @@ int main(int argc, char* argv[]) {
         const bool connected = account.client.HasSession();
         account.checkExpiry();
         if (connected && !account.client.HasSession()) cloudFailure(true);
-        bool alive = validHost(host, pid) && GetParent(child) == host && lease.elapsed() < 20000
+        bool alive = validHost(host, pid) && GetParent(view->child) == host && lease.elapsed() < 20000
                      && readPipe(pipe, buffer);
         while (alive && buffer.contains('\n')) {
             const QJsonObject msg = takeMessage(buffer);
             const auto op = msg["op"].toString();
-            if (op == "hide") window.hide();
+            if (op == "hide") { mounted = false; view->window.hide(); }
             else if (op == "cloud") {
                 const auto cloud = msg["cloud"].toObject();
                 account.apply(cloud);
                 if (!cloud.isEmpty() && !account.client.HasSession()) cloudFailure(false);
             }
             else if (op == "place") {
-                alive = place(host, child, msg, dialogs);
-                if (alive && !window.isVisible()) {
-                    window.show();
-                    alive = place(host, child, msg, dialogs);
-                }
+                lastPlace = msg;
+                mounted = true;
+                if (!account.workspace.retiring()) alive = view->placeIn(host, msg);
             } else if (op != "heartbeat") alive = false;
             lease.restart();
         }
+        const bool retiring = account.workspace.retiring();
+        const bool activate = account.workspace.pending() && (applyRequested || !view->touched);
+        if (alive && (retiring || activate) && QThread::currentThread()->loopLevel() == 1 &&
+            !view->busy() && !account.client.property("feedbackSending").toBool()) {
+            if (!retiring && !account.workspace.validate()) { applyRequested = false; return; }
+            const bool explicitRequest = applyRequested || retiring;
+            auto* editor = view->window.findChild<QPlainTextEdit*>("accountFeedback");
+            const QString draft = editor ? editor->toPlainText() : QString();
+            const auto submission = editor ? editor->property("submissionId") : QVariant();
+            // Join the old controller before changing the immutable catalog.
+            view.reset();
+            account.workspace.finishRetirement();
+            if (activate) account.activateContent();
+            view.reset(new Surface(auth, account, parent.get()));
+            if (!draft.isEmpty()) {
+                if (auto* restored = view->window.findChild<QPlainTextEdit*>("accountFeedback")) {
+                    restored->setProperty("resumeSubmission", submission);
+                    restored->setPlainText(draft);
+                }
+            }
+            if (explicitRequest) {
+                for (auto* button : view->window.findChildren<QPushButton*>("secondaryNavigation"))
+                    if (button->text() == QStringLiteral("我的")) button->click();
+            }
+            view->touched = explicitRequest;
+            alive = GetParent(view->child) == host && (!mounted || view->placeIn(host, lastPlace));
+        }
+        applyRequested = false;
         if (!alive) {
             timer.stop();
             auth.Deny();
-            account.clear();
-            window.hide();
+            view->window.hide();
             app.quit();
         }
     });
@@ -189,6 +300,8 @@ int main(int argc, char* argv[]) {
         return 9;
     if (initialCloud && !account.client.HasSession()) cloudFailure(false);
     const int code = app.exec();
-    app.removeEventFilter(&dialogs);
+    view.reset();
+    account.workspace.deferRetirement = false;
+    account.clear();
     return code;
 }

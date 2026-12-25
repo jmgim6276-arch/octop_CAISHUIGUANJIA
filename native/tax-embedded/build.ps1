@@ -7,18 +7,19 @@ param(
     [string]$Output,
     [string]$BuildRoot,
     [switch]$Check,
-    [switch]$ViewportCheck
+    [switch]$ViewportCheck,
+    [switch]$WorkspaceCheck
 )
 $ErrorActionPreference = 'Stop'
-if (-not $Source) { $Source = "$PSScriptRoot\..\..\.dev-state\tax-current" }
-if ($Check -and $ViewportCheck) { throw 'Build one test target at a time.' }
-$target = if ($Check) { "tax-embedded-check" } elseif ($ViewportCheck) { "tax-viewport-check" } else { "tax-embedded" }
+if (-not $Source) { $Source = "$PSScriptRoot\..\..\.dev-state\tax-current-1220" }
+if (([int]$Check.IsPresent + [int]$ViewportCheck.IsPresent + [int]$WorkspaceCheck.IsPresent) -gt 1) { throw 'Build one test target at a time.' }
+$target = if ($Check) { "tax-embedded-check" } elseif ($ViewportCheck) { "tax-viewport-check" } elseif ($WorkspaceCheck) { "tax-embedded-workspace-check" } else { "tax-embedded" }
 if (-not $Output) {
     $Output = if ($BuildRoot) { "$BuildRoot\$target.exe" } else { "$PSScriptRoot\..\..\.dev-state\$target.exe" }
 }
 $Source = (Resolve-Path -LiteralPath $Source).Path
-if ((git -C $Source rev-parse HEAD) -ne 'ecef32cac72400e46f24c85cf405b12fd9231444' -or (git -C $Source status --porcelain)) {
-    throw 'Use a clean 2.0.0.1219 source checkout.'
+if ((git -C $Source rev-parse HEAD) -ne 'ba24bf33dd6db5b72026f1fadde2075c522b769a' -or (git -C $Source status --porcelain)) {
+    throw 'Use a clean 2.0.0.1220 source checkout.'
 }
 if (-not $BuildRoot) { $BuildRoot = "$PSScriptRoot\..\..\.dev-state\embedded-cloud-build" }
 $build = [IO.Path]::GetFullPath($BuildRoot)
@@ -31,7 +32,7 @@ $oldPath = $env:Path
 Push-Location -LiteralPath $build
 try {
     $env:Path = "$MingwRoot\bin;$QtRoot\bin;$oldPath"
-    $main = if ($Check) { "check.cpp" } elseif ($ViewportCheck) { "viewportcheck.cpp" } else { "embedded.cpp" }
+    $main = if ($Check) { "check.cpp" } elseif ($ViewportCheck) { "viewportcheck.cpp" } elseif ($WorkspaceCheck) { "workspacecheck.cpp" } else { "embedded.cpp" }
     $entry = (Resolve-Path "$PSScriptRoot\$main").Path.Replace('\','/')
     $archive = (Resolve-Path "$PSScriptRoot\archive.cpp").Path.Replace('\','/')
     & "$QtRoot\bin\qmake.exe" "$Source\app\caishui-ui-shell.pro" CONFIG+=business_engine CONFIG+=release -after "TARGET=$target" SOURCES-=main.cpp "SOURCES+=$entry" "SOURCES+=$archive" "INCLUDEPATH+=$($Source.Replace('\','/'))/app" "INCLUDEPATH+=$($PSScriptRoot.Replace('\','/'))"

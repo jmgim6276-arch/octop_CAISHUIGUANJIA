@@ -3,6 +3,13 @@
 #include "adaptivewindow.h"
 #include "cloud.h"
 #include "templatecheck.h"
+#include "pagecheck.h"
+#include "manageractions.h"
+#include "customerpromptstyle.h"
+#include "desktopbuttontranslator.h"
+#include "caishui-version.h"
+#include <QFileDialog>
+#include <QDialogButtonBox>
 #include "desktopdisplaypolicy.h"
 #include "smarttaxworkspace.h"
 #include "dialogs/socialcontributiondialog.h"
@@ -91,7 +98,12 @@ int main(int argc, char** argv) {
         for (auto& monitor : native.monitors) monitor.effectiveDpi = dpi;
     DesktopDisplayPolicy::Initialize(native);
     QStandardPaths::setTestModeEnabled(true);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);
+    DesktopButtonTranslator translator;
+    app.installTranslator(&translator);
+    CustomerPromptStyle::Policy promptStyle(&app);
+    app.setApplicationVersion(QString::fromLatin1(CAISHUI_VERSION));
     DesktopDisplayPolicy::AfterApplication();
     app.setApplicationName("TaxAdvisor-ViewportQA");
     app.setQuitOnLastWindowClosed(false);
@@ -101,7 +113,7 @@ int main(int argc, char** argv) {
     if (!styles.open(QIODevice::ReadOnly)) return 2;
     app.setStyleSheet(QString::fromUtf8(styles.readAll()));
     HWND host = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"QA", WS_POPUP,
-                               -12000,-12000,1300,900,nullptr,nullptr,nullptr,nullptr);
+                               -12000,-12000,2600,1800,nullptr,nullptr,nullptr,nullptr);
     if (!host) return 3;
     ShowWindow(host, SW_SHOWNOACTIVATE);
     {
@@ -112,6 +124,7 @@ int main(int argc, char** argv) {
         EmbeddedAccount account(&auth, "QA");
         MainWindow window(nullptr,&auth,false,false);
         window.SetAccountClient(&account.client,&account.payroll);
+        installManagerActions(window, account.client);
         EmbeddedViewport dialogs(window);
         window.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
         window.setAttribute(Qt::WA_ShowWithoutActivating);
@@ -145,6 +158,44 @@ int main(int argc, char** argv) {
             b->click();
             settle();
             expect(audit(&window,b->text())==0,"secondary actions reachable");
+        }
+        auto* editor=window.findChild<QPlainTextEdit*>("accountFeedback");
+        auto* copy=window.findChild<QPushButton*>("copyVersionInformation");
+        auto* version=window.findChild<QLabel*>("programUpdateStatus");
+        expect(editor && editor->isVisible() && copy && copy->isVisible() && version
+               && version->text().contains("2.0.0.1220"), "account editor and embedded version");
+        QSet<QString> actions;
+        QObject::connect(&account.client,&AccountClient::HostAction,&window,
+                         [&](const QString& key) { actions.insert(key); });
+        for (auto* b : window.findChildren<QPushButton*>()) {
+            if (!b->isVisible() || !b->isEnabled()) continue;
+            const QStringList hostLabels{QStringLiteral("管家账号"), QStringLiteral("刷新账号状态"),
+                                         QStringLiteral("退出财税管家"), QStringLiteral("检查更新")};
+            if (hostLabels.contains(b->text())) b->click();
+        }
+        expect(actions == QSet<QString>{"account","refresh","logout","updates"} && auth.Allows("smart-tax"),
+               "host routes do not perform independent login or logout");
+        resize(1900,1300);
+        if (editor) reveal(editor);
+        capture(&window,"account");
+        std::printf("audit page account actions=%d\n", actions.size());
+        for (bool save : {false,true}) {
+            QFileDialog picker(&window,save ? QStringLiteral("另存为") : QStringLiteral("打开"));
+            picker.setOption(QFileDialog::DontUseNativeDialog);
+            picker.setAcceptMode(save ? QFileDialog::AcceptSave : QFileDialog::AcceptOpen);
+            picker.setDirectory(QDir::currentPath());
+            picker.setAttribute(Qt::WA_ShowWithoutActivating);
+            picker.show();
+            settle();
+            const QString id=save?"save-picker":"open-picker";
+            capture(&picker,id);
+            QStringList captions;
+            for(auto* button : picker.findChildren<QPushButton*>())
+                if(button->isVisible())captions<<button->text().remove('&');
+            std::printf("audit page %s actions=%s\n",qPrintable(id),qPrintable(captions.join(",")));
+            expect(captions.contains(QStringLiteral("取消")) &&
+                   captions.contains(save?QStringLiteral("保存"):QStringLiteral("打开")), "Chinese file dialog");
+            picker.reject();
         }
         list->setCurrentRow(0);
         settle();
@@ -217,6 +268,11 @@ int main(int argc, char** argv) {
             expect(dlg->width()<=area.width() && dlg->height()<=area.height(), "refit oversized dialog");
             expect(audit(dlg,id)==0, "oversized controls reachable");
             dlg->reject();
+        }
+        if (qEnvironmentVariableIntValue("TAX_VIEWPORT_TEST_DPI") == 144 ||
+            qEnvironmentVariableIntValue("TAX_VIEWPORT_TEST_DPI") == 0) {
+            resize(2120,1400);
+            expect(checkNativePages(window), "all native pages");
         }
         app.removeEventFilter(&dialogs);
         window.hide();

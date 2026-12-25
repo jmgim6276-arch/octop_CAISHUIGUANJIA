@@ -77,6 +77,7 @@ export type AdvisorReport = Omit<AnalysisResult, "company"> & {
   pending_reason?: string;
 };
 
+export type HostAction = "account" | "updates" | "refresh" | "logout";
 export type SurfaceCommand = {
   op: "mount" | "place" | "hide" | "heartbeat" | "close";
   lease: string;
@@ -105,6 +106,7 @@ export const advisorApi = {
       report?: string;
       archive?: ArchiveState;
       cloud_error?: string;
+      host_action?: HostAction;
     }>(root + "/embedded", {
       method: "POST",
       headers: { "X-KXCZ-Advisor-Host": key },

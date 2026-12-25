@@ -161,6 +161,14 @@ class _Surface:
     last_report: str = ""
     archive_state: str = ""
     cloud_error: str = ""
+    host_action: str = ""
+    hidden: bool = False
+
+
+_HOST_ACTIONS = {
+    b"HOST_ACTION " + value.encode("ascii"): value
+    for value in ("account", "updates", "refresh", "logout")
+}
 
 
 def _receive(surface: _Surface, svc: CustomerArchive, customer: str) -> None:
@@ -169,6 +177,17 @@ def _receive(surface: _Surface, svc: CustomerArchive, customer: str) -> None:
     assert output is not None
     try:
         while line := output.readline(16448):
+            if not line.endswith(b"\n"):
+                # Discard the entire oversized event, including any command-like suffix.
+                while line and not line.endswith(b"\n"):
+                    line = output.readline(16448)
+                continue
+            action = _HOST_ACTIONS.get(line.removesuffix(b"\n").removesuffix(b"\r"))
+            if action:
+                with _lock:
+                    if _surface is surface and not surface.hidden and not surface.host_action:
+                        surface.host_action = action
+                continue
             if line.startswith(b"CLOUD_ERROR "):
                 surface.cloud_error = "unavailable"
                 continue
@@ -239,7 +258,11 @@ def update(
             op = "place" if frame.op == "mount" else frame.op
             _send(surface.process, {"op": op, "bounds": frame.bounds})
             surface.sequence = frame.sequence
+            if op in ("place", "hide"):
+                surface.hidden = op == "hide"
+            action, surface.host_action = surface.host_action, ""
             return {
+                **({"host_action": action} if action and not surface.hidden else {}),
                 "report": surface.last_report,
                 "archive": surface.archive_state,
                 "cloud_error": surface.cloud_error,
@@ -273,7 +296,7 @@ def deliver(uid: int, lease: UUID, grant: Grant | None) -> bool:
                     surface.process,
                     {
                         "op": "cloud",
-                        "cloud": grant.model_dump(mode="json") if grant else {},
+                        "cloud": grant.native_payload() if grant else {},
                     },
                 )
                 surface.grant = grant

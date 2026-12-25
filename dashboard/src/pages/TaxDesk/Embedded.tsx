@@ -7,6 +7,8 @@ import {
   type CloudState,
   type ArchiveState,
 } from "../../api/modules/taxAdvisor";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { HostDialog, type HostDialogKind } from "./HostDialog";
 import styles from "./index.module.less";
 
 type Host = Window & { __kxczAdvisorHostKey?: string };
@@ -27,7 +29,10 @@ export function Embedded({
   reconnect: number;
 }) {
   const { t } = useTranslation();
+  const userId = useCurrentUser()?.id;
   const target = useRef<HTMLDivElement>(null);
+  const [dialog, setDialog] = useState<HostDialogKind | null>(null);
+  const dismiss = useRef<() => void>(() => {});
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const [attempt, retry] = useState(0);
@@ -39,6 +44,7 @@ export function Embedded({
   }, [reconnect]);
   useEffect(() => {
     showing.current = visible;
+    if (!visible) dismiss.current();
     sync.current();
   }, [visible]);
   useEffect(() => {
@@ -51,6 +57,12 @@ export function Embedded({
       raf = 0;
     const lease = crypto.randomUUID();
     let queue = Promise.resolve();
+    let pendingDialog: HostDialogKind | null = null;
+    dismiss.current = () => {
+      pendingDialog = null;
+      setDialog(null);
+      sync.current();
+    };
     let key = "";
     const deadline = Date.now() + 10000;
     let renewal = 0,
@@ -79,7 +91,21 @@ export function Embedded({
       }
       renewal = window.setTimeout(authorize, waitMs);
     }
-    function send(op: SurfaceCommand["op"], bounds?: number[]) {
+    function unobstructed() {
+      return (
+        showing.current &&
+        document.visibilityState !== "hidden" &&
+        !document.querySelector(
+          '.octop-modal-wrap:not([style*="display: none"]), .octop-drawer-open, .octop-dropdown:not(.octop-dropdown-hidden), .octop-popover:not(.octop-popover-hidden), .octop-select-dropdown:not(.octop-select-dropdown-hidden)',
+        )
+      );
+    }
+
+    function send(
+      op: SurfaceCommand["op"],
+      bounds?: number[],
+      afterHide?: HostDialogKind,
+    ) {
       const command = {
         op,
         bounds,
@@ -98,6 +124,33 @@ export function Embedded({
             setReady(true);
             connect.current = authorize;
             void authorize();
+          }
+          // An HWND overlays the whole WebView. Wait for the native child to
+          // hide before presenting a host dialog, then restore the same lease.
+          if (afterHide && pendingDialog === afterHide) {
+            if (unobstructed()) setDialog(afterHide);
+            else dismiss.current();
+            return;
+          }
+          if (
+            !result.host_action ||
+            !last ||
+            pendingDialog ||
+            !unobstructed() ||
+            op === "hide"
+          )
+            return;
+          switch (result.host_action) {
+            case "refresh":
+              void authorize();
+              break;
+            case "account":
+            case "updates":
+            case "logout":
+              pendingDialog = result.host_action;
+              last = "";
+              send("hide", undefined, pendingDialog);
+              break;
           }
         })
         .catch(() => {
@@ -123,18 +176,15 @@ export function Embedded({
       const w = window.innerWidth,
         h = window.innerHeight;
       const active =
-        showing.current &&
-        document.visibilityState !== "hidden" &&
+        !pendingDialog &&
+        unobstructed() &&
         w > 0 &&
         h > 0 &&
         rect.width > 0 &&
         rect.height > 0 &&
         rect.top > 0 &&
         rect.top < h &&
-        rect.left < w &&
-        !document.querySelector(
-          '.octop-modal-wrap:not([style*="display: none"]), .octop-drawer-open, .octop-dropdown:not(.octop-dropdown-hidden), .octop-popover:not(.octop-popover-hidden), .octop-select-dropdown:not(.octop-select-dropdown-hidden)',
-        );
+        rect.left < w;
       if (!active) {
         if (mounted && (last || heartbeat)) send(last ? "hide" : "heartbeat");
         last = "";
@@ -173,10 +223,20 @@ export function Embedded({
       if (key || failed) window.clearInterval(wait);
       else update();
     }, 100);
-    const pulse = window.setInterval(() => update(true), 3500);
+    // Visible native controls report clicks through the next heartbeat.
+    // Keep the slower lease renewal for hidden surfaces.
+    let ticks = 0;
+    const pulse = window.setInterval(() => {
+      if (last || ++ticks >= 5) {
+        ticks = 0;
+        update(true);
+      }
+    }, 700);
     function dispose() {
       if (stopped) return;
       stopped = true;
+      setDialog(null);
+      dismiss.current = () => {};
       // Start before clearAuthToken removes the JWT. A delayed response for an
       // old lease cannot close the next account's surface.
       if (mounted && key) {
@@ -201,7 +261,7 @@ export function Embedded({
     window.addEventListener("octop:auth-clearing", dispose);
     schedule();
     return dispose;
-  }, [attempt, customer, onArchive, onCloud]);
+  }, [attempt, customer, onArchive, onCloud, userId]);
   return (
     <div
       ref={target}
@@ -209,6 +269,9 @@ export function Embedded({
       hidden={!visible}
       data-testid="advisor-surface"
     >
+      {visible && dialog && !error && (
+        <HostDialog kind={dialog} onClose={() => dismiss.current()} />
+      )}
       {error ? (
         <Alert
           type="warning"

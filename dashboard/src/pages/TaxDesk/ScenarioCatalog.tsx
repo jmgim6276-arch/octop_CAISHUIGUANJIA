@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TaxScenario } from "../../api/modules/taxAdvisor";
 import styles from "./index.module.less";
 
-// 税参谋 2.0.0.1219 smarttaxworkspace.cpp · TaxCategory. The icon sheet uses this order.
+// 税参谋 2.0.0.1220 smarttaxworkspace.cpp · TaxCategory. The icon sheet uses this order.
 const groups = [
   [
     "salary",
