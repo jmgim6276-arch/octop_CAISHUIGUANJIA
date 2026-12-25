@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from octop.infra.connectors.catalog import get_catalog_entry, get_mcp_oauth_remote
+from octop.infra.connectors.catalog import (
+    get_catalog_entry,
+    get_mcp_oauth_remote,
+    is_private_connector,
+)
 from octop.infra.connectors.custom_mcp import CUSTOM_MCP_KIND
 from octop.infra.connectors.oauth.discovery import discover_oauth_from_mcp_url
 from octop.infra.connectors.oauth.mcp import (
@@ -33,8 +37,14 @@ def _scope_from_metadata(metadata: dict[str, Any]) -> str | None:
 
 
 def _scopes_for_kind(kind: str, metadata: dict[str, Any]) -> str | None:
-    """Prefer AS metadata scopes; fall back to catalog ``oauth_scopes``."""
+    """Private clients must never request every scope advertised by the issuer."""
     from_meta = _scope_from_metadata(metadata)
+    if is_private_connector(kind):
+        entry = get_mcp_oauth_remote(kind)
+        scope = entry.oauth_scopes if entry else None
+        if not scope or (from_meta and scope not in from_meta.split()):
+            raise ValueError("Required read-only scope unavailable")
+        return scope
     if from_meta:
         return from_meta
     entry = get_mcp_oauth_remote(kind)
@@ -42,6 +52,16 @@ def _scopes_for_kind(kind: str, metadata: dict[str, Any]) -> str | None:
         return None
     scopes = (entry.oauth_scopes or "").strip()
     return scopes or None
+
+
+def _validate_grant(kind: str, tokens: dict[str, Any]) -> dict[str, Any]:
+    if is_private_connector(kind):
+        # An omitted scope in a successful OAuth response means the requested scope.
+        requested = _scopes_for_kind(kind, {})
+        if tokens.get("scope", requested) != requested:
+            raise ValueError("Unexpected OAuth scope")
+        tokens["scope"] = requested
+    return tokens
 
 
 def oauth_supported_kinds() -> frozenset[str]:
@@ -137,7 +157,12 @@ async def _start_mcp_oauth_from_discovery(
     scope: str | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     verifier, challenge = new_pkce_pair()
-    reg = await register_dynamic_client(metadata, issuer=issuer, redirect_uri=redirect_uri)
+    reg = await register_dynamic_client(
+        metadata,
+        issuer=issuer,
+        redirect_uri=redirect_uri,
+        scope=scope if is_private_connector(kind) else None,
+    )
     client_id = str(reg["client_id"])
     client_secret = str(reg.get("client_secret") or "") or None
     url = build_authorize_url(
@@ -356,7 +381,7 @@ async def exchange_oauth_code(
         # Prefer the redirect_uri used at authorize/register time — Host header
         # drift (localhost vs 127.0.0.1) would otherwise fail the exchange.
         exchange_redirect = str(ctx.get("redirect_uri") or "").strip() or redirect_uri
-        return await exchange_authorization_code(
+        tokens = await exchange_authorization_code(
             metadata,
             issuer=issuer_for_kind(kind),
             client_id=client_id,
@@ -366,6 +391,7 @@ async def exchange_oauth_code(
             code_verifier=code_verifier,
             resource=resource,
         )
+        return _validate_grant(kind, tokens)
 
     raise ValueError(f"oauth exchange not supported for {kind}")
 
@@ -389,7 +415,7 @@ async def refresh_oauth_credentials(
         secret = str(client_secret_raw) if client_secret_raw else None
         if not client_id:
             return creds
-        return await refresh_access_token(
+        tokens = await refresh_access_token(
             metadata,
             issuer=issuer,
             client_id=client_id,
@@ -397,5 +423,6 @@ async def refresh_oauth_credentials(
             refresh_token=refresh,
             resource=resource_for_kind(kind),
         )
+        return _validate_grant(kind, tokens)
 
     return creds

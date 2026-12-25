@@ -93,11 +93,12 @@ export default function ExpertMarketTab({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchMarket = useCallback(
-    async (query = keyword, scene = activeScene, force = false) => {
+    async (force = false) => {
       if (force) setRefreshing(true);
       else setLoading(true);
       try {
-        const resp = await expertMarketApi.list(query, scene);
+        const scene = keyword.trim() ? SCENE_ALL : activeScene;
+        const resp = await expertMarketApi.list(keyword, scene);
         setItems(resp?.items ?? []);
         if (Array.isArray(resp?.scenes) && resp.scenes.length > 0) {
           setScenes(resp.scenes);
@@ -118,13 +119,12 @@ export default function ExpertMarketTab({
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      const scene = keyword.trim() ? SCENE_ALL : activeScene;
-      void fetchMarket(keyword, scene);
+      void fetchMarket();
     }, 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [keyword, activeScene, fetchMarket]);
+  }, [fetchMarket]);
 
   const openDetail = useCallback(
     async (expert: MarketExpert) => {
@@ -214,8 +214,9 @@ export default function ExpertMarketTab({
           />
           <button
             className={styles.toolbarIconBtn}
+            aria-label={t("common.refresh")}
             disabled={refreshing}
-            onClick={() => void fetchMarket(keyword, activeScene, true)}
+            onClick={() => void fetchMarket(true)}
             type="button"
           >
             <RefreshCw
@@ -250,17 +251,6 @@ export default function ExpertMarketTab({
           <div className={styles.emptyHint}>
             {errorMessage || t("experts.emptyMarketHint")}
           </div>
-          {errorMessage && (
-            <div className={styles.emptyActions}>
-              <button
-                className={styles.emptyAction}
-                onClick={() => void fetchMarket(keyword, activeScene, true)}
-                type="button"
-              >
-                {t("common.refresh")}
-              </button>
-            </div>
-          )}
         </div>
       ) : (
         <div className={styles.cardGrid}>

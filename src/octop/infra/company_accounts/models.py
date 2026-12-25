@@ -21,6 +21,7 @@ from octop.infra.company_accounts.model_validation import validate_tool_roundtri
 from octop.infra.company_accounts.phone_verification import PhoneVerification
 from octop.infra.company_accounts.service import CompanyAccounts
 from octop.infra.company_accounts.sms import SmsError, normalize_phone
+from octop.infra.db.repos.company_usage import CompanyUsageRepo
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.identity import User
 from octop.infra.utils.ulid import new_ulid
@@ -377,6 +378,7 @@ class CompanyModels:
             "key_id": key["key_id"] if key else None,
             "key_enabled": bool(key and key["enabled"] and key["lifecycle"] == "bound"),
             "grant": self.repo.grant(account_id),
+            "reported_usage": CompanyUsageRepo(self.services.db).summary(account_id),
         }
 
     def configure_account(self, actor: User, account_id: str) -> dict[str, Any]:
@@ -421,8 +423,8 @@ class CompanyModels:
             payload=reconciliation_note.strip(),
         )
 
+    @staticmethod
     async def _validate_key_models(
-        self,
         catalog: CompanyCatalog,
         *,
         workspace: str,
@@ -430,10 +432,16 @@ class CompanyModels:
         api_key: str,
         client: httpx.AsyncClient,
     ) -> None:
+        if not any(m.id == catalog.default_model and "text" in m.input for m in catalog.models):
+            raise OctopError(
+                ErrorCode.COMPANY_MODEL_CONFIG_INVALID, "the default model must accept text"
+            )
+        checking = ""
         try:
             for model in catalog.models:
                 if not model.enabled:
                     continue
+                checking = model.id
                 token = await issue_temporary_credential(
                     client,
                     workspace=workspace,
@@ -477,7 +485,9 @@ class CompanyModels:
             AttributeError,
         ):
             raise OctopError(
-                ErrorCode.COMPANY_MODEL_UNAVAILABLE, "company model validation failed"
+                ErrorCode.COMPANY_MODEL_UNAVAILABLE,
+                "company model validation failed",
+                details={"validation_model": checking},
             ) from None
 
     async def add_validated_key(
@@ -641,7 +651,9 @@ class CompanyModels:
             "allowance_expires_at": grant["expires_at"],
         }
 
-    async def credentials(self, session: str, *, client: httpx.AsyncClient) -> dict[str, Any]:
+    async def credentials(
+        self, session: str, *, client: httpx.AsyncClient, report_usage: bool = False
+    ) -> dict[str, Any]:
         self.configuration(session)
         identity, key, grant = self._eligible(session)
         catalog = self.catalog()
@@ -693,11 +705,26 @@ class CompanyModels:
             raise OctopError(
                 ErrorCode.COMPANY_MODEL_UNAVAILABLE, "temporary model credential expired"
             )
+        receipt = None
+        if report_usage:
+            try:
+                receipt = CompanyUsageRepo(self.services.db).issue(
+                    request_id,
+                    identity,
+                    grant,
+                    [m.id for m in catalog.models if m.enabled],
+                    now=int(time.time()),
+                )
+            except ValueError:
+                raise OctopError(
+                    ErrorCode.COMPANY_MODEL_UNAVAILABLE, "company model assignment changed"
+                ) from None
         return {
             "catalog": json.loads(catalog.model_dump_json()),
             "model_limits": catalog_limits(model.id for model in catalog.models),
             "base_url": workspace_origin(key["workspace"], key["region"]) + "/compatible-mode/v1",
             "api_key": temporary.token,
+            "usage_ticket": receipt,
             "expires_at": temporary.expires_at,
             "usage_scope": "local_device",
             "phase": grant["phase"],

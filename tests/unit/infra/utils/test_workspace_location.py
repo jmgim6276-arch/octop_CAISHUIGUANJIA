@@ -53,3 +53,16 @@ def test_explicit_and_remote_paths_are_preserved(config: dict) -> None:
     before = copy.deepcopy(config)
     location.prepare_managed_workspace(config, agent_id="NEW")
     assert config == before
+
+
+def test_fresh_company_registration_uses_a_separate_downloads_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("OCTOP_WORKSPACES_DIR", raising=False)
+    monkeypatch.setattr(location, "user_downloads_directory", lambda: tmp_path)
+    monkeypatch.setenv("OCTOP_COMPANY_PROFILE", "v2")
+    legacy = tmp_path / ".kxcz"
+    legacy.mkdir()
+    (legacy / "original.txt").write_text("old")
+    assert location.managed_workspaces_directory() == (legacy / "customer-client-v2").resolve()
+    assert (legacy / "original.txt").read_text() == "old"
+    monkeypatch.delenv("OCTOP_COMPANY_PROFILE")
+    assert location.managed_workspaces_directory() == legacy.resolve()

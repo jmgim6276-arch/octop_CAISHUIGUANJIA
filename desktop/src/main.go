@@ -36,6 +36,7 @@ type App struct {
 	quitting       bool
 	bootCtx        context.Context
 	cancelBoot     context.CancelFunc
+	shell          *startupWindow
 	shutdownOnce   sync.Once
 
 	trayClickMu    sync.Mutex
@@ -43,6 +44,7 @@ type App struct {
 	trayClickTimer *time.Timer
 	drops          dropServer
 	ownsListenPort bool
+	advisor        advisorHost
 }
 
 func (a *App) ServiceName() string { return "desktop" }
@@ -58,6 +60,7 @@ func (a *App) ServiceShutdown() error {
 		}
 		cmd := a.cmd
 		a.cmd = nil
+		a.advisor = advisorHost{}
 		ownsPort := a.ownsListenPort
 		a.ownsListenPort = false
 		a.mu.Unlock()
@@ -182,7 +185,8 @@ func (a *App) setAutostart(on bool) (bool, error) {
 }
 
 func (a *App) applyDashboardPrefs(s Settings) {
-	if a.window == nil || a.isQuitting() {
+	// The v2 dashboard owns its fixed language. Keep any old browser preference intact.
+	if freshCompanyProfile() || a.window == nil || a.isQuitting() {
 		return
 	}
 	js := fmt.Sprintf(
@@ -201,7 +205,33 @@ func (a *App) setStatus(msg string) {
 	if a.app == nil {
 		return
 	}
-	a.app.Event.Emit("desktop:status", msg)
+	a.shell.post(func() {
+		if !a.isQuitting() {
+			a.app.Event.Emit("desktop:status", msg)
+		}
+	})
+}
+
+func desktopShellURL(settings bool) string {
+	if settings {
+		if freshCompanyProfile() {
+			return "/?settings=1&customerZh=1"
+		}
+		return "/?settings=1"
+	}
+	if freshCompanyProfile() {
+		return "/?customerZh=1"
+	}
+	return "/"
+}
+
+func (a *App) setBootError(err error, hint string) {
+	if freshCompanyProfile() {
+		log.Printf("desktop startup: %v", err)
+		a.setStatus(hint)
+		return
+	}
+	a.setStatus(err.Error())
 }
 
 func (a *App) boot() {
@@ -229,19 +259,19 @@ func (a *App) boot() {
 	})
 	if err != nil {
 		if ctx.Err() == nil {
-			a.setStatus(err.Error())
+			a.setBootError(err, "等待更新未能完成。请确认安装已结束，再重新启动财税管家。")
 		}
 		return
 	}
 	if waited {
 		// The owning helper starts the verified/restored app. This waiting
 		// shortcut must not race it by opening another backend on the same DB.
-		a.requestQuit()
+		a.shell.post(a.requestQuit)
 		return
 	}
 	a.setStatus(desktopText(locale, copyStatusCheckingRuntime))
 	if err := ensurePortable(locale, a.setStatus); err != nil {
-		a.setStatus(err.Error())
+		a.setBootError(err, "运行环境未能准备完成，请重新运行安装程序。")
 		return
 	}
 	root := desktopRuntimeDir()
@@ -252,6 +282,7 @@ func (a *App) boot() {
 	}
 	stopOctop(a.cmd)
 	a.cmd = nil
+	a.advisor = advisorHost{}
 	a.mu.Unlock()
 	host, preferred := resolveListen()
 	if existing := findRunningDashboard(host, preferred); existing != "" {
@@ -270,6 +301,7 @@ func (a *App) boot() {
 	defer cancel()
 	var port int
 	var base string
+	var advisor advisorHost
 	for attempt := 1; ; attempt++ {
 		port, err = firstFreePort(preferred, func(candidate int) (bool, error) {
 			if candidate < start {
@@ -288,9 +320,13 @@ func (a *App) boot() {
 			case errors.As(err, &busy):
 				a.setStatus(desktopText(locale, copyErrorNoFreePort, busy.From, busy.To))
 			case errors.As(err, &bind):
-				a.setStatus(desktopText(locale, copyErrorCannotBind, bind.Host, bind.Port, bind.Err.Error()))
+				if freshCompanyProfile() {
+					a.setBootError(err, fmt.Sprintf("无法使用本机端口 %d，请检查端口占用情况后重试。", bind.Port))
+				} else {
+					a.setStatus(desktopText(locale, copyErrorCannotBind, bind.Host, bind.Port, bind.Err.Error()))
+				}
 			default:
-				a.setStatus(err.Error())
+				a.setBootError(err, "无法分配本机端口，请检查端口占用情况后重试。")
 			}
 			return
 		}
@@ -300,14 +336,15 @@ func (a *App) boot() {
 			return
 		}
 		failures := make(chan error, 1)
-		cmd, startErr := startBackend(root, port, octopHome(), failures)
+		base = dashboardURL(host, port)
+		advisor = a.advisorFor(base)
+		cmd, startErr := startBackend(root, port, octopHome(), failures, advisor)
 		a.cmd = cmd
 		a.mu.Unlock()
 		if startErr != nil {
-			a.setStatus(startErr.Error())
+			a.setBootError(startErr, "服务未能启动，请重新打开财税管家。如仍无法启动，请联系管理员。")
 			return
 		}
-		base = dashboardURL(host, port)
 		a.setStatus(desktopText(locale, copyStatusStartingService))
 		var bindErr error
 		for bindErr == nil && !octopAlreadyRunning(base) {
@@ -332,7 +369,7 @@ func (a *App) boot() {
 		}
 		a.mu.Unlock()
 		if attempt >= 3 || deadline.Err() != nil {
-			a.setStatus(bindErr.Error())
+			a.setBootError(bindErr, "服务无法连接本机端口，请关闭占用端口的程序后重试。")
 			return
 		}
 		start = port + 1
@@ -342,6 +379,7 @@ func (a *App) boot() {
 		a.mu.Unlock()
 		return
 	}
+	a.advisor = advisor
 	err = writeDesktopPort(port)
 	if err == nil {
 		a.ownsListenPort = true
@@ -354,6 +392,10 @@ func (a *App) boot() {
 }
 
 func (a *App) showDashboard(base string) {
+	a.shell.post(func() { a.navigateDashboard(base) })
+}
+
+func (a *App) navigateDashboard(base string) {
 	if a.window == nil || a.isQuitting() {
 		return
 	}
@@ -536,7 +578,7 @@ func main() {
 		Title:                "财税管家",
 		Width:                1200,
 		Height:               800,
-		URL:                  "/",
+		URL:                  desktopShellURL(false),
 		Frameless:            true,
 		AllowSimpleEventEmit: true,
 		EnableFileDrop:       true,
@@ -555,12 +597,15 @@ func main() {
 	installDragOverlay := func(_ *application.WindowEvent) { api.scheduleDragOverlay() }
 	win.OnWindowEvent(events.Mac.WebViewDidFinishNavigation, installDragOverlay)
 	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, installDragOverlay)
+	win.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(_ *application.WindowEvent) {
+		api.installAdvisorHost()
+	})
 	win.OnWindowEvent(events.Linux.WindowLoadFinished, installDragOverlay)
 	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "财税管家设置",
 		Width:            settingsWindowWidth,
 		Height:           settingsWindowOuterHeight(),
-		URL:              "/?settings=1",
+		URL:              desktopShellURL(true),
 		Hidden:           true,
 		Frameless:        true,
 		AlwaysOnTop:      true,
@@ -618,8 +663,12 @@ func main() {
 		log.Printf("enable sleep prevention: %v", err)
 	}
 
-	// Navigation can complete before WebView2 has created its controller on a
-	// fast backend reconnect. Start boot only after the shell runtime is ready.
+	// Start one owned backend alongside WebView2 on Windows. Even a fast
+	// reconnect must wait for the controller before touching the window.
+	if runtime.GOOS == "windows" && freshCompanyProfile() {
+		api.shell = &startupWindow{}
+		go api.boot()
+	}
 	var bootOnce sync.Once
 	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 		bootOnce.Do(func() {
@@ -628,7 +677,11 @@ func main() {
 					restoreMainAfterDockClick(win, settingsWin)
 				}
 			})
-			go api.boot()
+			if api.shell != nil {
+				go api.shell.open()
+			} else {
+				go api.boot()
+			}
 		})
 	})
 

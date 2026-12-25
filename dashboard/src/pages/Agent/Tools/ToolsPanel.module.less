@@ -195,3 +195,30 @@
     color: color-mix(in srgb, var(--tool-accent) 88%, #fff);
   }
 }
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  > :global(.ant-input-affix-wrapper) {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  > :global(.ant-select) {
+    flex: 0 1 176px;
+    min-width: 0;
+  }
+  > :global(.ant-checkbox-wrapper) {
+    flex: none;
+  }
+  @media (max-width: 520px) {
+    > :global(.ant-input-affix-wrapper) {
+      flex-basis: 100%;
+    }
+    > :global(.ant-select) {
+      flex: 1;
+    }
+  }
+}

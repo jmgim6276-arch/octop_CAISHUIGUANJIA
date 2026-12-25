@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -99,6 +100,47 @@ class _JsonResp:
 
     def __exit__(self, *args: object) -> None:
         return None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        http.client.IncompleteRead(b'{"info":', 120),
+        ConnectionResetError("connection closed"),
+        UnicodeDecodeError("utf-8", b"\xe4", 0, 1, "truncated character"),
+    ],
+)
+def test_interrupted_pypi_payload_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    def interrupted_read(_: _JsonResp) -> bytes:
+        raise failure
+
+    monkeypatch.setattr(_JsonResp, "read", interrupted_read)
+    monkeypatch.setattr(
+        "octop.infra.setup.self_update.urllib.request.urlopen", lambda *a, **kw: _JsonResp({})
+    )
+    assert fetch_pypi_info() is None
+
+
+def test_interrupted_pypi_description_keeps_the_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    catalog = {
+        "info": {"version": "1.0.1", "description": "stable release"},
+        "releases": {"1.0.2b5": [{}]},
+    }
+
+    def interrupted_version(url: str, timeout: int) -> dict[str, object]:
+        if url.endswith("/octop/json"):
+            return catalog
+        raise http.client.IncompleteRead(b"{", 1024)
+
+    monkeypatch.setattr("octop.infra.setup.self_update._load_pypi_json", interrupted_version)
+    info = fetch_pypi_info()
+    assert info is not None
+    assert info.version == "1.0.2b5"
+    assert info.description == "stable release"
 
 
 def test_fetch_pypi_info_loads_prerelease_description(

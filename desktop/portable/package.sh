@@ -124,15 +124,20 @@ assemble_one() {
   fi
 
   echo "[package] ${plat}: staging → ${staging}"
-  # Resolve before recursive replacement; a stale staging junction must not redirect it.
+  # macOS realpath lacks GNU -m. Only resolve an existing, unlinked directory.
   local release_root
-  release_root="$(cd "$GREEN_RELEASE" && pwd -P)"
-  if [[ "$(realpath -m "$staging")" != "${release_root}/KXCZ-${plat}" ]]; then
-    echo "[package] staging path escaped the selected release directory" >&2
-    exit 1
+  release_root="$(CDPATH= cd -P -- "$GREEN_RELEASE" && pwd -P)"
+  if [[ -L "$staging" || -e "$staging" ]]; then
+    if [[ -L "$staging" || ! -d "$staging" ]] ||
+        [[ "$(CDPATH= cd -P -- "$staging" && pwd -P)" != "${release_root}/KXCZ-${plat}" ]]; then
+      echo "[package] staging path escaped the selected release directory" >&2
+      exit 1
+    fi
+    rm -rf "$staging"
   fi
-  rm -rf "$staging"
-  mkdir -p "${staging}/packages"
+  # A path that appeared after the check must not be reused.
+  mkdir "$staging"
+  mkdir "${staging}/packages"
   cp -a "$runtime" "${staging}/runtime"
 
   local common_args=(
@@ -287,6 +292,26 @@ assemble_one() {
       exit 1
     fi
     mkdir -p "${staging}/company-content" "${staging}/company-node" "${staging}/node"
+    if [[ "${KXCZ_COMPANY_PROFILE_GENERATION:-}" == "v2" ]]; then
+      if [[ "$plat" != windows-amd64 || -z "${KXCZ_VOICE_BUNDLE:-}" ]]; then
+        echo "[package] Windows x64 customer media requires the reviewed KXCZ_VOICE_BUNDLE" >&2
+        exit 1
+      fi
+      "${staging}/runtime/python.exe" -I "${REPO_ROOT}/desktop/portable/voice_bundle.py" --stage "${KXCZ_VOICE_BUNDLE}" "${staging}"
+    fi
+    if [[ -n "${KXCZ_TAX_ADVISOR_SOURCE:-}${KXCZ_TAX_ADVISOR_CLI:-}${KXCZ_TAX_ANALYSIS_EXE:-}${KXCZ_TAX_EMBEDDED_EXE:-}${KXCZ_TAX_ADVISOR_OVERLAY:-}" ]]; then
+      if [[ "$plat" != windows-amd64 ]]; then
+        echo "[package] tax advisor requires a Windows x64 customer build" >&2
+        exit 1
+      fi
+      "${staging}/runtime/python.exe" -I "${REPO_ROOT}/scripts/windows/build_tax_advisor.py" \
+        --source "${KXCZ_TAX_ADVISOR_SOURCE:?set the official tax advisor installation folder}" \
+        --cli "${KXCZ_TAX_ADVISOR_CLI:?set the tax-advisor-cli.exe build}" \
+        --analysis "${KXCZ_TAX_ANALYSIS_EXE:?set the tax-analysis.exe build}" \
+        --embedded "${KXCZ_TAX_EMBEDDED_EXE:?set the tax-embedded.exe build}" \
+        --overlay "${KXCZ_TAX_ADVISOR_OVERLAY:?set the 1219 runtime overlay}" \
+        --output "${staging}/tax-advisor"
+    fi
     # Explicit allowlists exclude npm credentials, local profiles and signing private keys.
     local public_file
     for public_file in client.json trust.json content.zip release.json; do
@@ -326,7 +351,10 @@ print("Company content and bundled runtime dependencies verified:", profile["con
   zip_name="$(basename "$zip_path")"
   (
     cd "$GREEN_RELEASE"
-    if command -v zip >/dev/null 2>&1; then
+    if [[ -n "${KXCZ_CLIENT_BUNDLE:-}" && "${KXCZ_COMPANY_PROFILE_GENERATION:-}" == "v2" ]]; then
+      "$(runtime_python "${staging}/runtime")" -I -B "${REPO_ROOT}/desktop/portable/archive.py" \
+        "$zip_name" "KXCZ-${plat}" --bundle-feishu --bundle-models
+    elif command -v zip >/dev/null 2>&1; then
       zip -qry "$zip_name" "KXCZ-${plat}"
     else
       # Windows command discovery can find the Store's nonfunctional python3

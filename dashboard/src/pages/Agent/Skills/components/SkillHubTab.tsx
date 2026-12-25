@@ -153,6 +153,9 @@ export default function SkillHubTab({
 
   const fetchRankings = useCallback(
     async (force = false) => {
+      abortRef.current?.abort();
+      setSearching(false);
+      setLoadError(null);
       if (!force) {
         const cached = loadRankingsCache();
         if (cached && Object.keys(cached).length > 0) {
@@ -161,11 +164,9 @@ export default function SkillHubTab({
           return;
         }
       }
-      abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       setLoading(true);
-      setLoadError(null);
       try {
         const resp = await request<RankingsResponse>(
           skillHubRankingsPath(browseTarget),
@@ -238,6 +239,7 @@ export default function SkillHubTab({
     }, 350);
     return () => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      abortRef.current?.abort();
     };
   }, [searchKeyword, fetchRankings, fetchHubSkills]);
 
@@ -325,6 +327,12 @@ export default function SkillHubTab({
     setDrawerOpen(true);
   };
 
+  const refreshMarket = () => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    if (searchKeyword) void fetchHubSkills(searchKeyword.trim());
+    else void fetchRankings(true);
+  };
+
   if (loading && !searchKeyword) {
     return (
       <div
@@ -336,31 +344,6 @@ export default function SkillHubTab({
         }}
       >
         <Spin size="large" />
-      </div>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          minHeight: 200,
-          gap: 16,
-          paddingTop: 48,
-        }}
-      >
-        <div style={{ color: "var(--fn-color-danger, #ff4d4f)" }}>
-          {loadError}
-        </div>
-        <Button
-          icon={<RefreshCw size={14} />}
-          onClick={() => void fetchRankings(true)}
-        >
-          {t("common.refresh")}
-        </Button>
       </div>
     );
   }
@@ -391,10 +374,18 @@ export default function SkillHubTab({
           type="text"
           size="small"
           style={{ color: "var(--fn-text-tertiary)" }}
-          onClick={() => void fetchRankings(true)}
+          onClick={refreshMarket}
         >
           {t("common.refresh")}
         </Button>
+      </div>
+
+      <div className={styles.communityNote}>
+        {onPick
+          ? t("skills.skillHubPickNote")
+          : packageId
+          ? t("skills.skillHubPackageNote")
+          : t("skills.skillHubCommunityNote")}
       </div>
 
       {!searchKeyword && (
@@ -411,7 +402,11 @@ export default function SkillHubTab({
         />
       )}
 
-      {displaySkills.length === 0 ? (
+      {loadError ? (
+        <div role="alert" style={{ color: "var(--fn-color-danger, #ff4d4f)" }}>
+          {loadError}
+        </div>
+      ) : displaySkills.length === 0 ? (
         <div
           style={{
             color: "var(--fn-text-tertiary)",
@@ -476,13 +471,14 @@ export default function SkillHubTab({
                   size="small"
                   type={isInstalled(skill.slug) ? "default" : "primary"}
                   icon={
-                    isInstalled(skill.slug) ? (
+                    onPick ? null : isInstalled(skill.slug) ? (
                       <RefreshCw size={14} />
                     ) : (
                       <Download size={14} />
                     )
                   }
                   loading={installingSlug === skill.slug}
+                  disabled={!!onPick && isInstalled(skill.slug)}
                   onClick={(e) => {
                     e.stopPropagation();
                     void handleInstall(skill);
@@ -508,6 +504,7 @@ export default function SkillHubTab({
         onClose={() => setDrawerOpen(false)}
         onInstall={(skill) => void handleInstall(skill)}
         installing={installingSlug === selectedSkill?.slug}
+        pickOnly={!!onPick}
         isInstalled={!!selectedSkill && isInstalled(selectedSkill.slug)}
       />
     </div>

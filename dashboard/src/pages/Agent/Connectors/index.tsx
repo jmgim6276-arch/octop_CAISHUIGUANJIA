@@ -316,7 +316,8 @@ function isHostCliConnector(kind: string): boolean {
   ].includes(kind);
 }
 
-function ConnectorConfigDrawer({
+export function ConnectorConfigDrawer({
+  fromChat = false,
   open,
   entry,
   instance,
@@ -328,6 +329,7 @@ function ConnectorConfigDrawer({
   instance: ConnectorInstance | null;
   onClose: () => void;
   onSaved: (created?: ConnectorInstance) => void;
+  fromChat?: boolean;
 }) {
   const { t } = useTranslation();
   const user = useCurrentUser();
@@ -365,11 +367,16 @@ function ConnectorConfigDrawer({
   const mailProvider = Form.useWatch("mail_provider", form) ?? "qq";
   const defaultOpen = Form.useWatch("default_open", form) === true;
   const selectedMailProvider = mailProviderById(String(mailProvider));
-  const draftScope = entry
-    ? instance
-      ? `connector:${instance.instance_id}`
-      : `connector:new:${entry.kind}`
-    : "";
+  // Chat keeps only the task draft. Credentials and the connector page’s
+  // sharing preferences must stay out of this one-task authorization.
+  const isPrivate = entry?.mcp_mode === "private";
+  const privateOAuth = isPrivate && entry?.auth_kind === "oauth2";
+  const draftScope =
+    !fromChat && entry && !isPrivate
+      ? instance
+        ? `connector:${instance.instance_id}`
+        : `connector:new:${entry.kind}`
+      : "";
   const restoringDraftRef = useRef(false);
 
   const applyConnectorDraft = useCallback(() => {
@@ -382,7 +389,7 @@ function ConnectorConfigDrawer({
   }, [draftScope, form]);
 
   useEffect(() => {
-    if (!open || !entry) return;
+    if (!open || !entry || (isPrivate && fromChat)) return;
     setShowManual(false);
     setAuthInfo(null);
     setInstanceDetail(null);
@@ -457,7 +464,7 @@ function ConnectorConfigDrawer({
     } else {
       applyConnectorDraft();
     }
-  }, [open, entry, instance, form, applyConnectorDraft]);
+  }, [open, entry, instance, form, applyConnectorDraft, isPrivate, fromChat]);
 
   const openUrl = (url: string | null | undefined) => {
     if (!url) return;
@@ -846,6 +853,12 @@ function ConnectorConfigDrawer({
     }
   };
 
+  const cancelOAuth = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    setAuthorizing(false);
+    return () => cancelOAuth.current?.();
+  }, [open, entry?.kind, instance?.instance_id]);
+
   const handleOAuth = async () => {
     if (!entry || authorizing) return;
     const popup = tryOpenAuthPopup("", "octop-oauth", "width=520,height=720");
@@ -869,6 +882,16 @@ function ConnectorConfigDrawer({
       if (pollTimer !== undefined) clearInterval(pollTimer);
       if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
       window.removeEventListener("message", onMessage);
+      cancelOAuth.current = null;
+    };
+    cancelOAuth.current = () => {
+      settled = true;
+      cleanup();
+      try {
+        popup?.close();
+      } catch {
+        /* Already closed. */
+      }
     };
 
     const finishWithTokens = async (tokens: Record<string, unknown>) => {
@@ -893,7 +916,10 @@ function ConnectorConfigDrawer({
           credentials.oauth_client_secret = tokens.oauth_client_secret;
         if (tokens.openid) credentials.openid = tokens.openid;
 
-        if (!credentials.access_token) {
+        if (privateOAuth) credentials.oauth_grant = tokens.oauth_grant;
+        if (
+          privateOAuth ? !credentials.oauth_grant : !credentials.access_token
+        ) {
           message.error(t("connectors.oauthFailed", "获取授权结果失败"));
           return;
         }
@@ -903,8 +929,10 @@ function ConnectorConfigDrawer({
             display_name: String(values.display_name || entry.name),
             description: String(values.description || entry.description),
             credentials,
-            default_open: values.default_open === true,
-            shared: values.shared === true,
+            ...(!fromChat && {
+              default_open: !isPrivate && values.default_open === true,
+              shared: !isPrivate && values.shared === true,
+            }),
           });
         } else {
           await connectorsApi.createInstance({
@@ -912,8 +940,8 @@ function ConnectorConfigDrawer({
             display_name: String(values.display_name || entry.name),
             description: String(values.description || entry.description),
             credentials,
-            default_open: values.default_open === true,
-            shared: values.shared === true,
+            default_open: !isPrivate && values.default_open === true,
+            shared: !isPrivate && values.shared === true,
           });
         }
         clearFormDraft(draftScope);
@@ -921,6 +949,12 @@ function ConnectorConfigDrawer({
         onSaved();
         onClose();
       } catch (e) {
+        if (privateOAuth) {
+          message.error(
+            apiErrorMessage(e, t("connectors.createFailed", "创建失败"), t),
+          );
+          return;
+        }
         console.error(e);
         form.setFieldsValue({
           display_name: entry.name,
@@ -960,8 +994,9 @@ function ConnectorConfigDrawer({
     try {
       const { authorize_url, state_id } = await connectorsApi.oauthStart(
         { type: "catalog", kind: entry.kind },
-        "/connectors",
+        fromChat ? "/connectors?chat_auth=1" : "/connectors",
       );
+      if (settled) return;
       stateId = state_id;
       window.addEventListener("message", onMessage);
       // Ardot (and some IdPs) set COOP so window.opener is null after redirect;
@@ -1074,7 +1109,14 @@ function ConnectorConfigDrawer({
             kind: entry.kind,
             credentials: buildCredentials(entry, values),
           });
-      if (r.ok) {
+      if (r.ok && (isPrivate || r.local_only)) {
+        message.success(
+          t(
+            "connectors.localCheckPassed",
+            "凭据格式检查通过，未访问服务商，未验证接口权限。",
+          ),
+        );
+      } else if (r.ok) {
         const tools = r.tools ?? [];
         setProbeResult(tools);
         if (canUseStored) {
@@ -1090,7 +1132,7 @@ function ConnectorConfigDrawer({
         message.error(r.error ?? t("connectors.probeFailed", "探测失败"));
       }
     } catch (e) {
-      console.error(e);
+      if (!isPrivate) console.error(e);
       message.error(
         apiErrorMessage(e, t("connectors.probeFailed", "探测失败"), t),
       );
@@ -1131,8 +1173,10 @@ function ConnectorConfigDrawer({
           display_name: values.display_name as string,
           description: values.description as string,
           credentials: payload,
-          default_open: values.default_open === true,
-          shared: values.shared === true,
+          ...(!fromChat && {
+            default_open: !isPrivate && values.default_open === true,
+            shared: !isPrivate && values.shared === true,
+          }),
         });
       } else {
         const created = await connectorsApi.createInstance({
@@ -1140,8 +1184,8 @@ function ConnectorConfigDrawer({
           display_name: values.display_name as string,
           description: values.description as string,
           credentials: payload,
-          default_open: values.default_open === true,
-          shared: values.shared === true,
+          default_open: !isPrivate && values.default_open === true,
+          shared: !isPrivate && values.shared === true,
         });
         if (entry.kind === "agently-cli" || entry.kind === "dingtalk-cli") {
           clearFormDraft(draftScope);
@@ -1159,7 +1203,7 @@ function ConnectorConfigDrawer({
       onSaved();
       onClose();
     } catch (e) {
-      console.error(e);
+      if (!isPrivate) console.error(e);
       message.error(
         apiErrorMessage(e, t("connectors.createFailed", "创建失败"), t),
       );
@@ -1168,7 +1212,7 @@ function ConnectorConfigDrawer({
     }
   };
 
-  if (!entry) return null;
+  if (!entry || (isPrivate && fromChat)) return null;
 
   const hasOAuthPopup =
     entry.auth_kind === "oauth2" &&
@@ -1223,14 +1267,20 @@ function ConnectorConfigDrawer({
           <Button
             icon={<Activity size={14} />}
             loading={probing}
-            disabled={entry.kind === "agently-cli" && !hasStoredCredentials}
+            disabled={
+              (privateOAuth || entry.kind === "agently-cli") &&
+              !hasStoredCredentials
+            }
             onClick={() => void handleProbe()}
           >
-            {t("connectors.probe", "探测")}
+            {isPrivate
+              ? t("connectors.localCheck", "本地检查")
+              : t("connectors.probe", "探测")}
           </Button>
           <Button
             type="primary"
             loading={saving}
+            disabled={privateOAuth && (!hasStoredCredentials || authorizing)}
             onClick={() => void handleSubmit()}
           >
             {t("common.save")}
@@ -1616,6 +1666,7 @@ function ConnectorConfigDrawer({
               const isSecret = field.secret || field.field_type === "password";
               const input = isSecret ? (
                 <Input.Password
+                  autoComplete={isPrivate ? "new-password" : undefined}
                   placeholder={
                     hasStoredCredentials && field.secret
                       ? t("connectors.secretPlaceholder", "留空表示不修改")
@@ -1948,7 +1999,25 @@ function ConnectorConfigDrawer({
               </>
             )}
 
-          {entry.auth_kind === "oauth2" && (
+          {privateOAuth && (
+            <div className={styles.configuredBadge}>
+              {!hasOAuthPopup
+                ? t(
+                    "connectors.readOnlyOAuthUnavailable",
+                    "请在本机地址或已登记的 HTTPS 地址完成授权。",
+                  )
+                : preview?.oauth_configured
+                ? t(
+                    "connectors.readOnlyOAuthSaved",
+                    "已保存只读授权，可再次授权以更新连接。",
+                  )
+                : t(
+                    "connectors.readOnlyOAuthHint",
+                    "点击「一键授权」，登录并同意只读访问后自动保存。",
+                  )}
+            </div>
+          )}
+          {entry.auth_kind === "oauth2" && !privateOAuth && (
             <>
               <Form.Item name="access_token" hidden>
                 <Input />
@@ -2165,6 +2234,7 @@ function ConnectorConfigDrawer({
           )}
 
           <Form.Item
+            hidden={fromChat || isPrivate}
             name="shared"
             label={t("connectors.shared", "是否共享")}
             valuePropName="checked"
@@ -2177,6 +2247,7 @@ function ConnectorConfigDrawer({
           </Form.Item>
 
           <Form.Item
+            hidden={fromChat || isPrivate}
             name="default_open"
             label={t("connectors.defaultEnabled", "是否默认开启")}
             valuePropName="checked"
@@ -2191,7 +2262,7 @@ function ConnectorConfigDrawer({
           >
             <Switch />
           </Form.Item>
-          {defaultOpen ? (
+          {!fromChat && !isPrivate && defaultOpen ? (
             <Alert
               type="warning"
               showIcon
@@ -2264,7 +2335,10 @@ const CONNECTOR_TABS: TabBarItem<ConnectorTab>[] = [
 export default function ConnectorsPage() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<ConnectorTab>("enabled");
+  const managing = searchParams.get("manage") === "1";
+  const [tab, setActiveTab] = useState<ConnectorTab>("enabled");
+  const activeTab = managing ? tab : "builtin";
+  const [filter, setFilter] = useState("");
   const [drawerEntry, setDrawerEntry] = useState<ConnectorCatalogEntry | null>(
     null,
   );
@@ -2275,6 +2349,17 @@ export default function ConnectorsPage() {
   >(null);
   const { catalog, instances, loading, refresh } = useConnectorInstances();
 
+  const filtered = catalog.filter((entry) =>
+    [
+      entry.name,
+      entry.description,
+      entry.kind,
+      t("connectors.category." + entry.category, entry.category),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
+  );
   const configuredCount = useMemo(() => {
     return instances.filter((instance) => instance.has_credentials).length;
   }, [instances]);
@@ -2282,6 +2367,15 @@ export default function ConnectorsPage() {
   useEffect(() => {
     const oauthState = searchParams.get("oauth_state");
     if (!oauthState) return;
+    // Desktop browsers and COOP providers may have no opener. Only the
+    // initiating chat drawer can claim this result; cancellation stops polling.
+    if (searchParams.get("chat_auth") === "1") {
+      searchParams.delete("oauth_state");
+      searchParams.delete("chat_auth");
+      setSearchParams(searchParams, { replace: true });
+      message.info(t("chat.connectTask.returnToChat"));
+      return;
+    }
     void (async () => {
       try {
         const pending = await connectorsApi.oauthPending(oauthState);
@@ -2342,17 +2436,19 @@ export default function ConnectorsPage() {
 
   return (
     <PageShell.Tabbed
+      embedded
       title={t("pageShell.connectors.title")}
-      subtitle={t("pageShell.connectors.subtitle")}
       tabBar={
-        <TabBar
-          tabs={CONNECTOR_TABS}
-          activeKey={activeTab}
-          onChange={(key) => {
-            if (key === "custom") setCustomFocusServerName(null);
-            setActiveTab(key);
-          }}
-        />
+        managing && (
+          <TabBar
+            tabs={CONNECTOR_TABS}
+            activeKey={activeTab}
+            onChange={(key) => {
+              if (key === "custom") setCustomFocusServerName(null);
+              setActiveTab(key);
+            }}
+          />
+        )
       }
     >
       {activeTab === "custom" ? (
@@ -2444,6 +2540,16 @@ export default function ConnectorsPage() {
       ) : (
         <>
           <div className={styles.listToolbar}>
+            <Input
+              allowClear
+              aria-label={t("pageShell.connectors.title")}
+              placeholder={
+                t("workbenchBar.search") + t("pageShell.connectors.title")
+              }
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              style={{ maxWidth: 320 }}
+            />
             <span className={styles.listToolbarMeta}>
               {t("connectors.listSummary", {
                 total: catalog.length,
@@ -2466,8 +2572,14 @@ export default function ConnectorsPage() {
             </div>
           ) : (
             <div className={styles.typeGrid}>
-              {catalog.map((entry) => (
+              {filtered.length === 0 && (
+                <p role="status">{t("experts.searchEmpty")}</p>
+              )}
+              {filtered.map((entry) => (
                 <ConnectorCard
+                  configured={instances.some(
+                    (v) => v.kind === entry.kind && v.has_credentials,
+                  )}
                   key={entry.kind}
                   entry={entry}
                   onConfigure={handleConfigure}

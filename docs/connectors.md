@@ -50,6 +50,9 @@ are updating `catalog.json` in the same change.
 | `didi` | DiDi | 滴滴 | travel | api_key | remote |
 | `yuandian` | Yuandian | 元典 | professional | api_key | gateway |
 | `qcc` | Qichacha | 企查查 | professional | oauth2 | internal |
+| `opencpai` | OpenCPAi Knowledge Base | 审小匠知识库 | knowledge | oauth2 | private |
+| `qcc-open` | Qichacha Open Platform | 企查查开放平台 | professional | custom_fields | private |
+| `qxy-open` | Qixiangyun Business Lookup | 企享云商事查询 | professional | custom_fields | private |
 | `tencent-ardot` | Tencent Ardot | 腾讯设计 Ardot | office | oauth2 | remote |
 | `youdao-note` | Youdao Note | 有道云笔记 | knowledge | personal_token | remote |
 | `notion` | Notion | Notion | knowledge | oauth2 | remote |
@@ -71,6 +74,20 @@ are updating `catalog.json` in the same change.
 | `remote` | The harness talks to the vendor MCP URL. | Harness 直连厂商 MCP 地址。 |
 | `gateway` | An in-process Python adapter; the harness config is a name-only placeholder. | 进程内 Python 适配器；Harness 配置只占位。 |
 | `internal` | Octop hosts HTTP MCP at `/api/internal/mcp`; the harness loads it over HTTP. | Octop 在 `/api/internal/mcp` 托管 HTTP MCP，Harness 经 HTTP 加载。 |
+| `private` | Only dedicated tools use the owner's credentials. Tests check the format locally. | 仅本人的专用工具按需读取加密凭据，测试只在本地检查格式。 |
+
+## 企业尽调和商机分析
+
+在「工具与资料 → 连接器」配置个人应用凭据，再回到「商机管理专家」对话。企业尽调、商机分析、离线台账与后续跟进使用同一位专家。连接器本地检查只验证凭据格式，产品开通、服务权限和费用以服务商确认为准。
+
+| 任务 | 个人连接 | 适用范围 |
+|---|---|---|
+| 用简称找候选企业 | 企享云商事查询 0046 | 未选客户时使用，先由本人核定主体 |
+| 企业尽调、核验工商变更 | 企享云商事查询 0068 | 单次尽调选 1 至 5 项，各查第一页。变更另查 1 至 3 页 |
+| 已授权客户的单月财税资料 | 企享云商事查询 0068 和 0050 解析版 | 0068 核验主体，0050 在企业已授权、办税人员已登录的前提下采集。发起、查进度、取统计分别审批 |
+| 补查简称、工商变更 | 企查查开放平台 | 明确指定且单独批准。两家已配置时须先确认企享云的功能缺口，不因失败自动切换。凭据与企查查 MCP 分开 |
+
+各项在线查询可能计费。不要在连接器或对话中输入税局密码或验证码。办理流程见[商机管理专家使用说明](../company-content/taxdesk/README.md)。企享云法规库 0052 供会计准则、税务咨询与税审专家使用，详见[专家引用复核与只读知识来源](expert-evidence.md)。
 
 ## Catalog JSON / 目录 JSON
 

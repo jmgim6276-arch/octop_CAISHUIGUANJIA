@@ -12,7 +12,10 @@ const state = vi.hoisted(() => ({
   keys: vi.fn(),
   history: vi.fn(),
   keyRemark: vi.fn().mockRejectedValue(new Error("unverified")),
-  t: (key: string) => key,
+  t: (key: string, options?: { ready: number; shown: number }) =>
+    key === "companyModels.registrationPage"
+      ? `${key} ${options?.ready}/${options?.shown}`
+      : key,
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: state.t }) }));
 vi.mock("../../hooks/useServerTimezone", () => ({
@@ -39,6 +42,7 @@ const page = (ids: string[]) => ({
 });
 const props = () => ({
   refreshKey: 1,
+  catalogPublished: true,
   onDirty: vi.fn(),
   onChanged: vi.fn(),
   disabled: false,
@@ -49,6 +53,64 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.keys.mockResolvedValue(page(["one", "two"]));
   state.history.mockResolvedValue([]);
+});
+
+const free = (id: string) => ({
+  ...key(id),
+  account_id: null,
+  customer_name: null,
+  owner_username: null,
+  ownership_status: "unassigned",
+  lifecycle: "available",
+});
+
+it("does not offer an unbound quarantined key for registration or retirement", async () => {
+  state.keys.mockResolvedValue({
+    ...page(["old"]),
+    keys: [{ ...free("old"), enabled: 0, lifecycle: "quarantined" }],
+  });
+  render(<KeyPool {...props()} />);
+  expect(await screen.findByText("companyModels.unbound")).toBeVisible();
+  expect(screen.getByText("companyModels.lifecycle.quarantined")).toBeVisible();
+  expect(screen.getByText("companyModels.disabled")).toBeVisible();
+  expect(screen.getByText("companyModels.registrationPage 0/1")).toBeVisible();
+  expect(screen.queryByText("companyModels.assignable")).toBeNull();
+  expect(screen.queryByText("companyModels.retireKey")).toBeNull();
+  expect(screen.queryByText("companyModels.reuseKey")).toBeNull();
+});
+
+it("counts only enabled, available, unbound keys on this page", async () => {
+  state.keys.mockResolvedValue({
+    ...page([]),
+    total: 51,
+    keys: [
+      free("ready"),
+      { ...free("disabled"), enabled: 0 },
+      { ...free("retired"), lifecycle: "retired" },
+      { ...key("assigned"), lifecycle: "available" },
+      { ...key("pending"), lifecycle: "pending_retirement" },
+    ],
+  });
+  render(<KeyPool {...props()} />);
+  expect(
+    await screen.findByText("companyModels.registrationPage 1/5"),
+  ).toBeVisible();
+  expect(screen.getAllByText("companyModels.assignable")).toHaveLength(1);
+  expect(screen.getByText("companyModels.retireKey")).toBeVisible();
+  expect(screen.getByText("companyModels.reuseKey")).toBeVisible();
+});
+
+it("requires a published catalog even when a free key is enabled", async () => {
+  state.keys.mockResolvedValue({ ...page(["one"]), keys: [free("one")] });
+  const p = props();
+  const { rerender } = render(<KeyPool {...p} catalogPublished={false} />);
+  expect(
+    await screen.findByText("companyModels.registrationNoCatalog"),
+  ).toBeVisible();
+  await screen.findByText("companyModels.lifecycle.available");
+  expect(screen.queryByText("companyModels.assignable")).toBeNull();
+  rerender(<KeyPool {...p} />);
+  expect(await screen.findByText("companyModels.assignable")).toBeVisible();
 });
 
 it("opens the stable customer ID despite duplicate customer names", async () => {

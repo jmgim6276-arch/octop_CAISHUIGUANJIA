@@ -32,6 +32,18 @@ export function isPinnedToolUiMessage(message: ChatMessage): boolean {
     pluginId,
     parsed,
   });
+  if (reg?.pluginId === "builtin" && reg.id === "expert_evidence") {
+    const result = parsed.data ?? parsed.raw;
+    return (
+      !!result &&
+      typeof result === "object" &&
+      !("error" in result) &&
+      "action" in result &&
+      (result.action === "read" ||
+        result.action === "search" ||
+        result.action === "review")
+    );
+  }
   return reg != null && reg.id !== "default" && reg.pluginId !== "builtin";
 }
 

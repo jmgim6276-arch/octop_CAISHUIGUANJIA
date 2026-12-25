@@ -28,6 +28,8 @@ export interface PathTabsConfig {
 
 interface PageShellProps {
   title: string;
+  /** The enclosing resource view supplies a title and tabs. */
+  embedded?: boolean;
   subtitle?: string;
   /** Right-aligned action buttons shown alongside the title. */
   actions?: React.ReactNode;
@@ -94,6 +96,7 @@ function PathTabsSegmented({
  */
 function PageShell({
   title,
+  embedded = false,
   subtitle,
   actions,
   stackActionsOnMobile,
@@ -139,51 +142,55 @@ function PageShell({
         display: "flex",
         flexDirection: "column",
         height: "100%",
-        padding: `${outerPadTop}px ${outerPad}px ${outerPadBottom}`,
+        padding: `${
+          embedded ? 0 : outerPadTop
+        }px ${outerPad}px ${outerPadBottom}`,
         boxSizing: "border-box",
         overflow: "hidden",
       }}
     >
       {/* Title row — fixed, never scrolls */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: isMobile && stackActionsOnMobile ? "column" : "row",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 12,
-          flexShrink: 0,
-          marginBottom: agentScoped ? 12 : 24,
-          paddingRight: titleRowEndPadding(outerPad),
-        }}
-      >
-        <div style={{ minWidth: 0 }}>
-          <Title
-            level={4}
-            style={{
-              margin: 0,
-              lineHeight: "28px",
-              fontSize: 20,
-              fontWeight: 600,
-            }}
-          >
-            {title}
-          </Title>
-          {subtitle && (
-            <Text
-              type="secondary"
-              style={{ fontSize: 13, marginTop: 4, display: "block" }}
+      {!embedded && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: isMobile && stackActionsOnMobile ? "column" : "row",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 12,
+            flexShrink: 0,
+            marginBottom: agentScoped ? 12 : 24,
+            paddingRight: titleRowEndPadding(outerPad),
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <Title
+              level={4}
+              style={{
+                margin: 0,
+                lineHeight: "28px",
+                fontSize: 20,
+                fontWeight: 600,
+              }}
             >
-              {subtitle}
-            </Text>
+              {title}
+            </Title>
+            {subtitle && (
+              <Text
+                type="secondary"
+                style={{ fontSize: 13, marginTop: 4, display: "block" }}
+              >
+                {subtitle}
+              </Text>
+            )}
+          </div>
+          {titleActions && (
+            <div style={{ flexShrink: 0, paddingTop: 2, maxWidth: "100%" }}>
+              {titleActions}
+            </div>
           )}
         </div>
-        {titleActions && (
-          <div style={{ flexShrink: 0, paddingTop: 2, maxWidth: "100%" }}>
-            {titleActions}
-          </div>
-        )}
-      </div>
+      )}
 
       {agentScoped && (
         <div className={styles.agentBar}>
@@ -199,7 +206,7 @@ function PageShell({
         style={{
           flex: 1,
           background: "var(--fn-bg-container, var(--fn-bg-elevated))",
-          borderRadius: 8,
+          borderRadius: embedded ? "0 0 8px 8px" : 8,
           padding: contentPad,
           paddingBottom: pinBody
             ? contentPad

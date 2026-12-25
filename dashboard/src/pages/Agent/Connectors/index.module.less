@@ -1085,3 +1085,67 @@
 .customMcpFooterSaveOnly {
   justify-content: flex-end;
 }
+.connectionState {
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  margin-right: auto;
+  &[data-connected="true"] {
+    color: var(--fn-color-success, #08785b);
+  }
+}
+.typeCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.typeCard {
+  background: var(--fn-bg-elevated);
+}
+.listToolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .typeCard,
+  .typeCard:hover,
+  .typeCard:focus-visible {
+    transition: none;
+    transform: none;
+  }
+}
+.typeCard .typeCardDesc {
+  color: var(--fn-text-secondary);
+}
+.typeCard .typeCardFooter {
+  width: 100%;
+  align-self: stretch;
+  position: static;
+  min-width: 0;
+}
+.typeCard .typeCardHint {
+  color: var(--fn-text-brand);
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+.typeCard .categoryChip {
+  color: color-mix(
+    in srgb,
+    var(--connector-accent) 52%,
+    var(--fn-text-primary)
+  ) !important;
+}
+.typeCard:has(.connectionState) {
+  padding: 17px 18px;
+  min-height: 152px;
+}
+@media (max-width: 767px) {
+  .listToolbar .listToolbarMeta {
+    font-size: 12px;
+  }
+  .listToolbar input {
+    width: 100%;
+  }
+  .typeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
