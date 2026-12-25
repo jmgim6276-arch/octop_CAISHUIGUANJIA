@@ -151,6 +151,15 @@ _EVIDENCE_FIELDS = (
     "start_date",
     "end_date",
 )
+_OPPORTUNITY_FIELDS = (
+    "action",
+    "provider",
+    "company",
+    "sections",
+    "page_limit",
+    "period",
+    "area_code",
+)
 # Subgraphs inherit interrupt_on but not the custom middleware chain. The prefix
 # allows the host to mark and redact their native LangChain requests at ingress.
 _NESTED_PREFIX = "[kxcz:confirm] "
@@ -166,9 +175,16 @@ def _summary(name: str, args: dict[str, Any], reason: str) -> dict[str, Any]:
     # Only summary fields leave the graph. Never forward the token, command body,
     # typed text, file contents, or plugin-specific credentials to the review UI.
     safe: dict[str, str] = {}
-    for key in _EVIDENCE_FIELDS if name == "expert_evidence" else _REVIEW_FIELDS:
+    fields: tuple[str, ...] = _EVIDENCE_FIELDS if name == "expert_evidence" else _REVIEW_FIELDS
+    if name == "manage_opportunities":
+        fields = _OPPORTUNITY_FIELDS
+    for key in fields:
         value = args.get(key)
         if isinstance(value, list):
+            if name == "manage_opportunities" and key == "sections":
+                from octop.infra.opportunities.qxy_insight import SECTIONS
+
+                value = [SECTIONS.get(k, "无效项目") for k in value if isinstance(k, str)]
             value = ", ".join(v for v in value if isinstance(v, str))
         if isinstance(value, str | int | float) and str(value).strip():
             text = " ".join(str(value).split())
@@ -217,6 +233,29 @@ class ActionPolicy:
         self._plugins = {str(t.name) for t in plugin_tools}
 
     def reason(self, name: str, args: dict[str, Any]) -> str | None:
+        if name == "manage_opportunities":
+            action = args.get("action")
+            if action in ("collect_start", "collect_status", "collect_result"):
+                operation = {
+                    "collect_start": "核验企业并发起进销发票、申报及财报采集，最多 2 次业务请求",
+                    "collect_status": "查询一次采集状态",
+                    "collect_result": "查询采集状态并取进销发票、申报及财报统计，最多 3 次业务请求",
+                }[action]
+                warning = (
+                    "重新提交可能重复计费，请确认已核对上次订单。" if args.get("resubmit") else ""
+                )
+                return f"{warning}将向企享云发送本户税号，{operation}，可能计费。请确认已获本户该月授权"
+            if action in ("public_search", "public_changes", "public_diligence"):
+                supplement = args.get("provider") == "qcc-open"
+                provider = "企查查" if supplement else "企享云"
+                warning = "补查前请确认企享云缺少所需能力。" if supplement else ""
+                scope = {
+                    "public_search": "只查一次名称候选",
+                    "public_changes": "核验主体并按批准页数查变更，默认 1 页",
+                    "public_diligence": "核验主体一次并按所选项目各查一页",
+                }[action]
+                return f"{warning}将向{provider}发送企业名称或信用代码，{scope}，可能计费"
+            return None
         if name == "expert_evidence":
             if args.get("action") in ("sources", "review"):
                 return None

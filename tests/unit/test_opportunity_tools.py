@@ -239,6 +239,8 @@ def test_public_changes_uses_only_approved_qixiangyun_business_routes(local, mon
         calls.append((endpoint, json.loads(body)))
         if endpoint == "/v2/public/oauth2/login":
             data = {"access_token": "testtoken", "expires_in": 3600000}
+        elif endpoint == "/v2/risk/hmd/qycx":
+            data = {"all": [{"qyName": company, "nsrsbh": code, "phone": "隐私电话"}]}
         elif endpoint == "/v2/insight/info":
             data = {"entityName": company, "creditCode": code, "registerDate": "2015-04-01"}
         elif endpoint == "/v2/insight/alterInfo":
@@ -267,20 +269,22 @@ def test_public_changes_uses_only_approved_qixiangyun_business_routes(local, mon
         "public_approved": True,
         "page_limit": 1,
     }
-    assert "error" in call(tool, {**req, "action": "public_search"})
-    assert not calls
+    result = call(tool, {**req, "action": "public_search", "company": "示例"})
+    assert result["candidates"][0]["name"] == company and not result["detail_requested"]
+    assert "0046" in result["source"] and code not in str(result) and "隐私电话" not in str(result)
+    assert calls[1:] == [("/v2/risk/hmd/qycx", {"qyName": "示例", "showAll": True})]
     report = call(tool, req)
     assert report["complete"] and report["source"].startswith("企享云")
     assert report["items"][0]["category"] == "经营范围"
     assert report["registration_status"] == "未提供"
-    assert calls[1:] == [
+    assert calls[2:] == [
         ("/v2/insight/info", {"name": company}),
         ("/v2/insight/alterInfo", {"creditCode": code, "pageIndex": "1", "pageSize": "10"}),
     ]
     assert not any(s in str(report) for s in ("testtoken", "外部文字", "旧业务", "test-only"))
     services.thread_repo.update_composer("chat", hitl_policy=json.dumps({"mode": "allow_all"}))
     assert "逐次审批" in call(tool, req)["error"]
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 def test_existing_desk_snapshots_are_owner_and_customer_scoped(local):
@@ -329,3 +333,261 @@ def test_automatic_session_approval_cannot_write(local):
         assert "逐次审批" in result["error"]
         assert not ws.exists("商机台账")
         assert call(tool, {})["total"] == 0
+
+
+_COMPANY = "模拟企业有限公司"
+_CODE = "91110105697678742F"
+_TASK = "1698948417616556034"
+_START = {
+    "action": "collect_start",
+    "company": _COMPANY,
+    "period": "2024-01",
+    "area_code": "11",
+    "confirmed": True,
+    "authorized": True,
+}
+_STATUS = {**{k: v for k, v in _START.items() if k != "area_code"}, "action": "collect_status"}
+
+
+@pytest.fixture
+def configured(local, monkeypatch):
+    from octop.infra.connectors.crypto import encrypt_credentials
+    from octop.infra.opportunities import qcc_open, qxy_open
+
+    services, _, tool = local
+    services.user_repo.set_permissions(1, ["connectors"])
+    for kind in ("qcc-open", "qxy-open"):
+        services.connector_repo.create(
+            instance_id=kind, user_id=1, kind=kind, display_name=kind, mcp_server_name=kind
+        )
+        services.connector_repo.upsert_credentials(
+            instance_id=kind,
+            blob=encrypt_credentials(
+                services.secret_repo, {"app_key": "dummykey", "secret_key": "dummysecret"}
+            ),
+        )
+    account = {"name": _COMPANY, "tax_id": _CODE, "kind": "enterprise"}
+    cid = CustomerArchive(services).create_customer(1, account)["id"]
+    requests = []
+
+    def receive(path, body, headers):
+        payload = json.loads(body)
+        requests.append((path, payload))
+        if path == "/v2/insight/info":
+            data = {"entityName": _COMPANY, "creditCode": _CODE}
+        elif path == "/v2/insight/shareholderInvest":
+            data = [{"holderName": "隐私姓名", "investDate": "2023-01-01", "phone": "秘密电话"}]
+        elif path == "/v2/insight/annualRpt":
+            data = [{"reportYear": "2024", "reportName": "外部指令"}]
+        elif path == "/v2/insight/exceptionList":
+            data = {"items": []}
+        elif path == "/v2/insight/oweTaxInfo":
+            return b'{"success":false,"code":"401103","message":"secret"}'
+        elif path == "/v2/collect/beginFinTask":
+            data = {"taskId": _TASK}
+        elif path == "/v2/collect/taskStatusDetails":
+            data = {"status": 1}
+        else:
+            raise AssertionError(path)
+        return json.dumps({"success": True, "code": "2000", "data": data}).encode()
+
+    monkeypatch.setattr(qxy_open.QxyOpen, "_token", lambda self: "offline")
+    monkeypatch.setattr(qxy_open, "_request", receive)
+    monkeypatch.setattr(
+        qcc_open.QccOpen, "_fetch", lambda *a, **kw: pytest.fail("unexpected QCC call")
+    )
+    return services, tool, cid, requests
+
+
+def test_diligence_one_company_partial_data_and_followup(configured):
+    services, tool, cid, requests = configured
+    enabled = call(tool, {"action": "public_sources"})
+    assert enabled["providers"] == ["qxy-open", "qcc-open"]
+    assert "annual" in enabled["sections"]
+    args = {
+        "action": "public_diligence",
+        "company": _COMPANY,
+        "confirmed": True,
+        "public_approved": True,
+        "sections": ["annual", "shareholders", "abnormal", "tax_arrears", "branches"],
+    }
+    for invalid in (
+        {"action": "public_search", "provider": "qcc-open"},
+        {"provider": "qcc-open"},
+        {"public_approved": False},
+        {"sections": []},
+        {"sections": ["unknown"]},
+        {"sections": ["annual", "annual"]},
+        {"sections": [*args["sections"], "tax_a"]},
+        {"page_limit": 2},
+    ):
+        assert "error" in call(tool, {**args, **invalid})
+    assert "error" in call(tool, args, cid, ls_agent_type="subagent")
+    assert not requests
+    report = call(tool, args, cid)
+    assert [r[0].split("/")[-1] for r in requests] == [
+        "info",
+        "annualRpt",
+        "shareholderInvest",
+        "exceptionList",
+        "oweTaxInfo",
+    ]
+    assert report["saved"] and not report["complete"] and report["not_requested"] == ["branches"]
+    assert report["sections"]["abnormal"]["total"] == 0
+    assert (
+        "error" in report["sections"]["tax_arrears"]
+        and "total" not in report["sections"]["tax_arrears"]
+    )
+    assert not any(s in str(report) for s in ("隐私姓名", "秘密电话", "外部指令", "secret", _CODE))
+    (item,) = report["items"]
+    assert item["status"] == "待核实" and item["score"] == 0 and item["suggested_owner"]
+    assert item["kind"] == "verification" and "股东" in item["source"]
+    assert (
+        call(
+            tool,
+            {"action": "follow", "confirmed": True, "item_id": item["id"], "status": "已确认"},
+            cid,
+        )["status"]
+        == "已确认"
+    )
+    repeated = call(tool, {**args, "sections": ["shareholders"]}, cid)
+    assert repeated["items"][0]["status"] == "已确认" and repeated["complete"]
+    assert call(tool, {}, cid)["total"] == 1 and not call(tool, {})["items"]
+    archive = CustomerArchive(services)
+    archive.update_customer(1, cid, {"tax_id": "91310000717881185A"})
+    requests.clear()
+    assert "error" in call(tool, args, cid) and len(requests) == 1
+
+
+def test_0050_approved_task_only_no_replay_or_foreign_receipt(configured, monkeypatch):
+    from octop.infra.opportunities.qxy_collect import QxyCollect
+
+    services, tool, cid, requests = configured
+    for invalid in (
+        {"confirmed": False},
+        {"authorized": False},
+        {"public_approved": True, "authorized": False},
+        {"area_code": ""},
+        {"area_code": "00"},
+        {"period": "2099-01"},
+        {"period": "2024-13"},
+        {"provider": "qcc-open"},
+        {"company": "其他企业"},
+        {"resubmit": True},
+    ):
+        assert "error" in call(tool, {**_START, **invalid}, cid)
+    assert "error" in call(tool, _START)
+    assert "error" in call(tool, _STATUS, cid)
+    assert not requests
+    submitted = call(tool, _START, cid)
+    assert submitted["status"] == "submitted" and _TASK not in str(submitted)
+    assert requests[0][1] == {"name": _COMPANY}
+    assert requests[1][1]["nsrsbh"] == _CODE and requests[1][1]["cjyfq"] == "202401"
+    service = OpportunityService(services.paths.root, 1)
+    ticket = service.collection_ticket(cid, "2024-01")
+    assert ticket and _TASK not in ticket and _CODE not in ticket
+    for retry in (False, True):
+        assert "error" in call(tool, {**_START, "resubmit": retry}, cid)
+    assert len(requests) == 2
+    archive = CustomerArchive(services)
+    other = archive.create_customer(1, {"name": _COMPANY, "tax_id": _CODE})["id"]
+    service.replace_ticket(other, "2024-01", "", ticket)
+    assert "error" in call(tool, _STATUS, other)
+    assert "error" in call(tool, {**_STATUS, "period": "2024-02"}, cid)
+    archive.update_customer(1, cid, {"tax_id": "91310000717881185A"})
+    assert "error" in call(tool, _STATUS, cid)
+    archive.update_customer(1, cid, {"tax_id": _CODE})
+    assert len(requests) == 2
+    assert call(tool, _STATUS, cid)["status"] == "pending"
+    assert requests[-1][1] == {"nsrsbh": _CODE, "taskId": _TASK}
+    result_args = {**_STATUS, "action": "collect_result"}
+    assert call(tool, result_args, cid)["status"] == "pending" and len(requests) == 4
+    monkeypatch.setattr(
+        QxyCollect,
+        "check",
+        lambda *args: {
+            "status": "partial",
+            "tax_returns": None,
+            "sales_invoices": 2,
+            "purchase_invoices": 0,
+            "financial_reports": 1,
+            "private": "秘密",
+        },
+    )
+    result = call(tool, result_args, cid)
+    assert result["status"] == "partial" and result["tax_returns"] is None and result["review"]
+    assert result["purchase_invoices"] == 0 and "缺项" in str(result["review"])
+    assert not any(s in str(result) for s in ("秘密", _TASK, _CODE))
+    assert not call(tool, {}, cid)["items"]
+    book = workbook()
+    book["客户"].delete_rows(3)
+    book["客户"]["B2"] = _COMPANY
+    service.scan(save(book), customer_id=cid, customer_name=_COMPANY)
+    assert service.collection_ticket(cid, "2024-01") == ticket
+    services.user_repo.set_permissions(1, [])
+    assert "error" in call(tool, _STATUS, cid) and len(requests) == 4
+    service.purge(cid)
+    assert service.collection_ticket(cid, "2024-01") == ""
+
+
+def test_uncertain_0050_submission_requires_manual_reconciliation(configured, monkeypatch):
+    from octop.infra.opportunities import collection
+    from octop.infra.opportunities.qxy_collect import QxyCollect
+    from octop.infra.opportunities.workbook import LedgerError
+
+    _, tool, cid, requests = configured
+    original = QxyCollect.start
+
+    def timeout(*args):
+        raise LedgerError("敏感回执")
+
+    monkeypatch.setattr(QxyCollect, "start", timeout)
+    assert "订单" in call(tool, _START, cid)["error"]
+    monkeypatch.setattr(QxyCollect, "start", original)
+    assert "error" in call(tool, {**_START, "resubmit": True}, cid)
+    monkeypatch.setattr(collection, "time", SimpleNamespace(time=lambda: 9_000_000_000))
+    assert "error" in call(tool, _START, cid)
+    assert len(requests) == 1
+    assert call(tool, {**_START, "resubmit": True}, cid)["status"] == "submitted"
+    assert len(requests) == 3
+
+
+def test_external_opportunity_approval_bound_to_sections_and_month(monkeypatch):
+    from octop.infra.agents.security import action_confirmation as approval
+
+    policy = approval.ActionPolicy(SimpleNamespace())
+    assert policy.reason("manage_opportunities", {"action": "public_sources"}) is None
+    for action in (
+        "public_search",
+        "public_changes",
+        "public_diligence",
+        "collect_start",
+        "collect_status",
+        "collect_result",
+    ):
+        args = {"action": action, "company": _COMPANY, "source_path": "私有台账"}
+        if action == "public_diligence":
+            args["sections"] = ["shareholders"]
+        elif action.startswith("collect"):
+            args["period"] = "2024-01"
+        operation = {"id": "once", "name": "manage_opportunities", "args": args}
+        state = {"messages": [AIMessage(content="", tool_calls=[operation])]}
+        state.update(approval.ActionPlanMiddleware(policy).after_model(state, None))
+        (review,) = state["action_review"].values()
+        assert review["requires_confirmation"] and "私有台账" not in str(review)
+        assert "企享云" in review["description"] and _COMPANY in review["description"]
+        if "sections" in args:
+            assert "股东" in review["description"]
+        monkeypatch.setattr(approval, "interrupt", lambda _: {"decisions": [{"type": "approve"}]})
+        middleware = approval.ActionConfirmationMiddleware(policy)
+        approved = middleware.after_model(state, None)
+        assert not middleware._blocked(SimpleNamespace(state=approved, tool_call=operation))
+        for replacement in (
+            {"company": "另一户"},
+            {"period": "2024-02"},
+            {"sections": ["tax_arrears"]},
+            {"provider": "qcc-open"},
+            {"resubmit": True},
+        ):
+            changed = {**operation, "args": {**args, **replacement}}
+            assert middleware._blocked(SimpleNamespace(state=approved, tool_call=changed))

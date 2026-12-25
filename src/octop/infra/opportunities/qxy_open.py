@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from contextlib import closing
+from datetime import date
 from typing import Any
 
 from .workbook import LedgerError
@@ -19,6 +20,7 @@ _BAD_RESPONSE = "企享云返回格式异常，无法核实本次结果。"
 _DENIED = "企享云拒绝访问，请核对应用凭据和接口权限。"
 _BUSY = "企享云请求过于频繁，请稍后再试。"
 _LOGIN = "/v2/public/oauth2/login"
+_SEARCH = "/v2/risk/hmd/qycx"
 _CHANGES = "/v2/insight/alterInfo"
 _CODE = re.compile(r"[0-9A-HJ-NPQRTUWXY]{18}")
 _LOGIN_LOCK = threading.Lock()
@@ -34,6 +36,46 @@ class QxyOpen:
     def __init__(self, app_key: str, secret: str) -> None:
         self._app_key = app_key
         self._secret = secret
+
+    def search(self, keyword: str) -> dict[str, Any]:
+        """0046 candidates only. The caller must separately verify the selected entity."""
+        from .registry import _keyword
+
+        if not isinstance(keyword, str):
+            raise LedgerError("请填写企业简称。")
+        data = self._query(
+            _SEARCH, {"qyName": _keyword(keyword), "showAll": True}, allow_empty=True
+        )
+        if data is None:
+            return {"Status": "200", "Result": []}
+        if not isinstance(data, dict):
+            raise LedgerError(_BAD_RESPONSE)
+        rows = data.get("all", [data])
+        if not isinstance(rows, list) or (not rows and data.get("qyName")):
+            raise LedgerError(_BAD_RESPONSE)
+        result = []
+        for row in rows[:5]:
+            if not isinstance(row, dict) or not isinstance(row.get("qyName"), str):
+                raise LedgerError(_BAD_RESPONSE)
+            name = _keyword(row["qyName"])
+            code, start = row.get("nsrsbh"), row.get("startDate")
+            if _CODE.fullmatch(name) or any(
+                v is not None and not isinstance(v, str) for v in (code, start)
+            ):
+                raise LedgerError(_BAD_RESPONSE)
+            try:
+                founded = date.fromisoformat(start).isoformat() if start else ""
+            except ValueError:
+                raise LedgerError(_BAD_RESPONSE) from None
+            result.append(
+                {
+                    "Name": name,
+                    "CreditCode": code if code and _CODE.fullmatch(code) else "",
+                    "StartDate": founded,
+                    "Status": "未提供",
+                }
+            )
+        return {"Status": "200", "Result": result}
 
     def profile(self, keyword: str) -> dict[str, Any]:
         field = "creditNo" if _CODE.fullmatch(keyword) else "name"
@@ -126,6 +168,15 @@ class QxyOpen:
         return token, min(ttl, 3600000) / 1000 * 0.9
 
     def _post(self, endpoint: str, params: dict[str, Any]) -> dict[str, Any]:
+        data = self._query(endpoint, params)
+        if not isinstance(data, dict):
+            raise LedgerError(_BAD_RESPONSE)
+        return data
+
+    def _query(
+        self, endpoint: str, params: dict[str, Any], *, allow_empty: bool = False
+    ) -> dict[str, Any] | list[Any] | None:
+        """Accept arrays on list queries. Only documented no-results can yield None."""
         body = json.dumps(params, ensure_ascii=False, separators=(",", ":")).encode()
         headers = {"Content-Type": "application/json;charset=UTF-8"}
         if endpoint != _LOGIN:
@@ -152,7 +203,18 @@ class QxyOpen:
             and code == "0"
             and payload.get("success", True) is True
         )
-        if not policy_ok and (payload.get("success") is not True or code != "2000"):
+        tax_ok = (
+            endpoint == "/v2/collect/tax/getTaxInfo"
+            and code == "2000"
+            and "msg" in payload
+            and payload["msg"] is None
+            and payload.get("success", True) is True
+        )
+        # The published administrative penalty example uses code "7" with success=true.
+        penalty_ok = endpoint == "/v2/insight/administrationPenalty" and code == "7"
+        if not (policy_ok or tax_ok) and (
+            payload.get("success") is not True or (code != "2000" and not penalty_ok)
+        ):
             if (
                 code == "100001"
                 and payload.get("success") is False
@@ -164,6 +226,15 @@ class QxyOpen:
                     return {"page": {"pageIndex": 1, "pageSize": 10, "totalRecords": 0}, "list": []}
                 if endpoint == "/v2/insight/info":
                     raise LedgerError("企享云未查到该主体，请核对全称或信用代码。")
+                if allow_empty:
+                    return None
+            if (
+                endpoint == _SEARCH
+                and code in ("NO_RESULT", "QY_NORESULT")
+                and payload.get("success") is False
+                and payload.get("data") is None
+            ):
+                return None
             if code == "400429":
                 raise LedgerError(_BUSY)
             if code in ("40100", "40101"):
@@ -173,7 +244,7 @@ class QxyOpen:
                 raise LedgerError(_DENIED)
             raise LedgerError("企享云查询未成功，请核对服务权限和剩余额度。")
         data = payload.get("data")
-        if not isinstance(data, dict):
+        if not isinstance(data, (dict, list)):
             raise LedgerError(_BAD_RESPONSE)
         return data
 

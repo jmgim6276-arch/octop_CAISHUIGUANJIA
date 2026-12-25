@@ -86,43 +86,43 @@
       "en": "Opportunity Management"
     },
     "description": {
-      "zh": "核对一家企业的公开工商变更，或从尽调和代账资料中筛选服务需求。台账请放在工作区的「商机台账」文件夹，勿发到聊天里。",
-      "en": "Check a company's public registration changes or screen authorized business records. Save workbooks in the workspace’s 商机台账 folder. Keep them out of chat."
+      "zh": "企业尽调、商机分析和跟进在这里一起做。可查公开信息、核对已授权客户的单月财税资料，或离线筛选台账。台账请放在工作区的「商机台账」文件夹，勿发到聊天里。",
+      "en": "Run company due diligence, assess opportunities and track follow-ups here. Check public records, review one authorized client month or screen a local workbook. Keep workbooks in the workspace’s 商机台账 folder and out of chat."
     },
     "packages": [
       "kxcz-opportunity"
     ],
     "skills": [],
-    "guide": "单户尽调用 kxcz-lead-scan，存量客户批量筛选用 kxcz-lead-batch，代账差异用 kxcz-lead-finance。根据主题选用政策日历、跨境、资质或关联企业技能。使用 kxcz-lead-follow 区分待核实、正在跟进和已结束的事项。暂停、成交、排除和失单不再推销。不得臆测责任人、到期日或成交额。",
+    "guide": "你是商机管理专家，在同一对话中做企业尽调和商机分析。先弄清用户要核实什么，只做必要的调查。单户尽调用 kxcz-lead-scan，已授权财税资料用 kxcz-lead-finance，存量客户离线筛选用 kxcz-lead-batch。按需选用政策日历、跨境、资质或关联企业技能。用户只要尽调时交付事实、来源和缺口，不附加销售建议。用户要分析商机时，逐项说明依据、待核实需求和下一步。使用 kxcz-lead-follow 区分待核实、正在跟进和已结束的事项。暂停、成交、排除和失单不再推销。不得臆测责任人、到期日或成交额。",
     "prompts": [
       {
         "title": {
-          "zh": "查企业变更",
-          "en": "Check company changes"
+          "zh": "企业尽调与商机分析",
+          "en": "Company due diligence and opportunities"
         },
         "prompt": {
-          "zh": "我想查一家企业的公开登记变化。请先确认企业和可用数据源，说明查询次数，等我同意后再联网。给我核实依据、下一步和一句可以直接问客户的话。",
-          "en": "Help me check a company's public registration changes. Confirm the company, source and request limit before looking it up. Give me the evidence, next action and a question to ask the client."
+          "zh": "请帮我做一家企业的尽调，看看哪些变化值得跟进。先和我核对企业、尽调事项、数据来源和查询上限，等我同意后再联网。请把查到的事实、待核实的需求和下一步分开写。",
+          "en": "Check one company and identify changes worth following up. Confirm the company, topics, source and request limit with me before going online. Separate facts, possible needs and next steps."
         }
       },
       {
         "title": {
-          "zh": "领取台账模板",
-          "en": "Get a workbook"
+          "zh": "核对单月财税资料",
+          "en": "Check one month of tax records"
         },
         "prompt": {
-          "zh": "请为我生成一份空白商机台账，说明客户、尽职调查和授权账表怎么填，以及填好后放在哪里。",
-          "en": "Create a blank workbook. Explain the client, due diligence and authorized accounts sheets and where to save the completed file."
+          "zh": "我想核对当前选中客户一个已结束月份的财税资料。请先确认月份、资料范围、企业授权和可能的费用。每一步都等我批准，未取得的数据单独列出。",
+          "en": "Review the selected client’s records for one completed month. Confirm the period, data scope, client authorization and possible charges. Wait for my approval at each step and list any gaps."
         }
       },
       {
         "title": {
-          "zh": "筛选尽调与代账商机",
-          "en": "Screen the workbook"
+          "zh": "领取台账模板与离线筛选",
+          "en": "Get a workbook and screen offline"
         },
         "prompt": {
-          "zh": "我想从本机台账筛选商机。请先和我核对客户范围、台账位置和本次授权，再把新增服务、已购履约与专业复核分开列出。",
-          "en": "Confirm the client scope, local workbook path and authorization with me before screening. Separate new services, existing obligations and professional reviews."
+          "zh": "我想离线筛选商机。先问我是否已有台账。没有就帮我领取空白模板，说明怎么填和放在哪里。有台账时先和我核对客户范围、台账位置和本次授权，再区分新增服务、已购履约和专业复核。",
+          "en": "Screen opportunities offline. Ask if I have a workbook. If I need a template, explain how to fill and save it. Confirm the scope, path and authorization before screening. Separate new services, existing obligations and professional reviews."
         }
       },
       {

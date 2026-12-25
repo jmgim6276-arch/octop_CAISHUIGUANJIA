@@ -145,12 +145,19 @@ def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
         assert ("opportunity-public-v1" in expert.required_capabilities) == (expert == owner)
         assert (OPPORTUNITY in expert.packages) == (expert == owner)
         assert not set(leads).intersection(expert.skills)
+        if expert != owner:
+            other = next(a.source for a in expert.assets if a.target == "AGENTS.md")
+            assert "manage_opportunities" not in files[other].decode()
     assets = {a.target: files[a.source] for a in owner.assets}
-    prompts = json.loads(assets[".kxcz/manifest.json"])["quick_prompts"]
+    manifest = json.loads(assets[".kxcz/manifest.json"])
+    assert manifest["welcome_message"] == manifest["description"]
+    for phrase in ("企业尽调", "商机分析", "已授权", "离线"):
+        assert phrase in manifest["description"]["zh"]
+    prompts = manifest["quick_prompts"]
     assert [item["title"]["zh"] for item in prompts] == [
-        "查企业变更",
-        "领取台账模板",
-        "筛选尽调与代账商机",
+        "企业尽调与商机分析",
+        "核对单月财税资料",
+        "领取台账模板与离线筛选",
         "查看跟进清单",
     ]
     guide = assets["AGENTS.md"].decode()
@@ -162,6 +169,10 @@ def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
         "public_sources",
         "public_search",
         "public_changes",
+        "public_diligence",
+        "collect_start",
+        "collect_status",
+        "collect_result",
     ):
         assert f'action="{action}"' in guide
     assert "商机台账/台账.xlsx" in guide and "inbound/" not in guide
@@ -170,6 +181,12 @@ def test_opportunities_stay_with_one_expert_and_eight_skills(taxdesk_content):
     assert "confirmed=true" in guide and "authorized=true" in guide
     assert "public_approved=true" in guide and "page_limit" in guide
     assert "qxy-open" in guide and "qcc-open" in guide
+    assert "supplement_confirmed=true" in guide and "不能自动改用企查查" in guide
+    assert "sections" in guide and "1 至 5 个" in guide and "第一页" in guide
+    assert "area_code" in guide and "不得从税号推测" in guide
+    assert "一个已结束月份" in guide and "不传任务号" in guide
+    assert "resubmit=true" in guide and "对账" in guide and "最多三次业务请求" in guide
+    assert "旧客户端" in guide and "本机核对" in guide
 
 
 def test_harness_registers_private_tools_only_for_their_designated_experts(
@@ -247,12 +264,37 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
                 assert set(approval["allowed_decisions"]) == {"approve", "reject"}
                 from types import SimpleNamespace
 
-                for action in ("template", "scan", "follow", "public_search", "public_changes"):
+                for action in ("template", "scan", "follow"):
                     request = SimpleNamespace(
                         tool_call={"name": "manage_opportunities", "args": {"action": action}},
                         state={"action_review": {}},
                     )
                     assert approval["when"](request), action
+                # Online requests already require the precise main-graph review.
+                # Only nested graphs need the stock fallback interrupt as well.
+                from octop.infra.agents.security.action_confirmation import (
+                    ActionConfirmationMiddleware,
+                )
+
+                guard = next(
+                    item
+                    for item in config.middleware
+                    if isinstance(item, ActionConfirmationMiddleware)
+                )
+                for action in (
+                    "public_search",
+                    "public_changes",
+                    "public_diligence",
+                    "collect_start",
+                    "collect_status",
+                    "collect_result",
+                ):
+                    operation = {"name": "manage_opportunities", "args": {"action": action}}
+                    request = SimpleNamespace(tool_call=operation, state={"action_review": {}})
+                    assert guard.policy.reason(operation["name"], operation["args"])
+                    assert not approval["when"](request)
+                    request.state = {}
+                    assert approval["when"](request)
                 readonly = SimpleNamespace(
                     tool_call={"name": "manage_opportunities", "args": {}},
                     state={"action_review": {}},

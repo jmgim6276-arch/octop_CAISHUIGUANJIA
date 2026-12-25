@@ -408,8 +408,8 @@
       "kind": "qcc-open",
       "name": { "en": "Qichacha Open Platform", "zh": "企查查开放平台" },
       "description": {
-        "en": "Private registration and change queries for the opportunity expert, and policy lookup (0052) for accounting and tax experts. Live requests may incur charges.",
-        "zh": "供本人查工商登记与变更，或由会计准则、税务咨询与税审专家查法规库（0052）。各产品需分别开通，查询可能计费。"
+        "en": "An optional source for company search and registration changes in Opportunity Management. Each lookup requires your approval and may incur charges.",
+        "zh": "供商机管理专家按需补查企业简称和工商变更。仅在你指定并批准后使用，查询可能计费。"
       },
       "auth_kind": "custom_fields",
       "doc_url": "https://openapi.qcc.com/",
@@ -441,8 +441,8 @@
       "kind": "qxy-open",
       "name": { "en": "Qixiangyun Business Lookup", "zh": "企享云商事查询" },
       "description": {
-        "en": "Private business registration and change queries for the opportunity expert. Live requests may incur charges.",
-        "zh": "仅供本人的商机专家核验企业登记及变更，正式查询可能产生费用。"
+        "en": "Company search (0046), due diligence and registration changes (0068), authorized monthly records (0050) and policy lookup (0052). Each product requires access and may incur charges.",
+        "zh": "支持企业搜索（0046）、尽调与工商变更（0068）、授权财税采集（0050）和法规查询（0052）。各项需开通，查询可能计费。"
       },
       "auth_kind": "custom_fields",
       "doc_url": "https://www.qixiangyun.com/api/enterprise/multidimensional-data/",
@@ -452,8 +452,8 @@
       "mcp_mode": "private",
       "category": "professional",
       "auth_hint": {
-        "en": "Use credentials enabled for your selected products. Do not supply tax portal credentials. The local format check does not verify product access.",
-        "zh": "填写已开通对应产品的应用凭据。查询政策请先向企享云开通 0052，无需在此填写税局账号。测试仅在本地检查格式。"
+        "en": "Use your application credentials. For monthly records, also enable 0068 and subscribe to 0050 with parsed results. The company must authorize access and its tax operator must sign in at Qixiangyun. Keep tax login credentials out of this form. Local checks only validate the format.",
+        "zh": "填写本人应用凭据。采集单月财税资料还需 0068 核验主体、订购 0050 解析版、企业授权和办税人员在企享云登录。此处不填税局账号密码。本地检查仅验证格式。"
       },
       "credential_fields": [
         {

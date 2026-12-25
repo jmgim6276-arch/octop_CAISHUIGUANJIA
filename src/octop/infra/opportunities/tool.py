@@ -23,13 +23,14 @@ from octop.infra.errors import OctopError
 
 from . import OpportunityService, template_bytes
 from .change_signals import classify_change
-from .registry import candidates, connection, lookup, sources
+from .registry import _code, candidates, connection, lookup, sources
 from .workbook import MAX_SIZE, PRODUCTS, STAGES, LedgerError
 
 _INBOX = "商机台账"
 _PAGE = 20
 _READ_ONLY = {"list", "public_sources"}
-_QUERIES = {"public_search", "public_changes"}
+_QUERIES = {"public_search", "public_changes", "public_diligence"}
+_COLLECTION = {"collect_start", "collect_status", "collect_result"}
 
 
 def needs_approval(request: Any) -> bool:
@@ -82,6 +83,23 @@ def _safe_row(item: dict[str, Any]) -> dict[str, Any]:
     row = {key: item[key] for key in ("id", "kind", "status", "score", "next_date")}
     if item["title"] in PRODUCTS.values():
         row["title"] = item["title"]
+    if item["kind"] == "verification" and item.get("source", "").startswith("企享云 0068 · "):
+        row.update(
+            {
+                k: item[k]
+                for k in (
+                    "title",
+                    "category",
+                    "period",
+                    "action",
+                    "question",
+                    "source",
+                    "reason",
+                    "suggested_owner",
+                )
+            }
+        )
+        return row
     if item["kind"] == "verification" and (signal := classify_change(item["category"])):
         row.update(
             title=signal.title,
@@ -123,6 +141,10 @@ def opportunity_tool(
             "public_sources",
             "public_search",
             "public_changes",
+            "public_diligence",
+            "collect_start",
+            "collect_status",
+            "collect_result",
         ] = "list",
         confirmed: StrictBool = False,
         source_path: str = "",
@@ -132,19 +154,31 @@ def opportunity_tool(
         next_date: str | None = None,
         offset: int = 0,
         company: str = "",
-        provider: Literal["qcc-open", "qxy-open", ""] = "",
+        provider: Literal["qcc-open", "qxy-open"] = "qxy-open",
         page_limit: StrictInt = 1,
         public_approved: StrictBool = False,
+        sections: list[str] | None = None,
+        supplement_confirmed: StrictBool = False,
+        period: str = "",
+        area_code: str = "",
+        resubmit: StrictBool = False,
         messages: Annotated[list[Any] | None, InjectedState("messages")] = None,
     ) -> dict[str, Any]:
         """查看、导入和跟进当前客户或本人批量商机。默认 list，每页 20 项。
         template 在工作区生成空白模板。scan 仅接受商机台账/台账.xlsx 等相对路径，勿发聊天附件。
         台账复扫替换本范围台账项，保留绑定客户的联网核实项。另获授权才传 authorized=true。
         follow 按 item_id 更新 status，暂停需未来的 next_date。专业复核须线下更新原表后复扫。
-        public_sources 本机查看可用商事连接器。public_search 仅在未绑定时用 qcc-open 查简称候选。
+        商机分析与企业尽调共用本工具。public_sources 本机查看连接器与可选 sections。
+        public_search 未绑定时用企享云 0046 查最多 5 个候选。先等用户选定，不能自动查详情。
         public_changes 用 company 全称或信用代码查一家，绑定时只接受档案全称，并将核实项加入该户。
-        外查先确认本次外发的企业、provider（qxy-open 企享云或 qcc-open 企查查）、付费上限。
-        获批才传 public_approved=true，搜索一次，查变更先核验一次再查 page_limit 页（1 至 3）。
+        public_diligence 企享云 0068 核验一家，按 sections 选 1 至 5 项各一页，结果仅供核实。
+        公开查询先确认企业、服务商和费用上限，获批传 public_approved=true，查变更另限 page_limit 1 至 3。
+        默认 qxy-open。仅确定企享云无此能力、用户另行批准时，补查简称或变更用 qcc-open 与
+        supplement_confirmed=true。失败、无数据、未开通时禁止自动重试或换服务商。
+        企享云 0050 仅限已订购、已完成税局登录且有该月授权的绑定企业。每次传 company 档案全称、
+        period 已结束月份 YYYY-MM 和 authorized=true。collect_start 另传核准的 area_code 两位或四位，
+        发起进销发票、申报和财报采集。仅用户核单确认失败或无订单后才可用 resubmit=true 重新审批。
+        collect_status 仅查进度，collect_result 查完成情况并取当月统计。勿传任务号、密码或验证码。
         除 list 和 public_sources 外均须 confirmed=true 及逐次审批。勿发送原表或索取密钥。
         """
         cfg = config.get("configurable") or {}
@@ -155,6 +189,7 @@ def opportunity_tool(
         turn = next((m for m in reversed(messages or []) if isinstance(m, HumanMessage)), None)
         if (
             not thread
+            or cfg.get("ls_agent_type") == "subagent"
             or not agent
             or agent.is_shared
             or agent.user_id != thread.user_id
@@ -180,11 +215,39 @@ def opportunity_tool(
             return {"error": "外部查询和商机写入需要逐次审批，请关闭本会话的自动批准后重试。"}
         service = OpportunityService(services.paths.customers_dir.parent, uid)
         try:
-            name = CustomerArchive(services).require("customers", uid, cid)["name"] if cid else ""
+            archive = CustomerArchive(services)
+            customer = archive.require("customers", uid, cid) if cid else {}
+            name = customer.get("name", "")
+            expected_code = _code(str(customer.get("tax_id") or "").strip().upper())
             if action == "public_sources":
-                return {"providers": sorted({s.kind for s in sources(services, uid)})}
+                from .qxy_insight import SECTIONS
+
+                enabled = {s.kind for s in sources(services, uid)}
+                return {
+                    "providers": [p for p in ("qxy-open", "qcc-open") if p in enabled],
+                    "sections": SECTIONS,
+                    "note": "仅列本人已配连接和企享云 0068 可选项目，未核实产品权益。企查查仅供明确缺口补查。",
+                }
+            if action in _COLLECTION:
+                from .collection import collect
+
+                if not authorized or provider != "qxy-open" or sections:
+                    raise LedgerError(
+                        "仅支持企享云 0050，请先确认企业已订购、已授权并已完成税局登录。"
+                    )
+                return collect(
+                    services,
+                    service,
+                    uid,
+                    cid,
+                    company,
+                    action=action,
+                    period=period,
+                    area_code=area_code,
+                    resubmit=resubmit,
+                )
             if action in _QUERIES:
-                if not public_approved or not provider:
+                if not public_approved:
                     raise LedgerError(
                         "请先确认本次查询企业、服务商与费用上限。台账授权不可代替外查授权。"
                     )
@@ -192,19 +255,39 @@ def opportunity_tool(
                     raise LedgerError(
                         "绑定客户只可用该户全称查询。若需查找候选，请先取消客户选择。"
                     )
+                if provider == "qcc-open":
+                    if action == "public_diligence":
+                        raise LedgerError("分项尽调仅支持企享云 0068。")
+                    if not supplement_confirmed and any(
+                        s.kind == "qxy-open" for s in sources(services, uid)
+                    ):
+                        raise LedgerError("请先核实企享云的能力缺口，另行批准企查查补查。")
                 client = connection(services, uid, provider)
                 if action == "public_search":
-                    from .qcc_open import QccOpen
+                    return candidates(client, company, provider=provider)
+                if action == "public_diligence":
+                    from .diligence import diligence
+                    from .qxy_open import QxyOpen
 
-                    if not isinstance(client, QccOpen):
-                        raise LedgerError("简称搜索仅支持企查查，请提供完整企业名称或信用代码。")
-                    return candidates(client, company)
-                report = lookup(client, company, page_limit, cid, provider=provider)
+                    if not isinstance(client, QxyOpen) or page_limit != 1:
+                        raise LedgerError("分项尽调限企享云 0068，每项一页。")
+                    report = diligence(client, company, sections or [], cid, expected_code)
+                else:
+                    report = lookup(
+                        client,
+                        company,
+                        page_limit,
+                        cid,
+                        provider=provider,
+                        expected_code=expected_code,
+                    )
                 checks = report.pop("items")
                 saved = False
-                if cid and checks:
-                    if CustomerArchive(services).require("customers", uid, cid)["name"] != name:
+                if cid:
+                    fresh = archive.require("customers", uid, cid)
+                    if fresh["name"] != name or fresh.get("tax_id") != customer.get("tax_id"):
                         raise LedgerError("客户范围已变化，结果未保存。请先核对查询记录。")
+                if cid and checks:
                     checks = service.add_checks(cid, name, checks)
                     saved = True
                 return {**report, "saved": saved, "items": [_safe_row(item) for item in checks]}
