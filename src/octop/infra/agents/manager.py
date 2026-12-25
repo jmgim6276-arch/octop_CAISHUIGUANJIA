@@ -4167,6 +4167,31 @@ class AgentManager:
         actions = ActionPolicy(
             ws, plugin_tools, can_create=partial(document_policy.allowed, "write_file")
         )
+        manifest_id = ""
+        if (
+            not team_host
+            and isinstance(backend, dict)
+            and backend.get("type") in {"local_shell", "filesystem"}
+        ):
+            try:
+                manifest = json.loads(ws.read_text(".kxcz/manifest.json") or "{}")
+                if isinstance(manifest, dict):
+                    manifest_id = str(manifest.get("id") or "")
+            except (OSError, ValueError, TypeError):
+                pass
+        from octop.infra.evidence import EXPERTS as EVIDENCE_EXPERTS
+        from octop.infra.evidence.journal import CitationJournal
+
+        journal = None
+        if (
+            manifest_id in EVIDENCE_EXPERTS
+            and row.kind == "expert"
+            and not row.is_shared
+            and row.user_id is not None
+            and harness_workspace == workspace_dir
+        ):
+            journal = CitationJournal()
+        action_confirmation = ActionConfirmationMiddleware(actions)
         agent_middleware: list[Any] = [
             *plugin_middleware,
             TokenQuotaMiddleware(
@@ -4178,7 +4203,7 @@ class AgentManager:
             TaskToolSelectionMiddleware(),
             # LangChain runs after_model hooks in reverse order. Checkpoint the
             # concrete plan before pausing, then review exactly that plan on resume.
-            ActionConfirmationMiddleware(actions),
+            action_confirmation,
             ActionPlanMiddleware(actions),
             CustomerArchiveMiddleware(customer_services, ws, row.agent_id),
             BrowserProfileMiddleware(),
@@ -4190,6 +4215,7 @@ class AgentManager:
             ThreadArtifactsMiddleware(
                 thread_repo=self._repos.thread_repo,
                 workspace_dir=harness_workspace,
+                citation_journal=journal,
                 can_read=partial(document_policy.allowed, "read_file"),
                 owner_id=row.user_id,
                 profile=(
@@ -4219,18 +4245,6 @@ class AgentManager:
             tax_workflow_enabled,
         )
 
-        manifest_id = ""
-        if (
-            not team_host
-            and isinstance(backend, dict)
-            and backend.get("type") in {"local_shell", "filesystem"}
-        ):
-            try:
-                manifest = json.loads(ws.read_text(".kxcz/manifest.json") or "{}")
-                if isinstance(manifest, dict):
-                    manifest_id = str(manifest.get("id") or "")
-            except (OSError, ValueError, TypeError):
-                pass
         financial_expert = (
             manifest_id == "kxcz-financial-analysis"
             and isinstance(backend, dict)
@@ -4359,6 +4373,11 @@ class AgentManager:
                 "with local rule references pending independent current-policy verification. "
                 "For unsupported scope use the existing full skill."
             )
+
+        if journal is not None and bootstrapped:
+            from octop.infra.evidence.tool import PROMPT as EVIDENCE_PROMPT
+
+            system_prompt = (system_prompt or "") + EVIDENCE_PROMPT
 
         if bootstrapped and financial_expert:
             system_prompt = (system_prompt or "") + (
@@ -4573,6 +4592,16 @@ class AgentManager:
                 applied, tools_disabled=frozenset((*applied.tools_disabled, *composite))
             )
         interrupt_on = apply_session_bypass(applied.interrupt_on, self._hitl_session_store)
+        if journal is not None:
+            from octop.infra.evidence.tool import TOOL_NAME as EVIDENCE_TOOL
+            from octop.infra.evidence.tool import evidence_tool
+
+            # General-purpose subagents inherit the ordinary tools list without
+            # this middleware. Keep both retrieval and approval on the main graph.
+            if EVIDENCE_TOOL not in (applied.tools_disabled or ()):
+                action_confirmation.tools = [
+                    evidence_tool(customer_services, self._connector_svc, row.agent_id, journal)
+                ]
         if advisor_expert:
             # The harness suppresses ordinary file prompts during onboarding. Keep
             # advisor approvals active from the first turn, independent of that policy.

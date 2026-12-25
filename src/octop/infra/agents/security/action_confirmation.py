@@ -139,6 +139,18 @@ _REVIEW_FIELDS = (
     "x",
     "y",
 )
+_EVIDENCE_FIELDS = (
+    "provider",
+    "action",
+    "keyword",
+    "document_id",
+    "document_number",
+    "offset",
+    "area",
+    "tax",
+    "start_date",
+    "end_date",
+)
 # Subgraphs inherit interrupt_on but not the custom middleware chain. The prefix
 # allows the host to mark and redact their native LangChain requests at ingress.
 _NESTED_PREFIX = "[kxcz:confirm] "
@@ -154,7 +166,7 @@ def _summary(name: str, args: dict[str, Any], reason: str) -> dict[str, Any]:
     # Only summary fields leave the graph. Never forward the token, command body,
     # typed text, file contents, or plugin-specific credentials to the review UI.
     safe: dict[str, str] = {}
-    for key in _REVIEW_FIELDS:
+    for key in _EVIDENCE_FIELDS if name == "expert_evidence" else _REVIEW_FIELDS:
         value = args.get(key)
         if isinstance(value, list):
             value = ", ".join(v for v in value if isinstance(v, str))
@@ -205,6 +217,10 @@ class ActionPolicy:
         self._plugins = {str(t.name) for t in plugin_tools}
 
     def reason(self, name: str, args: dict[str, Any]) -> str | None:
+        if name == "expert_evidence":
+            if args.get("action") in ("sources", "review"):
+                return None
+            return "将向外部知识服务发送查询条件，可能计费，请确认不含客户资料"
         if name in {"ask_user_question", "write_todos"}:
             return None
         if name == "write_file":

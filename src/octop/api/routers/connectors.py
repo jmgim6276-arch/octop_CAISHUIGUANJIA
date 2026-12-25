@@ -29,6 +29,7 @@ from octop.infra.connectors.catalog import (
     is_private_connector,
     list_catalog,
 )
+from octop.infra.connectors.crypto import open_oauth_grant, seal_oauth_grant
 from octop.infra.connectors.custom_mcp import (
     CUSTOM_MCP_KIND,
     is_custom_mcp_kind,
@@ -765,6 +766,10 @@ async def create_instance(
     cred_input = dict(body.credentials)
 
     try:
+        if entry.mcp_mode == "private" and entry.auth_kind == "oauth2":
+            cred_input = open_oauth_grant(
+                server.services.secret_repo, kind=body.kind, user_id=user.id, credentials=cred_input
+            )
         cred_payload = await _prepare_credentials(
             body.kind, cred_input, server.services.settings_repo
         )
@@ -890,10 +895,20 @@ async def patch_instance(
         repo.update_metadata(instance_id, display_name=display_name)
     if body.shared is not None:
         repo.update_metadata(instance_id, shared=body.shared)
-    if body.credentials is not None:
+    if body.credentials is not None and not (inst.kind == "opencpai" and not body.credentials):
         svc = _connector_service(server)
-        merged = _merge_credentials(svc.decrypt(instance_id), body.credentials, kind=inst.kind)
         try:
+            if inst.kind == "opencpai":
+                merged = open_oauth_grant(
+                    server.services.secret_repo,
+                    kind=inst.kind,
+                    user_id=user.id,
+                    credentials=body.credentials,
+                )
+            else:
+                merged = _merge_credentials(
+                    svc.decrypt(instance_id), body.credentials, kind=inst.kind
+                )
             prepared = await _prepare_credentials(inst.kind, merged, server.services.settings_repo)
         except ValueError as exc:
             raise OctopError(
@@ -1048,7 +1063,11 @@ async def test_instance(
         raise OctopError(ErrorCode.CONNECTOR_KIND_UNSUPPORTED, inst.kind)
 
     svc = _connector_service(server)
-    creds = await svc.ensure_fresh_credentials(instance_id, inst.kind)
+    creds = (
+        svc.decrypt(instance_id)
+        if is_private_connector(inst.kind)
+        else await svc.ensure_fresh_credentials(instance_id, inst.kind)
+    )
     if not creds:
         raise OctopError(ErrorCode.CONNECTOR_INVALID_CREDENTIALS, "missing credentials")
     if inst.kind == "agently-cli":
@@ -1521,6 +1540,10 @@ async def oauth_callback(
             detail=str(exc),
         )
 
+    if is_private_connector(row.kind):
+        tokens = seal_oauth_grant(
+            server.services.secret_repo, kind=row.kind, user_id=row.user_id, tokens=tokens
+        )
     pending_payload: dict[str, Any] = {
         "user_id": row.user_id,
         "kind": row.kind,
@@ -1557,6 +1580,10 @@ async def oauth_callback(
         pending_key,
         json.dumps(pending_payload),
     )
+    if is_private_connector(row.kind):
+        # Only the initiating drawer may save the grant. The desktop browser and
+        # COOP-isolated popups do not share the drawer's login or instance state.
+        return _oauth_callback_html(request, "callback_success")
     redirect = urlsplit(sanitize_redirect_after(row.redirect_after, default="/connectors"))
     query = [
         (key, value)

@@ -44,9 +44,7 @@ def sources(services: SharedServices, user_id: int) -> list[ConnectorRow]:
     ]
 
 
-def connection(services: SharedServices, user_id: int, provider: str) -> QccOpen | QxyOpen:
-    from .qcc_open import QccOpen
-
+def private_keys(services: SharedServices, user_id: int, provider: str) -> tuple[str, str]:
     selected = [r for r in sources(services, user_id) if r.kind == provider]
     if not selected:
         raise LedgerError(
@@ -66,11 +64,18 @@ def connection(services: SharedServices, user_id: int, provider: str) -> QccOpen
         or not secret.strip()
     ):
         raise LedgerError("商事查询凭据不完整，请在连接器中重新配置。")
+    return app.strip(), secret.strip()
+
+
+def connection(services: SharedServices, user_id: int, provider: str) -> QccOpen | QxyOpen:
+    from .qcc_open import QccOpen
+
+    app, secret = private_keys(services, user_id, provider)
     if provider == "qcc-open":
-        return QccOpen(app.strip(), secret.strip())
+        return QccOpen(app, secret)
     from .qxy_open import QxyOpen
 
-    return QxyOpen(app.strip(), secret.strip())
+    return QxyOpen(app, secret)
 
 
 def _keyword(value: str) -> str:

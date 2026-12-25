@@ -36,6 +36,7 @@ from octop.infra.agents.threads.deliverables import (
 )
 from octop.infra.agents.threads.document_language import text_issue
 from octop.infra.agents.threads.user_request import inline_output, user_request_text
+from octop.infra.evidence.journal import CitationJournal
 from octop.infra.gateway.media.tool_media import _map_content_blocks, tool_name_base
 
 logger = logging.getLogger(__name__)
@@ -315,7 +316,9 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         profile: Path | None = None,
         owner_id: int | None = None,
         can_read: Callable[[str], bool] = lambda _: True,
+        citation_journal: CitationJournal | None = None,
     ) -> None:
+        self._journal = citation_journal
         self._owner_id = owner_id
         self._can_read = can_read
         self._profile = profile
@@ -472,6 +475,16 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
         entries: list[dict[str, str]] = []
         issues: list[str] = []
 
+        def review_citations(text: str) -> str:
+            if self._journal is None or self._owner_id is None:
+                return ""
+            state = getattr(request, "state", None) or {}
+            for msg in reversed(state.get("messages") or []):
+                if isinstance(msg, HumanMessage):
+                    customer = str(msg.additional_kwargs.get("customer_id") or "")
+                    return self._journal.report((self._owner_id, thread, customer), text)
+            return ""
+
         def capture(relative: str, *, created: bool) -> dict[str, str] | None:
             try:
                 entry = store.capture(
@@ -480,7 +493,15 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     receipt,
                     created=created,
                     question=_question(request),
+                    citation_review=review_citations if self._journal else None,
                 )
+                if (
+                    entry
+                    and (note := entry.pop("citation_review", ""))
+                    and isinstance(result, ToolMessage)
+                    and isinstance(result.content, str)
+                ):
+                    result.content += f"\n{note}"
                 if (
                     entry
                     and (summary := entry.get("table_summary", ""))
@@ -489,7 +510,7 @@ class ThreadArtifactsMiddleware(AgentMiddleware[Any, Any]):
                     and isinstance(result.content, str)
                 ):
                     result.content += f"\n仅按表内数字复算，{summary}。对照原始依据后用于主答，冲突时先修正，不能直接采用。"
-                return entry
+                return entry or None
             except TableMismatch as exc:
                 issues.append(f"{delivery_name(Path(relative))}中{exc}")
                 return None

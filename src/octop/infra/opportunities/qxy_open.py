@@ -125,7 +125,7 @@ class QxyOpen:
             raise LedgerError("企享云认证未成功，请核对应用凭据。")
         return token, min(ttl, 3600000) / 1000 * 0.9
 
-    def _post(self, endpoint: str, params: dict[str, str]) -> dict[str, Any]:
+    def _post(self, endpoint: str, params: dict[str, Any]) -> dict[str, Any]:
         body = json.dumps(params, ensure_ascii=False, separators=(",", ":")).encode()
         headers = {"Content-Type": "application/json;charset=UTF-8"}
         if endpoint != _LOGIN:
@@ -146,7 +146,13 @@ class QxyOpen:
         if not isinstance(payload, dict):
             raise LedgerError(_BAD_RESPONSE)
         code = payload.get("code")
-        if payload.get("success") is not True or code != "2000":
+        # Product 0052 documents a separate success envelope without a success flag.
+        policy_ok = (
+            endpoint in ("/v2/legislation/listPage", "/v2/legislation/detail")
+            and code == "0"
+            and payload.get("success", True) is True
+        )
+        if not policy_ok and (payload.get("success") is not True or code != "2000"):
             if (
                 code == "100001"
                 and payload.get("success") is False

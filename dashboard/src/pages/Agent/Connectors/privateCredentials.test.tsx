@@ -89,6 +89,71 @@ it("keeps private providers in resource management and out of general-purpose se
   );
 });
 
+it("saves only a sealed OpenCPAi grant from the read-only authorization popup", async () => {
+  const replace = vi.fn();
+  vi.stubGlobal(
+    "open",
+    vi.fn().mockReturnValue({
+      location: { replace },
+      close: vi.fn(),
+      focus: vi.fn(),
+    }),
+  );
+  vi.mocked(request).mockImplementation(async (url) => {
+    if (url === "/connectors/oauth/start")
+      return {
+        authorize_url: "https://api.opencpai.com/authorize",
+        state_id: "state",
+      };
+    if (url === "/connectors/oauth/pending/state")
+      return { kind: "opencpai", tokens: { oauth_grant: "sealed" } };
+    return {};
+  });
+  const onSaved = vi.fn();
+  render(
+    <ConnectorConfigDrawer
+      entry={{
+        ...entry,
+        kind: "opencpai",
+        name: "审小匠知识库",
+        auth_kind: "oauth2",
+        oauth_ready: true,
+        credential_fields: [],
+      }}
+      instance={null}
+      open
+      onSaved={onSaved}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.queryByText(/Token/)).toBeNull();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByText("common.save").closest("button")).toBeDisabled();
+  fireEvent.click(screen.getByText("一键授权"));
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith("https://api.opencpai.com/authorize"),
+  );
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin: window.location.origin,
+      data: { type: "octop:connector-oauth", state_id: "state" },
+    }),
+  );
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  const create = vi
+    .mocked(request)
+    .mock.calls.find(([url]) => url === "/connector-instances");
+  expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({
+    kind: "opencpai",
+    credentials: { oauth_grant: "sealed" },
+    shared: false,
+    default_open: false,
+  });
+  expect(
+    sessionStorage.getItem(draftStorageKey("connector:new:opencpai")),
+  ).toBeNull();
+});
+
 it.each(["qcc-open", "qxy-open"])(
   "keeps %s keys private and labels local checks",
   async (kind) => {

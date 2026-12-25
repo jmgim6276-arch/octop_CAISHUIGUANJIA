@@ -260,6 +260,7 @@ class TurnDeliverables:
         created: bool,
         review_only: bool = False,
         question: str = "",
+        citation_review: Callable[[str], str] | None = None,
     ) -> dict[str, str] | None:
         path = output_path(workspace, raw, review=True)
         if not call_id or path is None or not path.is_file():
@@ -318,6 +319,15 @@ class TurnDeliverables:
                             raise exc from err
                         raise
                     if inspect_only:
+                        if citation_review and path.suffix.lower() in {".html", ".htm", ".xhtml"}:
+                            from octop.infra.knowledge.parse import _html_text
+
+                            # Return advice to the writer, never a receipt or a
+                            # native-open link for active web content.
+                            with temporary.open(encoding="utf-8-sig", errors="replace") as html:
+                                visible = _html_text(html.read(500_000))
+                            if note := citation_review(visible):
+                                return {"citation_review": note}
                         return None
                     blob = objects / digest
                     if not blob.exists():
@@ -337,9 +347,17 @@ class TurnDeliverables:
         # One receipt, one version. The derivative is private to this thread.
         # Never grant native-open privileges to arbitrary model-generated HTML.
         page = self._reading_path(entry)
+        review_note = ""
         if page is not None:
             try:
-                rendered = render_reading(entry["name"], blob)
+
+                def check(text: str) -> str:
+                    nonlocal review_note
+                    if citation_review:
+                        review_note = citation_review(text)
+                    return review_note
+
+                rendered = render_reading(entry["name"], blob, check if citation_review else None)
                 _atomic(page, rendered)
                 entry["reading_digest"] = hashlib.sha256(rendered).hexdigest()
             except Exception:
@@ -350,6 +368,8 @@ class TurnDeliverables:
             json.dumps(entry).encode(),
         )
         result = {key: entry[key] for key in ("id", "name", "path", "kind", "digest")}
+        if review_note:
+            result["citation_review"] = review_note
         if summary:
             result["table_summary"] = summary
         return result

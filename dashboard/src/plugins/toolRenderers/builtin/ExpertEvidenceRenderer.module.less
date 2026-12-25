@@ -1,0 +1,45 @@
+.details {
+  color: var(--fn-text-primary);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.document {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+
+  & + & {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--fn-border-secondary);
+  }
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--fn-color-brand);
+  }
+}
+
+.scroll {
+  max-height: min(42vh, 360px);
+  overflow: auto;
+}
+
+.quote {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--fn-color-brand);
+}

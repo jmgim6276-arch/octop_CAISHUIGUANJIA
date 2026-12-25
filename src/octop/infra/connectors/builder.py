@@ -316,6 +316,12 @@ def validate_create_credentials(
         if not access_token:
             raise ValueError("access_token is required")
         out = {"access_token": access_token}
+        if entry.mcp_mode == "private":
+            if credentials.get("scope") != entry.oauth_scopes or not credentials.get(
+                "oauth_client_id"
+            ):
+                raise ValueError("Read-only browser authorization required")
+            out["scope"] = entry.oauth_scopes
         if credentials.get("refresh_token"):
             out["refresh_token"] = str(credentials["refresh_token"])
         if credentials.get("expires_at"):
