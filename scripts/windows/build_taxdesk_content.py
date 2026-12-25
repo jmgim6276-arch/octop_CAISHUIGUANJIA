@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import re
 import zipfile
 from pathlib import Path
 
@@ -9,12 +10,14 @@ from octop.infra.content.catalog import (
     OPPORTUNITY_PUBLIC,
     ContentError,
     canonical_json,
+    inventory_files,
     parse_json,
     sha256,
     validate_source,
 )
 from octop.infra.content.release import inspect_archive, version_tuple
 from octop.infra.content.storage import atomic_new_tree
+from octop.infra.utils.frontmatter import parse_frontmatter
 
 CONTENT = Path(__file__).resolve().parents[2] / "company-content"
 DESK = CONTENT / "taxdesk"
@@ -23,6 +26,11 @@ COACHES = {"kxcz-sales-coach", "kxcz-growth-advisor"}
 PROPOSAL = "kxcz-tax-consulting-proposal"
 OPPORTUNITY = "kxcz-opportunity"
 ACCOUNTING = "kxcz-accounting-standards"
+ADVISORY = {
+    "kxcz-practice-growth": ("财税机构增长", "kxcz-practice-decisions", "经营决策与试单"),
+    "kxcz-advisory-delivery": ("咨询项目交付", "kxcz-consulting-engagement", "访谈诊断与咨询交付"),
+    "kxcz-sales-playbook": ("财税销售陪练", "kxcz-sales-conversation", "客户沟通与成交演练"),
+}
 
 
 def text(path: Path) -> str:
@@ -92,6 +100,33 @@ def build(version: str) -> tuple[bytes, dict]:
         add(f"skills/{sid}/SKILL.md", body.encode())
     packages.append(opportunity)
 
+    # Only ship the guide and its named, single-level Markdown references.
+    methods = DESK / "advisory-skills"
+    inventory = inventory_files(methods)
+    for pid, (package_name, sid, name) in ADVISORY.items():
+        guide_path = f"{sid}/SKILL.md"
+        if guide_path not in inventory:
+            raise ContentError(f"missing advisory skill: {sid}")
+        document = (methods / guide_path).read_bytes()
+        meta, body = parse_frontmatter(document.decode("utf-8-sig"))
+        if meta.get("name") != sid or not str(meta.get("description") or "").strip():
+            raise ContentError(f"invalid advisory skill metadata: {sid}")
+        references = {f"{sid}/{p}" for p in re.findall(r"references/[\w-]+\.md", body)}
+        available = {
+            p for p in inventory if p.startswith(f"{sid}/references/") and p.endswith(".md")
+        }
+        if not references or references != available:
+            raise ContentError(
+                f"check advisory references for {sid}: {sorted(references ^ available)}"
+            )
+        packages.append({"id": pid, "name": package_name, "skills": [sid]})
+        spec["skills"].append(
+            {"id": sid, "name": name, "description": meta["description"], "runtime_slug": sid}
+        )
+        add(f"skills/{guide_path}", document)
+        for path in sorted(references):
+            add(f"skills/{path}", (methods / path).read_bytes())
+
     originals = {item.id: item for item in catalog.experts}
     shared = {
         a.target: a.source
@@ -118,6 +153,16 @@ def build(version: str) -> tuple[bytes, dict]:
         if eid == OPPORTUNITY:
             capabilities.extend(["opportunity-expert-v1", OPPORTUNITY_PUBLIC])
             guide.append(text(DESK / "opportunity-tool.md"))
+        for pid in role["packages"]:
+            if pid in ADVISORY:
+                sid = ADVISORY[pid][1]
+                guide.append(
+                    "先确定用户本轮要交给谁、做什么决定、用什么形式。任务匹配时先读专属技能，再按需读对应案例。"
+                    "案例只供参考，不能套用姓名、地点、金额、经历或承诺。换客户时清除上个客户的事实。"
+                    "用金字塔原理提炼，先交付答案，再给影响决定的理由和可执行的下一步。"
+                    "只要成稿就只交成稿，内部复核与客户正文分开。不要向客户展示内部路径或标识。"
+                )
+                guide.append(f"专属方法：`{sid}`。")
 
         def mount(name: str, target: str, data: bytes) -> None:
             add(name, data)
@@ -164,7 +209,9 @@ def build(version: str) -> tuple[bytes, dict]:
             color=manifest.get("color", "#1768A5"),
             icon_name=manifest.get("icon_name", icon),
             prompt_files=["AGENTS.md"],
-            welcome_message=description,
+            welcome_message=role.get(
+                "welcome_message", manifest.get("welcome_message", description)
+            ),
         )
         if role.get("prompts"):
             manifest["quick_prompts"] = [

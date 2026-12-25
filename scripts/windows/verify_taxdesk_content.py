@@ -77,7 +77,7 @@ def verify(candidate: Path, baseline: Path, trust: Path) -> None:
     opportunity = "kxcz-opportunity"
     salary = {"kxcz-tax-consultant", "kxcz-financial-analysis", "kxcz-solo-company"}
     roles = {e.id for e in catalog.experts}
-    assert len(roles) == 12 and len(catalog.packages) == 20 and len(catalog.skills) == 67
+    assert len(roles) == 12 and len(catalog.packages) == 23 and len(catalog.skills) == 70
     assert not any(p.id == "kxcz-construction" for p in catalog.packages)
     assert salary | {contract, opportunity} <= roles
     attached = {e.id: expert_groups(verified, e.id) for e in catalog.experts}

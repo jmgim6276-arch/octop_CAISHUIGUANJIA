@@ -36,8 +36,7 @@ _ALIASES = {
     "税费计算-wuwen": r"销项|进项|增值税|价税|含税|应纳税",
     "kxcz-financial-analysis": r"经营复盘|经营分析|财务分析|财报分析",
 }
-# Tax desk 1.0.6 lists no skill paths. Recognize its final instruction and
-# explicit business topics only. Runtime slugs must still be visible below.
+# Use only published terminal paragraphs, never a path from the conversation.
 _TAXDESK_RULE = (
     "先读 COMMON.md，按任务选择已挂载的技能和资料。仅向用户说明业务名称，不展示内部目录与来源标识。"
 )
@@ -53,6 +52,22 @@ _TAXDESK_TOPICS = {
     "合同涉税审核": "合同涉税审核、合同涉税审查",
     "税费计算": "税费计算",
 }
+_ADVISORY = {
+    "kxcz-practice-decisions": "kxcz-growth-advisor",
+    "kxcz-consulting-engagement": "kxcz-tax-consulting-proposal",
+    "kxcz-sales-conversation": "kxcz-sales-coach",
+}
+# The expert selection identifies the method. These broad intents and elliptical
+# replies keep it available across turns without inspecting prior client facts.
+_ADVISORY_REQUEST = re.compile(
+    r"客户|老板|团队|企业|公司|机构|生意|业务|财税|代账|咨询|顾问|行业|市场|转型|"
+    r"门店|店铺|电商|增长|获客|拓客|试点|试单|产品|定价|成本|利润|收入|回款|"
+    r"续费|预算|报价|服务|方案|建议书|尽调|访谈|纪要|进场|底稿|诊断|整改|交付|"
+    r"销售|邀约|签约|成交|演示|跟进|合同|话术|异议|微信|嫌贵|太贵|砍价|"
+    r"值不值|该不该|怎么(?:办|接|回|谈|说|卖|开口|收费|算)|接下来|"
+    r"继续|展开|补全|改成|换成|只要|只给|第.{1,6}[项步问题条个]|都要|"
+    r"^(?:好[的啊]?|可以|需要|要|行|是的|发给我)[。！!？?]*$"
+)
 _SKIP = re.compile(
     r"(?:禁止|勿|不允许|不准|不要|不用|不得|无需|不能|不可|别|不必|不).{0,6}"
     r"(?:读取|读.{0,6}(?:文件|资料|材料|指南|文档)|工具|技能|读写|并行|并列|同时读)"
@@ -63,18 +78,44 @@ _SKIP = re.compile(
 def guide_middleware(manifest_id: str, system_prompt: str | None) -> ExpertGuides | None:
     if not re.fullmatch(r"kxcz-[a-z0-9][a-z0-9-]{0,74}", manifest_id):
         return None
-    return ExpertGuides(system_prompt or "")
+    return ExpertGuides(system_prompt or "", manifest_id)
 
 
-def guide_paths(prompt: str, text: str, skills: list[Any]) -> list[str]:
+def guide_paths(
+    prompt: str, text: str, skills: list[Any], *, manifest_id: str | None = None
+) -> list[str]:
     """Resolve the same visible, unambiguous guide set in the client and release checks."""
     if _SKIP.search(text):
         return []
-    prompt = prompt.replace("\r\n", "\n")
+    prompt = prompt.replace("\r\n", "\n").rstrip()
     start = _START.search(prompt)
+    common = prompt.endswith("\n\n" + _TAXDESK_RULE)
+    if "专属方法：" in prompt:
+        # Only the proposal expert has COMMON.md. Neither coach may be
+        # instructed to load an asset absent from its workspace.
+        tail = prompt.removesuffix("\n\n" + _TAXDESK_RULE).rsplit("\n\n", 1)[-1]
+        marker = re.fullmatch(r"专属方法：`([a-z0-9-]+)`。", tail)
+        if not marker or prompt.count("专属方法：") != 1 or start:
+            return []
+        method = marker[1]
+        owner = _ADVISORY.get(method)
+        if (
+            not owner
+            or (manifest_id is not None and manifest_id != owner)
+            or common != (owner == "kxcz-tax-consulting-proposal")
+            or re.search(
+                r"(?:不|勿|别|禁止|无需)[^，。！？\n]{0,6}(?:知识库|金字塔原理|专属方法)", text
+            )
+        ):
+            return []
+        if "金字塔原理" in text:
+            method = "kxcz-pyramid-principle"
+        elif not _ADVISORY_REQUEST.search(text.strip()):
+            return []
+        return _visible_guide(method, skills, ["COMMON.md"] if common else [])
     if start:
         entries = _ENTRY.findall(prompt, start.end())
-    elif prompt.rstrip().endswith("\n\n" + _TAXDESK_RULE):
+    elif common:
         entries = [(topic, "", slug) for slug, topic in _TAXDESK_TOPICS.items()]
     else:
         return []
@@ -96,6 +137,15 @@ def guide_paths(prompt: str, text: str, skills: list[Any]) -> list[str]:
     if len(matches) != 1:
         return []
     slug, is_mount = matches.pop()
+    paths = ["COMMON.md"]
+    if start and start.group(1):
+        paths.append("资料清单.md")
+    return _visible_guide(slug, skills, paths, is_mount)
+
+
+def _visible_guide(
+    slug: str, skills: list[Any], paths: list[str], is_mount: bool = False
+) -> list[str]:
     try:
         distributable_path(slug)
     except ContentError:
@@ -113,16 +163,14 @@ def guide_paths(prompt: str, text: str, skills: list[Any]) -> list[str]:
     ]
     if len(visible) != 1:
         return []
-    paths = ["COMMON.md"]
-    if start and start.group(1):
-        paths.append("资料清单.md")
     paths.append(f"tools/wuwen/{suffix}" if is_mount else visible[0])
     return paths
 
 
 class ExpertGuides(AgentMiddleware[Any, Any]):
-    def __init__(self, prompt: str) -> None:
+    def __init__(self, prompt: str, manifest_id: str) -> None:
         self.prompt = prompt
+        self.manifest_id = manifest_id
 
     def prepare(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
         # The first request only. Deliver raw tool results, errors and follow-ups
@@ -154,7 +202,9 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
         if len(current) > 1:
             return request
         prompt = current[0] if current else self.prompt
-        if not isinstance(prompt, str) or not (paths := guide_paths(prompt, text, skills)):
+        if not isinstance(prompt, str) or not (
+            paths := guide_paths(prompt, text, skills, manifest_id=self.manifest_id)
+        ):
             return request
         hint = (
             "本轮若需按专家说明读取业务指南，路径已列明，无须先搜索或列目录。"

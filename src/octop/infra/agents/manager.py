@@ -4250,6 +4250,18 @@ class AgentManager:
             calculation_tools,
         )
 
+        if (
+            manifest_id == "kxcz-growth-advisor"
+            and row.kind == "expert"
+            and not team_host
+            and not row.is_shared
+            and row.user_id is not None
+            and harness_workspace == workspace_dir
+        ):
+            from octop.infra.taxdesk.capacity import capacity_tool
+
+            merged_tools.append(capacity_tool())
+
         if manifest_id in EXPERTS and not row.is_shared and not team_host:
             merged_tools.append(annual_tool())
 

@@ -1,15 +1,18 @@
 """Check the tax desk roster against the real harness without invoking a model."""
 
 import json
+import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from scripts.windows.build_taxdesk_content import OPPORTUNITY, SALARY, build
+from scripts.windows.build_taxdesk_content import CONTENT, OPPORTUNITY, PROPOSAL, SALARY, build
 
 from octop.config import OctopConfig
 from octop.infra.agents.manager import AgentManager
 from octop.infra.agents.middleware.expert_guides import guide_paths
 from octop.infra.content.release import inspect_archive
+from octop.infra.content.workspace_update import expert_groups
 from octop.infra.db.migrate import run_migrations
 from octop.infra.db.pool import SqlitePool
 from octop.infra.db.services import build_shared_services
@@ -25,7 +28,7 @@ def taxdesk_content():
     assert inventory["unsigned"]
     assert inventory["min_app_version"] == catalog.min_app_version == "1.0.6"
     assert inventory["version"] == catalog.version
-    assert inventory["skills"] == 67 and inventory["packages"] == 20
+    assert inventory["skills"] == 70 and inventory["packages"] == 23
     assert "opportunity-expert-v1" in inventory["required_capabilities"]
     assert "opportunity-public-v1" in inventory["required_capabilities"]
     return catalog, files
@@ -42,6 +45,11 @@ def taxdesk_content():
         ("crs", "核对账户尽职调查材料", "kxcz-crs"),
         ("solo-company", "制定一人公司经营计划", "kxcz-solo-company"),
         ("tax-consulting-proposal", "用金字塔原理整理提案", "kxcz-pyramid-principle"),
+        ("growth-advisor", "用金字塔原理做提炼", "kxcz-pyramid-principle"),
+        ("sales-coach", "用金字塔原理做提炼", "kxcz-pyramid-principle"),
+        ("tax-consulting-proposal", "根据访谈纪要准备入企尽调", "kxcz-consulting-engagement"),
+        ("growth-advisor", "要不要接这笔老客户的试单？", "kxcz-practice-decisions"),
+        ("sales-coach", "客户嫌贵，怎么回微信？", "kxcz-sales-conversation"),
         ("tax-risk", "税费计算", "税费计算"),
         ("tax-risk", "税务风险自查", None),  # Multiple versions with the same topic.
         ("tax-consultant", "税务咨询和税审底稿", None),
@@ -63,12 +71,57 @@ def test_taxdesk_guide_uses_one_visible_runtime_path(taxdesk_content, role, topi
     if expected is None:
         assert not guide_paths(spec, topic, visible)
         return
-    assert "COMMON.md" in assets
     path = f"/{root}/{expected}/SKILL.md"
     hint = path.removeprefix("/") if root == "skills" else path
-    assert guide_paths(spec, topic, visible) == ["COMMON.md", hint]
+    common = [] if role in {"growth-advisor", "sales-coach"} else ["COMMON.md"]
+    assert ("COMMON.md" in assets) == bool(common)
+    assert guide_paths(spec, topic, visible, manifest_id=expert.id) == [*common, hint]
     assert not guide_paths(spec, topic, [s for s in visible if s["path"] != path])
     assert not guide_paths(spec + "用户自定义说明", topic, visible)
+
+
+def test_advisory_methods_ship_only_to_their_own_experts(taxdesk_content):
+    catalog, files = taxdesk_content
+    release = SimpleNamespace(catalog=catalog, files=files)
+    installed = {e.id: expert_groups(release, e.id) for e in catalog.experts}
+    packages = {p.id: p.skills for p in catalog.packages}
+    owners = {
+        "kxcz-growth-advisor": ("kxcz-practice-growth", "kxcz-practice-decisions"),
+        "kxcz-sales-coach": ("kxcz-sales-playbook", "kxcz-sales-conversation"),
+        PROPOSAL: ("kxcz-advisory-delivery", "kxcz-consulting-engagement"),
+    }
+    for eid, (pid, sid) in owners.items():
+        groups = installed[eid]
+        assert packages[pid] == [sid]
+        assert [e.id for e in catalog.experts if pid in e.packages] == [eid]
+        assert [key for key, g in installed.items() if f"skill:{sid}" in g] == [eid]
+        assert "skill:kxcz-pyramid-principle" in groups
+        expert = groups["expert"]
+        assert f"专属方法：`{sid}`。" in expert["AGENTS.md"].decode()
+        prefix = f"skills/{sid}/"
+        skill = groups[f"skill:{sid}"]
+        refs = set(re.findall(r"references/[\w-]+\.md", skill[prefix + "SKILL.md"].decode()))
+        assert refs
+        assert set(skill) == {prefix + path for path in refs | {"SKILL.md"}}
+        for path in refs:
+            content = skill[prefix + path].decode()
+            assert content.strip()
+            assert not any(name in content for name in ("财豆霞", "胡梦霞", "mmai.vip"))
+
+        manifest = json.loads(files[f"experts/{eid}/manifest.json"])
+        welcome = manifest["welcome_message"]
+        assert welcome != manifest["description"] and "？" in welcome["zh"]
+        if eid == PROPOSAL:
+            assert "skill:kxcz-office-automation" in groups
+            assert "COMMON.md" in expert and "资料清单.md" in expert
+            assert len([p for p in expert if p.startswith("tools/templates/")]) == 3
+            titles = {p["title"]["zh"] for p in manifest["quick_prompts"]}
+            assert {"梳理访谈纪要", "准备入企尽调", "起草服务建议书", "安排整改交付"} <= titles
+        else:
+            assert set(expert) == {"AGENTS.md"}
+            source = json.loads((CONTENT / "experts" / eid / "manifest.json").read_bytes())
+            assert welcome == source["welcome_message"]
+            assert manifest["quick_prompts"] == source["quick_prompts"]
 
 
 def test_roster_excludes_old_scripts_and_restricts_contract_review(taxdesk_content):
@@ -221,6 +274,9 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             row = manager.get_row(aid)
             assert row.kind == "expert" and not row.is_shared
             config = manager._build_harness_config(row)
+            capacity = [t for t in config.tools if t.name == "check_order_capacity"]
+            assert len(capacity) == int(expert.id == "kxcz-growth-advisor")
+            assert bool(capacity) == ("check_order_capacity" in guidance)
             advisor = {tool.name for tool in config.tools if tool.name.startswith("tax_advisor_")}
             assert bool(advisor) == ("tax_advisor_calculate" in guidance)
             guards = [
@@ -245,8 +301,6 @@ def test_harness_registers_private_tools_only_for_their_designated_experts(
             if leads:
                 approval = config.interrupt_on["manage_opportunities"]
                 assert set(approval["allowed_decisions"]) == {"approve", "reject"}
-                from types import SimpleNamespace
-
                 for action in ("template", "scan", "follow", "public_search", "public_changes"):
                     request = SimpleNamespace(
                         tool_call={"name": "manage_opportunities", "args": {"action": action}},
