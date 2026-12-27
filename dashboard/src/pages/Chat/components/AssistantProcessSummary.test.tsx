@@ -9,6 +9,12 @@ import {
 import AssistantProcessSummary from "./AssistantProcessSummary";
 import ChatTitleBar from "./ChatTitleBar";
 
+// These tests exercise the original full transcript preference. The Chinese
+// customer build's status-only panels are covered in customerProcess.test.tsx.
+vi.mock("../../../utils/localePrefs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/localePrefs")>()),
+  CUSTOMER_ZH_ONLY: false,
+}));
 vi.mock("../../../components/Markdown/LazyMarkdown", () => ({
   default: ({ content }: { content: string }) => <div>{content}</div>,
 }));

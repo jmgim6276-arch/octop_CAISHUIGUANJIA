@@ -265,6 +265,40 @@ async def test_prepared_update_rolls_back_before_commit_decision(tmp_path, sourc
     )
 
 
+async def test_identical_backups_are_written_once_per_transaction_and_recover_each_path(
+    tmp_path, source, cache, monkeypatch
+):
+    from octop.infra.content import workspace_update
+
+    key, cached = cache
+    skill = source / "skills/test-skill"
+    names = ("config.json", "another.json")
+    for name in names:
+        (skill / name).write_bytes(b'{"old":1}')
+    ws = workspace(tmp_path / "ws")
+    updater = WorkspaceContent(tmp_path / "state")
+    await updater.apply(ws, release(source, key, cached), "tax-expert")
+    for name in names:
+        (skill / name).write_bytes(b'{"new":1}')
+    new = release(source, key, cached, "1.0.1")
+    writes = []
+    write = workspace_update.atomic_bytes
+
+    def observe(path, data):
+        writes.append(path)
+        write(path, data)
+
+    monkeypatch.setattr(workspace_update, "atomic_bytes", observe)
+    for attempt in (1, 2):
+        await updater.apply(ws, new, "tax-expert", defer_commit=True)
+        assert len(writes) == len(set(writes)) == attempt
+        for name in names:
+            assert await ws.adownload_bytes(f"skills/测试技能/{name}") == b'{"new":1}'
+        await WorkspaceContent(updater.root).recover(ws)
+        for name in names:
+            assert await ws.adownload_bytes(f"skills/测试技能/{name}") == b'{"old":1}'
+
+
 async def test_prepared_update_commits_idempotently_after_decision(tmp_path, source, cache):
     key, cached = cache
     ws = workspace(tmp_path / "ws")
@@ -327,11 +361,14 @@ def test_denied_source_acl_rebuilds_user_cache_in_chinese_path(source, tmp_path)
     envelope = (original / "release.json").read_bytes()
     private = tmp_path / "业务资料.txt"
     private.write_text("个人业务", encoding="utf8")
-    target = str(original / "source")
-    subprocess.run(["icacls", target, "/deny", f"*{sid}:(RA,RD)"], check=True)
+    target = original / "source"
+    # Some Windows runners can still list denied directories. Deny access to
+    # their files as well and require a real failure on the cache's read path.
+    subprocess.run(["icacls", target, "/deny", f"*{sid}:(OI)(CI)(RA,RD)"], check=True)
     try:
         with pytest.raises(PermissionError):
-            list((original / "source").iterdir())
+            list(target.iterdir())
+            (target / "catalog.json").read_bytes()
         store.stage(payload, envelope)
         assert store.release_root(verified.catalog.version) != original
         assert store.load(verified.catalog.version).catalog == verified.catalog

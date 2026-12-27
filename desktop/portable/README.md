@@ -27,6 +27,22 @@ make -f desktop/portable/Makefile green
 平台 overrides（`darwin-amd64` / `windows-arm64` 的 `cryptography==46.x`）
 会一并传入校验，避免与 lock 中的 49.x 误报不一致。
 
+## Windows 商业版安装与阅读版检查
+
+第二代公司客户端在 `package.sh` 中使用 `--bundle-feishu --bundle-models`。模型客户端的
+Python 模块、类型标记和随库说明进入 `packages/kxcz-models.zip`，由同目录的
+`kxcz-models.pth` 加载。保留磁盘上的发行元数据和许可证。引入新 SDK 资源时，
+先检查是否需要真实文件路径，遇到未识别的文件类型会停止构建。子进程应沿用
+`site.addsitedir`，单独添加 `sys.path` 不会处理这些入口。
+
+在候选包的空目录展开后，用随包 Python 执行 `verify_imports.py`。核对锁定版本、
+两套模型库的实际来源和中文 Markdown 表格的 HTML 阅读版。保留原件及其访问控制。
+另测旧对话的文件、损坏文件回退和不同账号的访问隔离。
+
+测量安装时间时分开记录安装向导、运行环境解压、公司内容准备、清单登记和首次启动。
+使用同一磁盘、相近负载、空目录交替复测。对单个依赖或只读解压的计时不能代替整包安装时间。
+用原版程序重复覆盖测试前，另行验证用户修改的文件在卸载后仍保留。
+
 ## 产物布局
 
 公开文件名：`KXCZ-portable-<plat>-<version>.zip`。zip 内目录仍是：

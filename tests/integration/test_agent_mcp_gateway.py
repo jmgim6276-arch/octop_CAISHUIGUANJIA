@@ -68,7 +68,8 @@ async def test_agent_mcp_calls_expert_and_continues_only_its_own_thread(
 ) -> None:
     client, server, auth, agent_id = env_with_agent
     runtime_agent = server.app_runtime.agent_registry.get_agent(agent_id)
-    runtime_agent.chunks = [{"type": "token", "content": "first answer"}]
+    # Use deliverable Chinese replies so this exercises session isolation and continuation.
+    runtime_agent.chunks = [{"type": "token", "content": "第一次答复"}]
 
     listed = await client.post(
         "/api/mcp/agents",
@@ -95,13 +96,13 @@ async def test_agent_mcp_calls_expert_and_continues_only_its_own_thread(
     )
     first = called.json()["result"]["structuredContent"]
     assert first["status"] == "completed"
-    assert first["response"] == "first answer"
+    assert first["response"] == "第一次答复"
     thread_id = first["thread_id"]
     thread = server.app_runtime.gateway.thread_registry.get_thread(thread_id)
     assert thread is not None
     assert thread.channel_type == ThreadRegistry.CHANNEL_MCP
 
-    runtime_agent.chunks = [{"type": "token", "content": "second answer"}]
+    runtime_agent.chunks = [{"type": "token", "content": "第二次答复"}]
     continued = await client.post(
         "/api/mcp/agents",
         headers=auth,
@@ -121,7 +122,7 @@ async def test_agent_mcp_calls_expert_and_continues_only_its_own_thread(
     second = continued.json()["result"]["structuredContent"]
     assert second["status"] == "completed"
     assert second["thread_id"] == thread_id
-    assert second["response"] == "second answer"
+    assert second["response"] == "第二次答复"
 
     registry = server.app_runtime.gateway.thread_registry
     dashboard_key = ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=thread.user_id)
@@ -199,7 +200,7 @@ async def test_agent_mcp_hitl_lifecycle_and_followup_approval(
         decisions: list[dict[str, Any]],
     ) -> Any:
         resume_calls.append((resumed_thread_id, decisions))
-        yield {"type": "token", "content": "first approved"}
+        yield {"type": "token", "content": "第一步已通过审批"}
         yield {
             "type": "hitl_required",
             "request": {
@@ -260,7 +261,7 @@ async def test_agent_mcp_hitl_lifecycle_and_followup_approval(
     )
     followup = resumed.json()["result"]["structuredContent"]
     assert followup["status"] == "approval_required"
-    assert followup["response"] == "first approved"
+    assert followup["response"] == "第一步已通过审批"
     second_pending_id = followup["approval"]["pending_id"]
     assert second_pending_id
     assert second_pending_id != first_pending_id
@@ -283,7 +284,7 @@ async def test_agent_mcp_hitl_lifecycle_and_followup_approval(
         decisions: list[dict[str, Any]],
     ) -> Any:
         resume_calls.append((resumed_thread_id, decisions))
-        yield {"type": "token", "content": "finished"}
+        yield {"type": "token", "content": "处理完成"}
 
     runtime_agent.resume_hitl = _resume_with_answer
     answered = await client.post(
@@ -304,5 +305,5 @@ async def test_agent_mcp_hitl_lifecycle_and_followup_approval(
     )
     final = answered.json()["result"]["structuredContent"]
     assert final["status"] == "completed"
-    assert final["response"] == "finished"
+    assert final["response"] == "处理完成"
     assert hitl_store.get(second_pending_id).status == "approved"

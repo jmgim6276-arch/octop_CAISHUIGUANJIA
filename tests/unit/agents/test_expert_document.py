@@ -1,0 +1,141 @@
+from io import BytesIO
+from zipfile import ZipFile
+
+import pytest
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from lxml import html
+
+from octop.infra.agents.threads.expert_document import render_expert_document
+from octop.infra.agents.threads.reading import READING_POLICY
+
+
+def test_expert_document_same_body_native_word_and_reading_page() -> None:
+    word, web = render_expert_document(
+        "门店毛利分析",
+        """# **门店毛利分析**
+
+本期**毛利为 4 万元**，毛利率 33.33%。
+
+## 收入和成本是否匹配？
+
+| 分类 | 金额（元） | 备注 |
+| --- | ---: | --- |
+| 收入 | 120,000 | 销售额 |
+| 成本 | 80,000 | 对应商品 |
+| **毛利** | **40,000** | 需核对 |
+
+### 复核顺序
+
+3. 核对退货
+   - 辨认订单
+   - 核实退回时间
+4. 核对入账
+
+> 只对照同一期间的金额。
+""",
+    )
+    doc = Document(BytesIO(word))
+    page = html.fromstring(web.decode("utf-8"))
+    assert page.xpath("//main/h1/text()") == ["门店毛利分析"]
+    assert page.xpath("//main/h2/text()") == ["收入和成本是否匹配？"]
+    assert page.xpath("//main/h3/text()") == ["复核顺序"]
+    assert page.xpath("//p/strong/text()") == ["毛利为 4 万元"]
+    assert page.xpath("//ol[@start='3']/li/ul/li/p/text()") == ["辨认订单", "核实退回时间"]
+    assert page.xpath("//blockquote/p/text()") == ["只对照同一期间的金额。"]
+    assert page.xpath("//meta[@http-equiv='Content-Security-Policy']/@content") == [READING_POLICY]
+    assert page.xpath("//meta[@name='kxcz-reading']/@content") == ["1"]
+    assert "@media screen" in page.xpath("//style/text()")[0]
+    assert "@media print" in page.xpath("//style/text()")[0]
+    assert doc.paragraphs[0].style.name == "Title"
+    assert doc.paragraphs[1].runs[1].bold
+    assert doc.paragraphs[2].style.name == "Heading 1"
+    assert doc.paragraphs[3].style.name == "Heading 2"
+    assert sum(p.style.name == "List Bullet" for p in doc.paragraphs) == 2
+    assert doc.part.numbering_part.element.xpath("//w:startOverride/@w:val") == ["3"]
+    assert [p.text for p in doc.paragraphs] == [
+        e.text_content()
+        for e in page.xpath("//main/*[self::h1 or self::h2 or self::h3] | //main//p")
+    ]
+    assert "凯旋创智" in doc.sections[0].header.paragraphs[0].text
+    assert doc.sections[0].footer._element.xpath("//w:instrText/text()") == ["PAGE", "NUMPAGES"]
+    assert len(doc.tables) == 1
+    assert doc.tables[0].rows[0]._tr.xpath("./w:trPr/w:tblHeader")
+    for row, source in zip(doc.tables[0].rows, page.xpath("//tr"), strict=True):
+        assert [cell.text for cell in row.cells] == [cell.text_content() for cell in source]
+        assert row.cells[1].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.RIGHT
+
+
+def test_expert_document_never_fetch_or_run_untrusted_markup() -> None:
+    title = '</title><script>alert("变更")</script>'
+    text = """<img alt="金额" src="https://example.invalid/image.png" onerror="alert(1)">
+[说明](https://example.invalid/path)
+![图片](file:///sensitive.bin)
+<iframe srcdoc="测试"></iframe>
+
+~~旧价~~ *新价* `50`
+
+```html
+</pre><script>读取</script>
+```"""
+    word, web = render_expert_document(title, text)
+    page = html.fromstring(web.decode())
+    assert page.xpath("//h1/text()") == [title]
+    assert not page.xpath("//script | //img | //iframe | //a | //link | //*[@src or @href]")
+    assert page.xpath("//s/text()") == ["旧价"]
+    assert page.xpath("//em/text()") == ["新价"]
+    assert page.xpath("//code/text()") == ["50"]
+    assert "</pre><script>读取</script>" in page.xpath("//pre")[0].text_content()
+    with ZipFile(BytesIO(word)) as archive:
+        for name in archive.namelist():
+            assert "vbaProject" not in name
+            if name.endswith(".rels"):
+                assert b'TargetMode="External"' not in archive.read(name)
+        body = archive.read("word/document.xml").decode()
+        assert "&lt;script&gt;" in body and "https://example.invalid" in body
+    doc = Document(BytesIO(word))
+    assert any(r.font.strike for p in doc.paragraphs for r in p.runs if r.text == "旧价")
+
+
+def test_preserve_plain_lines_and_escaped_table_values() -> None:
+    word, web = render_expert_document(
+        "年报", "本期较前期增长\n下期需核实\n\n甲|乙\n---|---\n分店\\|总部|0"
+    )
+    page = html.fromstring(web.decode())
+    assert page.xpath("//p/br")
+    assert page.xpath("//tbody/tr/td/text()") == ["分店|总部", "0"]
+    doc = Document(BytesIO(word))
+    assert doc.paragraphs[1].text == "本期较前期增长\n下期需核实"
+    assert doc.tables[0].cell(1, 0).text == "分店|总部"
+
+
+@pytest.mark.parametrize(
+    ("title", "source"),
+    [
+        ("", "问题"),
+        ("标题", " "),
+        ("标题", "# 标题"),
+        ("过长" * 121, "正文"),
+        ("标题", "文" * 100_001),
+        ("测试", "含\x00字符"),
+        ("测试", "\ud800"),
+        ("表格", "|甲|乙|\n|---|---|\n|1|2|多出的金额|"),
+        ("表格", "|甲|乙|\n|---|---|\n" + "|1|2|\n" * 750),
+        ("表格", "|甲" * 13 + "|\n" + "|---" * 13 + "|\n" + "|1" * 13 + "|"),
+    ],
+    ids=[
+        "title",
+        "body",
+        "only-title",
+        "long-title",
+        "long-body",
+        "null",
+        "surrogate",
+        "ragged",
+        "tall",
+        "wide",
+    ],
+)
+def test_empty_invalid_or_unrepresentable_body_rejected(title: str, source: str) -> None:
+    with pytest.raises(ValueError):
+        render_expert_document(title, source)

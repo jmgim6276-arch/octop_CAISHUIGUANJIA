@@ -18,8 +18,8 @@ export function useConnectorInstances() {
     EMPTY,
     async () => {
       const [cat, inst] = await Promise.all([
-        connectorsApi.catalog(),
-        connectorsApi.listInstances(),
+        connectorsApi.catalog({ includePrivate: true }),
+        connectorsApi.managementInstances(),
       ]);
       return { catalog: cat ?? [], instances: inst ?? [] };
     },

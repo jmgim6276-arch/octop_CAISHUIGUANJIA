@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -96,6 +96,20 @@ describe("classic chat rail toggle", () => {
     expect(button).toHaveAccessibleName("收起对话历史");
   });
 
+  it("starts a new chat and keeps settings behind a single control", async () => {
+    const user = userEvent.setup();
+    renderSidebar("/experts");
+    expect(screen.queryByText("nav.bridge")).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "workbenchBar.preferences" }),
+    );
+    // The popover mounts its content before the entrance transition finishes.
+    await waitFor(() => expect(screen.getByText("nav.bridge")).toBeVisible());
+    await user.click(
+      screen.getByRole("button", { name: "workbenchBar.newChat" }),
+    );
+    expect(screen.getByTestId("path")).toHaveTextContent("/chat");
+  });
   it("hides the control in minimal layout", () => {
     localStorage.setItem(LAYOUT_MODE_KEY, "minimal");
     render(

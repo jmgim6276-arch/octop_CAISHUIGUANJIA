@@ -231,6 +231,7 @@ def build_app(server: OctopServer) -> FastAPI:
     from octop.api.routers.security import router as security_router
     from octop.api.routers.storage_backends import admin_router as admin_storage_router
     from octop.api.routers.storage_backends import user_router as storage_backends_user_router
+    from octop.api.routers.taxdesk import router as taxdesk_router
     from octop.api.routers.tls import router as tls_router
     from octop.api.routers.voice import admin_router as admin_voice_router
 
@@ -265,6 +266,7 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(i18n.router, "/api", ["i18n"]),
             _RouterMount(health.router, "/api/health", ["health"]),
             _RouterMount(customers_router, "/api", ["customers"]),
+            _RouterMount(taxdesk_router, "/api/tax-desk", ["customers"]),
             _RouterMount(company_accounts.router, "/api", ["company-accounts"]),
             _RouterMount(company_models.router, "/api", ["company-accounts"]),
             _RouterMount(company_membership.router, "/api", ["company-accounts"]),

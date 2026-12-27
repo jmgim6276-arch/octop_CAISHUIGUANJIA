@@ -121,15 +121,14 @@ def verify_descriptor(envelope: bytes, trusted_keys: dict[str, Ed25519PublicKey]
     return signed
 
 
-def verify_release(
+def _verify_signed_archive(
     payload: bytes,
     envelope: bytes,
     trusted_keys: dict[str, Ed25519PublicKey],
     *,
     app_version: str,
-    capabilities: set[str],
 ) -> VerifiedRelease:
-    """Verify trust, bytes, paths, dependencies and compatibility before any disk write."""
+    """Authenticate the descriptor and payload before decoding any archive members."""
     if len(payload) > MAX_ARCHIVE_BYTES:
         raise ContentError("release exceeds size limit")
     signed = verify_descriptor(envelope, trusted_keys)
@@ -143,12 +142,36 @@ def verify_release(
         raise ContentError("release version mismatch")
     if version_tuple(app_version) < version_tuple(catalog.min_app_version):
         raise ContentError("application upgrade required")
-    required = {c for e in catalog.experts for c in e.required_capabilities}
+    return VerifiedRelease(catalog=catalog, descriptor=descriptor, files=files)
+
+
+def verify_bundle_catalog(
+    payload: bytes,
+    envelope: bytes,
+    trusted_keys: dict[str, Ed25519PublicKey],
+    *,
+    app_version: str,
+) -> ContentCatalog:
+    """Check distribution media once. Only runtime verification can return installable files."""
+    return _verify_signed_archive(payload, envelope, trusted_keys, app_version=app_version).catalog
+
+
+def verify_release(
+    payload: bytes,
+    envelope: bytes,
+    trusted_keys: dict[str, Ed25519PublicKey],
+    *,
+    app_version: str,
+    capabilities: set[str],
+) -> VerifiedRelease:
+    """Verify trust, bytes, paths, dependencies and compatibility before any disk write."""
+    verified = _verify_signed_archive(payload, envelope, trusted_keys, app_version=app_version)
+    required = {c for e in verified.catalog.experts for c in e.required_capabilities}
     if not required <= capabilities:
         raise ContentError(
             "missing runtime capabilities: " + ", ".join(sorted(required - capabilities))
         )
-    return VerifiedRelease(catalog=catalog, descriptor=descriptor, files=files)
+    return verified
 
 
 def inspect_archive(payload: bytes) -> tuple[ContentCatalog, dict[str, bytes]]:

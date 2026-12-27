@@ -8,6 +8,7 @@ from pathlib import Path
 from octop import __version__
 
 from .bundle import inspect_bundle, read_bounded
+from .catalog import sha256
 from .client import ReleaseCache
 from .packages import OfficialPackages
 from .release import MAX_ARCHIVE_BYTES
@@ -29,15 +30,21 @@ def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
         capabilities=supported,
     )
     packages = OfficialPackages(runtime / "public-content" / "packages")
+    prepared: set[tuple[str, str]] = set()
 
     def prepare(source: Path) -> None:
         # Preparing a public version does not activate or downgrade any user.
-        verified = cache.stage(
-            read_bounded(source / "content.zip", MAX_ARCHIVE_BYTES),
-            read_bounded(source / "release.json", 65_536),
-            allow_downgrade=True,
-        )
+        payload = read_bounded(source / "content.zip", MAX_ARCHIVE_BYTES)
+        envelope = read_bounded(source / "release.json", 65_536)
+        # An update can carry the exact same release as the previous install.
+        # Only reuse work completed in this call, never a version label or a
+        # previously expanded tree. Different bytes must still be verified.
+        identity = (sha256(payload), sha256(envelope))
+        if identity in prepared:
+            return
+        verified = cache.stage(payload, envelope, allow_downgrade=True)
         packages.prepare(verified)
+        prepared.add(identity)
 
     # Existing private overlays can still reference older bundled versions.
     # Rebuild those views from signed archives; never copy unverified source files.

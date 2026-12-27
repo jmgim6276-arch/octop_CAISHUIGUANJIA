@@ -947,3 +947,93 @@
     height: 28px;
   }
 }
+
+/* The same composer may sit next to a task inspector or a collapsed sidebar.
+ * Size the controls against the actual row, independently of the viewport. */
+.actionsRow.composerToolbar {
+  container: composer / inline-size;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  .secondaryActions,
+  .inputActions {
+    --composer-hit: 36px;
+    --composer-voice: 24px;
+    gap: 7px;
+    flex: 0 0 auto;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .secondaryBtn,
+  .sendBtn {
+    flex: none;
+    width: var(--composer-hit);
+    height: var(--composer-hit);
+    padding: 0;
+    box-sizing: border-box;
+    &:focus-visible {
+      outline: 2px solid var(--fn-color-brand);
+      outline-offset: 2px;
+    }
+  }
+
+  .secondaryBtnActive {
+    color: var(--fn-text-brand);
+    background: var(--fn-color-brand-bg);
+    border-color: var(--fn-color-brand-glow);
+  }
+
+  .sendBtn {
+    width: calc(var(--composer-hit) + 2px);
+    height: calc(var(--composer-hit) + 2px);
+  }
+
+  .customerAction {
+    display: flex;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+
+  .voicePair {
+    display: flex;
+    align-items: center;
+
+    .secondaryBtn:first-child:not(:only-child) {
+      border-radius: var(--fn-radius-full) 0 0 var(--fn-radius-full);
+      border-right: 0;
+    }
+    .voiceModeBtn {
+      width: var(--composer-voice);
+      border-radius: 0 var(--fn-radius-full) var(--fn-radius-full) 0;
+    }
+  }
+
+  @container composer (max-width: 540px) {
+    .modeHint {
+      order: 0;
+      flex: 1 0 100%;
+      margin: 0;
+    }
+  }
+
+  @container composer (max-width: 330px) {
+    .secondaryActions,
+    .inputActions {
+      --composer-hit: 32px;
+      --composer-voice: 22px;
+      gap: 4px;
+    }
+  }
+
+  @container composer (max-width: 277px) {
+    .secondaryActions,
+    .inputActions {
+      --composer-hit: 28px;
+      --composer-voice: 20px;
+      gap: 2px;
+    }
+  }
+}

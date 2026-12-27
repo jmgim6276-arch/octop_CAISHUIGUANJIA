@@ -17,6 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
 from octop.i18n.domains.attachment import attachment_empty_image
 from octop.infra.agents.threads.context_breakdown import usage_dict_from_message
+from octop.infra.agents.threads.manuscript import public_manuscripts
 from octop.infra.gateway.process.message_keys import (
     CHECKPOINT_TS_KEY,
     COMPOSER_CTX_KEY,
@@ -1025,6 +1026,8 @@ def _serialize_history_message(
     decision = additional_kwargs.get("octop_decision")
     if role == "assistant" and isinstance(decision, dict) and decision.get("kind") == "decision":
         entry["decision"] = decision
+    if role == "assistant" and (entries := public_manuscripts(additional_kwargs)):
+        entry["kxcz_deliverables"] = entries
     edited = additional_kwargs.get("edited_files")
     if isinstance(edited, list):
         cleaned = [path.strip() for path in edited if isinstance(path, str) and path.strip()]

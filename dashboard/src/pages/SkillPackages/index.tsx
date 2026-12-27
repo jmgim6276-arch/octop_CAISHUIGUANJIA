@@ -42,6 +42,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { authApi, type OctopUser } from "../../api/modules/auth";
+import type { ContentChanges } from "../../api/modules/contentUpdates";
 import { skillPackagesApi } from "../../api/modules/skillPackages";
 import type {
   SkillPackage,
@@ -86,6 +87,7 @@ import PackageSkillsTable from "./PackageSkillsTable";
 import { SkillsetFromHubDrawer } from "./SkillsetFromHubDrawer";
 import styles from "./index.module.less";
 import ContentUpdateDrawer from "./ContentUpdateDrawer";
+import ContentUpdateBadge from "./ContentUpdateBadge";
 
 type PackageFormValues = {
   name: string;
@@ -172,6 +174,7 @@ export default function SkillPackagesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
   const [user, setUser] = useState<OctopUser | null>(null);
+  const [changes, setChanges] = useState<ContentChanges | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -555,6 +558,14 @@ export default function SkillPackagesPage() {
   };
 
   const skills = selected?.skills ?? [];
+  const packageSource = (item: SkillPackage) =>
+    item.created_by === "company-content"
+      ? t("contentUpdates.companySource")
+      : t("skillPackages.createdBy", { name: formatPackageCreator(item) });
+  const skillBadge = (slug: string) =>
+    selected && (
+      <ContentUpdateBadge pack={selected} changes={changes} skillSlug={slug} />
+    );
   const skillsContent =
     detailLoading && !selected ? (
       <CardSkeleton count={6} />
@@ -572,6 +583,7 @@ export default function SkillPackagesPage() {
           <PackageSkillCard
             key={skill.slug}
             skill={skill}
+            badge={skillBadge(skill.slug)}
             canMutate={canMutate}
             onClick={() => void openEditSkill(skill.slug)}
             onDelete={
@@ -583,6 +595,7 @@ export default function SkillPackagesPage() {
     ) : (
       <PackageSkillsTable
         skills={skills}
+        skillBadge={skillBadge}
         canMutate={canMutate}
         onView={(skill) => void openEditSkill(skill.slug)}
         onDelete={
@@ -602,7 +615,10 @@ export default function SkillPackagesPage() {
       subtitle={isMobile ? undefined : t("skillPackages.subtitle")}
       actions={
         user?.company_auth_mode === "client" ? (
-          <ContentUpdateDrawer onInstalled={() => void refreshSelected()} />
+          <ContentUpdateDrawer
+            onChanges={setChanges}
+            onInstalled={() => void refreshSelected()}
+          />
         ) : undefined
       }
       fill
@@ -765,14 +781,11 @@ export default function SkillPackagesPage() {
                         <div className={styles.listMeta}>
                           <span
                             className={styles.listCreator}
-                            title={t("skillPackages.createdBy", {
-                              name: formatPackageCreator(item),
-                            })}
+                            title={packageSource(item)}
                           >
-                            {t("skillPackages.createdBy", {
-                              name: formatPackageCreator(item),
-                            })}
+                            {packageSource(item)}
                           </span>
+                          <ContentUpdateBadge pack={item} changes={changes} />
                           <Tag className={styles.listCountTag}>
                             {t("skillPackages.skillCount", {
                               count: item.skill_count,
@@ -880,6 +893,9 @@ export default function SkillPackagesPage() {
                           {selected.name}
                         </span>
                       </span>
+                      {!showListPanel && (
+                        <ContentUpdateBadge pack={selected} changes={changes} />
+                      )}
                       <span
                         className={`${skillStyles.gridCount} ${styles.skillCount}`}
                       >

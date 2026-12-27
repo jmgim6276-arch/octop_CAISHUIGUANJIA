@@ -208,3 +208,19 @@
     gap: 2px;
   }
 }
+
+.actionConsent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  margin-block: 8px;
+  input {
+    accent-color: var(--ant-color-primary, #be3434);
+  }
+}
+.primaryAction:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

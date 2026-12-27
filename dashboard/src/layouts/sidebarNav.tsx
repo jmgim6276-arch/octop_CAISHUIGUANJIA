@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import {
+  Calculator,
   Monitor,
-  MessageSquareText,
-  Timer,
+  LayoutGrid,
+  Blocks,
+  FolderClosed,
+  MessagesSquare,
+  CalendarClock,
   SlidersHorizontal,
   Waypoints,
   Link2,
@@ -16,17 +20,19 @@ import {
   Puzzle,
   Package,
   HardDrive,
-  GraduationCap,
+  Bot,
   Shield,
   PanelsTopLeft,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
 
-export const EXPANDED_WIDTH = 220;
+import { resourceLinks } from "./resourceLinks";
+
+export const EXPANDED_WIDTH = 232;
 export const COLLAPSED_WIDTH = 56;
 
-const iconSize = 16;
+const iconSize = 17;
 const iconStroke = 1.8;
 
 const PERSONALIZATION_NAV_TABS = [
@@ -66,8 +72,12 @@ export interface NavSection {
 /** Every nav item key the sidebar can show. Keep in sync with `SIDEBAR_NAV_KEYS` in `octop.infra.users.preferences`. */
 export const SIDEBAR_NAV_KEYS = [
   "chat",
+  "conversations",
+  "resources",
+  "deliverables",
   "experts",
   "customers",
+  "tax-desk",
   "tasks",
   "token-usage",
   "personalization",
@@ -124,6 +134,7 @@ export function navSectionLabel(
  * comes from {@link buildNavSections}.
  */
 export const SIDEBAR_GROUPED_NAV_KEYS = [
+  "token-usage",
   "personalization",
   "channels",
   "connectors",
@@ -156,39 +167,57 @@ export function buildNavSections(
     {
       key: "chat",
       path: "/chat",
-      icon: <MessageSquareText size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.chat",
+      icon: <LayoutGrid size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.home",
+    },
+    {
+      key: "conversations",
+      path: "/conversations",
+      icon: <MessagesSquare size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "conversations.title",
     },
   ];
   if (navAllowed(user, "experts")) {
     topItems.push({
       key: "experts",
       path: "/experts",
-      icon: <GraduationCap size={iconSize} strokeWidth={iconStroke} />,
+      icon: <Bot size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.experts",
     });
   }
-  if (navAllowed(user, "tasks")) {
-    topItems.push({
-      key: "tasks",
-      path: "/tasks",
-      icon: <Timer size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.tasks",
-    });
-  }
-  if (navAllowed(user, "token-usage")) {
-    topItems.push({
-      key: "token-usage",
-      path: "/token-usage",
-      icon: <Activity size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.tokenUsage",
-    });
-  }
-  topItems.splice(2, 0, {
+  topItems.push({
     key: "customers",
     path: "/customers",
     icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
     labelKey: "nav.customers",
+  });
+  topItems.push({
+    key: "tax-desk",
+    path: "/tax-desk",
+    icon: <Calculator size={iconSize} strokeWidth={iconStroke} />,
+    labelKey: "nav.taxDesk",
+  });
+  const firstResource = resourceLinks(user)[0];
+  if (firstResource)
+    topItems.push({
+      key: "resources",
+      path: firstResource.path,
+      icon: <Blocks size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.resources",
+    });
+  if (navAllowed(user, "tasks")) {
+    topItems.push({
+      key: "tasks",
+      path: "/tasks",
+      icon: <CalendarClock size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.tasks",
+    });
+  }
+  topItems.push({
+    key: "deliverables",
+    path: "/deliverables",
+    icon: <FolderClosed size={iconSize} strokeWidth={iconStroke} />,
+    labelKey: "nav.deliverables",
   });
   const sections: NavSection[] = [{ items: topItems }];
 
@@ -207,6 +236,14 @@ export function buildNavSections(
       path: "/personalization/channels",
       icon: <Waypoints size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.channels",
+    });
+  }
+  if (navAllowed(user, "token-usage")) {
+    settingsItems.push({
+      key: "token-usage",
+      path: "/token-usage",
+      icon: <Activity size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.tokenUsage",
     });
   }
   if (navAllowed(user, "connectors")) {

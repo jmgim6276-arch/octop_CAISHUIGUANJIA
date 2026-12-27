@@ -2643,7 +2643,7 @@ wheels = [
 
 [[package]]
 name = "octop"
-version = "1.0.5"
+version = "1.0.6"
 source = { editable = "." }
 dependencies = [
     { name = "acme" },
@@ -2660,6 +2660,7 @@ dependencies = [
     { name = "langgraph-checkpoint-postgres" },
     { name = "lark-oapi" },
     { name = "ldap3" },
+    { name = "markdown-it-py" },
     { name = "mcp" },
     { name = "octop-browser" },
     { name = "octop-gateway" },
@@ -2765,6 +2766,7 @@ requires-dist = [
     { name = "langgraph-checkpoint-postgres", specifier = ">=2.0" },
     { name = "lark-oapi", specifier = ">=1.7.3" },
     { name = "ldap3", specifier = ">=2.9.1" },
+    { name = "markdown-it-py", specifier = ">=4,<5" },
     { name = "markdownify", marker = "extra == 'company-skills'", specifier = ">=0.14" },
     { name = "mcp", specifier = ">=1.9,<2" },
     { name = "mss", marker = "extra == 'desktop'", specifier = ">=9.0" },

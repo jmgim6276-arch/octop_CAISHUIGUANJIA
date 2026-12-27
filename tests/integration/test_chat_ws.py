@@ -30,10 +30,11 @@ def _chat_ws(c: httpx.AsyncClient, aid: str, auth: dict[str, str]) -> Any:
 
 @pytest.fixture
 async def env(tmp_octop_home: Path) -> AsyncIterator[Any]:
+    # Exercise live Chinese tokens. Foreign drafts wait for the committed model update.
     fake = FakeHarnessAgent(
         chunks=[
-            {"type": "token", "node": "agent", "content": "Hello "},
-            {"type": "token", "node": "agent", "content": "Bob."},
+            {"type": "token", "node": "agent", "content": "你好，"},
+            {"type": "token", "node": "agent", "content": "小李。"},
         ]
     )
     async with octop_client(tmp_octop_home, fake_agent=fake) as (c, srv):
@@ -69,7 +70,7 @@ async def _turn_then_rebind(
         while first.get("type") != "token":
             # Skip steer protocol frames (turn.started, …) — harness chunks only.
             first = await ws_a.receive_json()
-        assert first.get("content") == "first"
+        assert first.get("content") == "第一段"
     # A is closed; turn is blocked on gate_release (still active, not cancelled).
 
     frames: list[dict[str, Any]] = []
@@ -92,9 +93,9 @@ async def test_ws_rebind_after_disconnect_receives_later_chunks(env: Any) -> Non
     gate = asyncio.Event()
 
     async def slow_stream(request: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "token", "node": "agent", "content": "first"}
+        yield {"type": "token", "node": "agent", "content": "第一段"}
         await gate.wait()
-        yield {"type": "token", "node": "agent", "content": "second"}
+        yield {"type": "token", "node": "agent", "content": "第二段"}
 
     agent.stream = slow_stream
     cancel_spy = MagicMock(wraps=srv.app_runtime.agent_registry.cancel_stream)
@@ -105,7 +106,7 @@ async def test_ws_rebind_after_disconnect_receives_later_chunks(env: Any) -> Non
     cancel_spy.assert_not_called()
     assert frames[0] == {"type": "turn_status", "thread_id": tid, "active": True}
     contents = [f.get("content") for f in frames if f.get("type") == "token"]
-    assert "second" in contents
+    assert "第二段" in contents
     assert frames[-1].get("type") == "done"
 
 
@@ -181,19 +182,19 @@ async def test_ws_concurrent_subscribers_both_receive_later_chunks(env: Any) -> 
     gate = asyncio.Event()
 
     async def slow_stream(request: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "token", "node": "agent", "content": "first"}
+        yield {"type": "token", "node": "agent", "content": "第一段"}
         await gate.wait()
-        yield {"type": "token", "node": "agent", "content": "second"}
+        yield {"type": "token", "node": "agent", "content": "第二段"}
 
     agent.stream = slow_stream
 
     a_frames, b_frames = await _turn_with_second_subscriber(c, aid, alice_auth, tid, gate)
 
-    assert a_frames[0].get("content") == "first"
-    assert [f.get("content") for f in a_frames if f.get("type") == "token"] == ["first", "second"]
+    assert a_frames[0].get("content") == "第一段"
+    assert [f.get("content") for f in a_frames if f.get("type") == "token"] == ["第一段", "第二段"]
     assert a_frames[-1].get("type") == "done"
     assert b_frames[0] == {"type": "turn_status", "thread_id": tid, "active": True}
-    assert [f.get("content") for f in b_frames if f.get("type") == "token"] == ["second"]
+    assert [f.get("content") for f in b_frames if f.get("type") == "token"] == ["第二段"]
     assert b_frames[-1].get("type") == "done"
 
 
@@ -260,7 +261,7 @@ async def test_ws_disconnect_does_not_cancel_active_turn(env: Any) -> None:
     agent = srv.app_runtime.agent_registry.get_agent(aid)
 
     async def slow_stream(request: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "token", "node": "agent", "content": "started"}
+        yield {"type": "token", "node": "agent", "content": "已开始"}
         await asyncio.sleep(1)
 
     agent.stream = slow_stream
@@ -321,7 +322,7 @@ async def test_ws_cancel_frame_cancels_active_turn(env: Any) -> None:
     tid = create.json()["thread_id"]
 
     async def slow_stream(request: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "token", "node": "agent", "content": "started"}
+        yield {"type": "token", "node": "agent", "content": "已开始"}
         await asyncio.sleep(1)
 
     agent.stream = slow_stream

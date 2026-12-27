@@ -104,6 +104,45 @@ def test_new_tree_reports_permanent_permission_error(tmp_path, monkeypatch):
     assert not destination.exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows sharing errors")
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_replacing_shared_metadata_retries_windows_readers(tmp_path, monkeypatch, winerror):
+    destination = tmp_path / "shared.json"
+    destination.write_bytes(b"previous")
+    replace = os.replace
+    calls = []
+    delays = []
+
+    def locked_once(temp, target):
+        calls.append(temp)
+        assert temp.read_bytes() == b"new" and target.read_bytes() == b"previous"
+        if len(calls) == 1:
+            raise PermissionError(13, "transient reader", str(temp), winerror)
+        replace(temp, target)
+
+    monkeypatch.setattr(storage.os, "replace", locked_once)
+    monkeypatch.setattr(storage.time, "sleep", delays.append)
+    storage.atomic_bytes(destination, b"new")
+    assert len(calls) == 2 and calls[0] == calls[1] and delays == [0.05]
+    assert destination.read_bytes() == b"new" and not calls[0].exists()
+
+
+def test_failed_metadata_replace_preserves_old_file_and_removes_temporary(tmp_path, monkeypatch):
+    destination = tmp_path / "shared.json"
+    destination.write_bytes(b"previous")
+    waits = []
+
+    def denied(temp, target):
+        raise PermissionError(13, "persistent reader", str(temp), 5)
+
+    monkeypatch.setattr(storage.os, "replace", denied)
+    monkeypatch.setattr(storage.time, "sleep", waits.append)
+    with pytest.raises(PermissionError, match="persistent reader"):
+        storage.atomic_bytes(destination, b"new")
+    assert len(waits) == (6 if os.name == "nt" else 0) and sum(waits) < 3
+    assert destination.read_bytes() == b"previous" and list(tmp_path.iterdir()) == [destination]
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing error retry contract")
 def test_new_tree_stops_retrying_a_persistent_windows_reader(tmp_path, monkeypatch):
     from pathlib import Path

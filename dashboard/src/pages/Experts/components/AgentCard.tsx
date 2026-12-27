@@ -2,7 +2,13 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { Popconfirm, Switch, Tag, Tooltip } from "antd";
+import { useExpertChatWelcome } from "../../Chat/hooks/useExpertQuickCards";
+import { Modal, Popover, Popconfirm, Switch, Tag, Tooltip } from "antd";
+import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import { userCan } from "../../../utils/permissions";
+import { selectedCustomer } from "../../Customers/selection";
+import { composerDraftScope } from "../../Chat/hooks/composerDraftScope";
+import { readInputDraft } from "../../Chat/hooks/chatStore";
 import { message } from "@/utils/antdMessage";
 import { copyText } from "@/utils/copyText";
 
@@ -17,6 +23,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import WorkspaceDrawer from "../../Agent/Workspace/components/WorkspaceDrawer";
+import ArchiveViewer from "../../Conversations/ArchiveViewer";
 import SubagentCatalogDrawer from "./SubagentCatalogDrawer";
 import SkillCatalogDrawer from "./SkillCatalogDrawer";
 import ChannelCatalogDrawer from "./ChannelCatalogDrawer";
@@ -37,7 +44,10 @@ import {
 } from "../../../utils/agentError";
 import styles from "../index.module.less";
 import RemoteExpertHint from "../../Chat/components/RemoteExpertHint";
-import { expertDeleteConfirm } from "../../../utils/remoteExpert";
+import {
+  expertDeleteConfirm,
+  isRemoteShadowAgent,
+} from "../../../utils/remoteExpert";
 import { isSharedExpertViewer } from "../../../utils/sharedExpert";
 import type { PublishedExpert } from "../../../api/modules/publishedExperts";
 import PublishTemplateButton from "./PublishTemplateButton";
@@ -95,6 +105,7 @@ export const AgentCard = memo(function AgentCard({
   const [localError, setLocalError] = useState(agent.last_error);
   const [actionLoading, setActionLoading] = useState(false);
   const [workspaceDrawerOpen, setWorkspaceDrawerOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [subagentCatalogOpen, setSubagentCatalogOpen] = useState(false);
   const [skillCatalogOpen, setSkillCatalogOpen] = useState(false);
   const [toolSettingsOpen, setToolSettingsOpen] = useState(false);
@@ -284,13 +295,76 @@ export const AgentCard = memo(function AgentCard({
   const meta = getStateMeta(localState);
   const friendlyError = formatAgentError(localError, t);
   const chatReady = isAgentChatReady(localState);
+  const tile = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!tile.current || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "80px" },
+    );
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, []);
   const sharedViewer = isSharedExpertViewer(agent);
   const isOwner = agent.is_owner !== false;
+  const user = useCurrentUser();
+  const canViewArchiveFiles =
+    agent.is_owner === true && userCan(user, "experts");
+  const canUseTasks =
+    !agent.company_archived &&
+    userCan(user, "experts") &&
+    chatReady &&
+    !isRemoteShadowAgent(agent) &&
+    (isOwner || sharedViewer);
+  const { quickCards } = useExpertChatWelcome(
+    visible && canUseTasks ? agent : null,
+  );
+  const [pendingTask, setPendingTask] = useState<{
+    prompt: string;
+    scope: string;
+    original: string;
+  } | null>(null);
+
+  function startTask(prompt: string, confirmed?: typeof pendingTask) {
+    if (!user || !canUseTasks) return;
+    // Match the target editor's exact scope, including shared viewers who
+    // cannot carry a customer's private context into a shared expert.
+    const customer = sharedViewer
+      ? null
+      : selectedCustomer(agent.agent_id, "__empty__");
+    const scope = composerDraftScope(user.id, agent.agent_id, customer);
+    if (!scope || (confirmed && confirmed.scope !== scope)) {
+      setPendingTask(null);
+      return;
+    }
+    const original = readInputDraft(scope, null);
+    if (original && original !== prompt && confirmed?.original !== original) {
+      setPendingTask({ prompt, scope, original });
+      return;
+    }
+    const prefillInput =
+      original && original !== prompt ? original + "\n\n" + prompt : prompt;
+    setPendingTask(null);
+    setActiveAgent(agent.agent_id);
+    navigate("/chat/" + encodeURIComponent(agent.agent_id), {
+      state: { newChat: true, prefillInput },
+    });
+  }
   const deleteConfirm = expertDeleteConfirm(agent, t);
 
   return (
     <>
       <div
+        ref={tile}
         className={styles.agentCard2}
         style={{ "--agent-accent": accent } as React.CSSProperties}
       >
@@ -324,23 +398,6 @@ export const AgentCard = memo(function AgentCard({
               )}
               <RemoteExpertHint agent={agent} />
             </div>
-            <div className={styles.agentCardIdRow}>
-              <Tooltip title={t("experts.copyAgentId")}>
-                <button
-                  type="button"
-                  className={styles.agentCardId}
-                  onClick={() => void copyAgentId()}
-                >
-                  <span className={styles.agentCardIdLabel}>
-                    {t("experts.agentId")}
-                  </span>
-                  <span className={styles.agentCardIdValue}>
-                    {agent.agent_id}
-                  </span>
-                  <Copy size={11} className={styles.agentCardIdIcon} />
-                </button>
-              </Tooltip>
-            </div>
             <div className={styles.agentCard2Meta}>
               <div
                 className={styles.agentCard2State}
@@ -357,12 +414,16 @@ export const AgentCard = memo(function AgentCard({
               )}
               <MbtiPersonaTag
                 value={agent.persona_mbti}
-                onClick={isOwner ? () => setMbtiCatalogOpen(true) : undefined}
+                onClick={
+                  isOwner && !agent.company_archived
+                    ? () => setMbtiCatalogOpen(true)
+                    : undefined
+                }
               />
             </div>
           </div>
 
-          {isOwner && (
+          {isOwner && !agent.company_archived && (
             <div className={styles.agentCard2HeaderActions}>
               <Switch
                 size="small"
@@ -378,112 +439,72 @@ export const AgentCard = memo(function AgentCard({
         {/* Description */}
         <p className={styles.agentCard2Desc}>{agent.description || "\u00a0"}</p>
 
-        {/* Error */}
-        {localState === "failed" && friendlyError && (
-          <div className={styles.agentCardErrorWrap}>
-            <Tooltip
-              title={friendlyError}
-              mouseEnterDelay={0.3}
-              overlayStyle={{ maxWidth: 360 }}
-            >
-              <div className={styles.agentCardError}>
-                <AlertCircle size={13} className={styles.agentCardErrorIcon} />
-                <span className={styles.agentCardErrorText}>
-                  {friendlyError}
-                </span>
-              </div>
-            </Tooltip>
-            {isAgentModelConfigError(localError) && (
-              <button
-                type="button"
-                className={styles.agentCardErrorAction}
-                onClick={() => navigate("/admin/models")}
-              >
-                {t("modelConfig.configureButton")}
-              </button>
-            )}
+        {canUseTasks && quickCards.length > 0 && (
+          <div className={styles.expertTasks}>
+            {quickCards
+              .filter((card) => card.title && card.prompt && !card.expertName)
+              .slice(0, 3)
+              .map((card, i) => (
+                <button
+                  type="button"
+                  key={i}
+                  title={card.description}
+                  onClick={() => startTask(card.prompt)}
+                >
+                  <span>{card.title}</span>
+                  <span aria-hidden>↗</span>
+                </button>
+              ))}
           </div>
         )}
+        {/* Error */}
+        {!agent.company_archived &&
+          localState === "failed" &&
+          friendlyError && (
+            <div className={styles.agentCardErrorWrap}>
+              <Tooltip
+                title={friendlyError}
+                mouseEnterDelay={0.3}
+                overlayStyle={{ maxWidth: 360 }}
+              >
+                <div className={styles.agentCardError}>
+                  <AlertCircle
+                    size={13}
+                    className={styles.agentCardErrorIcon}
+                  />
+                  <span className={styles.agentCardErrorText}>
+                    {friendlyError}
+                  </span>
+                </div>
+              </Tooltip>
+              {isAgentModelConfigError(localError) && (
+                <button
+                  type="button"
+                  className={styles.agentCardErrorAction}
+                  onClick={() => navigate("/admin/models")}
+                >
+                  {t("modelConfig.configureButton")}
+                </button>
+              )}
+            </div>
+          )}
 
         {/* Footer actions */}
         <div className={styles.agentCard2Footer}>
-          {isOwner && (
+          {agent.company_archived && canViewArchiveFiles && (
+            <button
+              type="button"
+              className={styles.personalize}
+              onClick={() => setArchiveOpen(true)}
+            >
+              {t("experts.historyAttachments", "对话附件")}
+            </button>
+          )}
+          {!agent.company_archived && isOwner && (
             <>
-              <Tooltip
-                title={
-                  chatReady
-                    ? t("pageShell.workspace.title")
-                    : t("workspace.requiresRunning")
-                }
-                mouseEnterDelay={0.5}
-              >
-                <button
-                  type="button"
-                  className={styles.agentCard2EditBtn}
-                  disabled={!chatReady}
-                  onClick={() => setWorkspaceDrawerOpen(true)}
-                  aria-label={t("pageShell.workspace.title")}
-                >
-                  <FolderOpen size={13} />
-                </button>
-              </Tooltip>
-
-              <Tooltip title={t("experts.reloadAgent")} mouseEnterDelay={0.5}>
-                <button
-                  type="button"
-                  className={styles.agentCard2EditBtn}
-                  disabled={isTransient || actionLoading}
-                  onClick={() => void handleReload()}
-                  aria-label={t("experts.reloadAgent")}
-                >
-                  <RefreshCw size={13} />
-                </button>
-              </Tooltip>
-
-              <Tooltip title={t("common.edit", "Edit")} mouseEnterDelay={0.5}>
-                <button
-                  type="button"
-                  className={styles.agentCard2EditBtn}
-                  onClick={() => onEdit(agent.agent_id)}
-                  aria-label={t("common.edit", "Edit")}
-                >
-                  <Pencil size={13} />
-                </button>
-              </Tooltip>
-
-              <Popconfirm
-                title={deleteConfirm.title}
-                description={deleteConfirm.description}
-                onConfirm={() => void handleDelete()}
-                okText={t("common.delete", "Delete")}
-                cancelText={t("common.cancel")}
-                okButtonProps={{ danger: true }}
-              >
-                <Tooltip
-                  title={t("common.delete", "Delete")}
-                  mouseEnterDelay={0.5}
-                >
-                  <button
-                    type="button"
-                    className={styles.agentCard2DelBtn}
-                    aria-label={t("common.delete", "Delete")}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </Tooltip>
-              </Popconfirm>
-
-              {onPublishedChange && (
-                <PublishTemplateButton
-                  agent={agent}
-                  published={publishedExpert}
-                  onChanged={onPublishedChange}
-                  buttonClassName={styles.agentCard2EditBtn}
-                />
-              )}
-
               <AgentMoreActions
-                buttonClassName={styles.agentCard2EditBtn}
+                buttonClassName={styles.personalize}
+                showLabel
                 onSkills={() => setSkillCatalogOpen(true)}
                 onSubagents={openSubagentCatalog}
                 onTools={() => setToolSettingsOpen(true)}
@@ -492,10 +513,127 @@ export const AgentCard = memo(function AgentCard({
                 onMemory={() => setMemoryCatalogOpen(true)}
                 onChannels={() => setChannelCatalogOpen(true)}
               />
+              <Popover
+                trigger="click"
+                placement="bottom"
+                arrow={false}
+                content={
+                  <div className={styles.manageActions}>
+                    <div className={styles.manageIdentity}>
+                      <strong>{agent.name}</strong>
+                      <button
+                        type="button"
+                        className={styles.agentCard2EditBtn}
+                        onClick={() => void copyAgentId()}
+                        title={t("experts.copyAgentId")}
+                      >
+                        {agent.agent_id} <Copy size={13} />
+                      </button>
+                    </div>
+                    <div className={styles.manageButtons}>
+                      <Tooltip
+                        title={
+                          chatReady
+                            ? t("pageShell.workspace.title")
+                            : t("workspace.requiresRunning")
+                        }
+                        mouseEnterDelay={0.5}
+                      >
+                        <button
+                          type="button"
+                          className={styles.agentCard2EditBtn}
+                          disabled={!chatReady}
+                          onClick={() => setWorkspaceDrawerOpen(true)}
+                          aria-label={t("pageShell.workspace.title")}
+                        >
+                          <FolderOpen size={13} />
+                        </button>
+                      </Tooltip>
+
+                      <Tooltip
+                        title={t("experts.reloadAgent")}
+                        mouseEnterDelay={0.5}
+                      >
+                        <button
+                          type="button"
+                          className={styles.agentCard2EditBtn}
+                          disabled={isTransient || actionLoading}
+                          onClick={() => void handleReload()}
+                          aria-label={t("experts.reloadAgent")}
+                        >
+                          <RefreshCw size={13} />
+                        </button>
+                      </Tooltip>
+
+                      <Tooltip
+                        title={t("common.edit", "Edit")}
+                        mouseEnterDelay={0.5}
+                      >
+                        <button
+                          type="button"
+                          className={styles.agentCard2EditBtn}
+                          onClick={() => onEdit(agent.agent_id)}
+                          aria-label={t("common.edit", "Edit")}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                      </Tooltip>
+
+                      <Popconfirm
+                        title={deleteConfirm.title}
+                        description={deleteConfirm.description}
+                        onConfirm={() => void handleDelete()}
+                        okText={t("common.delete", "Delete")}
+                        cancelText={t("common.cancel")}
+                        okButtonProps={{ danger: true }}
+                      >
+                        <Tooltip
+                          title={t("common.delete", "Delete")}
+                          mouseEnterDelay={0.5}
+                        >
+                          <button
+                            type="button"
+                            className={styles.agentCard2DelBtn}
+                            aria-label={t("common.delete", "Delete")}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </Tooltip>
+                      </Popconfirm>
+
+                      {onPublishedChange && (
+                        <PublishTemplateButton
+                          agent={agent}
+                          published={publishedExpert}
+                          onChanged={onPublishedChange}
+                          buttonClassName={styles.agentCard2EditBtn}
+                        />
+                      )}
+                    </div>
+                  </div>
+                }
+              >
+                <button type="button" className={styles.moreControl}>
+                  {t("common.more")}
+                </button>
+              </Popover>
             </>
           )}
 
-          {chatReady ? (
+          {agent.company_archived ? (
+            <button
+              type="button"
+              className={styles.agentCard2ChatBtn}
+              style={{ color: accent, borderColor: `${accent}55` }}
+              onClick={() =>
+                navigate(
+                  "/conversations?agent=" + encodeURIComponent(agent.agent_id),
+                )
+              }
+            >
+              {t("experts.historyThreads")}
+            </button>
+          ) : chatReady ? (
             <button
               className={styles.agentCard2ChatBtn}
               style={{ color: accent, borderColor: `${accent}55` }}
@@ -523,11 +661,34 @@ export const AgentCard = memo(function AgentCard({
           ) : null}
         </div>
       </div>
-      <WorkspaceDrawer
-        agentId={agent.agent_id}
-        open={workspaceDrawerOpen}
-        onClose={() => setWorkspaceDrawerOpen(false)}
-      />
+      {canUseTasks && pendingTask && (
+        <Modal
+          open
+          title={t("toolSettings.tasks.appendTitle")}
+          okText={t("toolSettings.tasks.append")}
+          cancelText={t("common.cancel")}
+          onCancel={() => setPendingTask(null)}
+          onOk={() => startTask(pendingTask.prompt, pendingTask)}
+        >
+          {t("toolSettings.tasks.appendHint")}
+        </Modal>
+      )}
+      {agent.company_archived ? (
+        canViewArchiveFiles &&
+        archiveOpen && (
+          <ArchiveViewer
+            key={user?.id + ":" + agent.agent_id}
+            agentId={agent.agent_id}
+            onClose={() => setArchiveOpen(false)}
+          />
+        )
+      ) : (
+        <WorkspaceDrawer
+          agentId={agent.agent_id}
+          open={workspaceDrawerOpen}
+          onClose={() => setWorkspaceDrawerOpen(false)}
+        />
+      )}
       <SubagentCatalogDrawer
         agentId={agent.agent_id}
         agentState={localState}

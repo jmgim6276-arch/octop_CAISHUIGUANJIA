@@ -315,6 +315,7 @@
 
 .listMeta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -447,6 +448,10 @@
   gap: 10px;
   min-width: 0;
   overflow: hidden;
+
+  @media (max-width: 767px) {
+    flex-basis: 100%;
+  }
 }
 
 .packageNav {

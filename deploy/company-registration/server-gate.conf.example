@@ -1,0 +1,11 @@
+# Include once inside the dedicated NEW authority server {}, before rewrites.
+# Reserve 419 here only. Do not intercept upstream errors or rewrite API paths.
+error_page 419 = @kxcz_upgrade_response;
+if ($kxcz_require_upgrade) { return 419; }
+
+location @kxcz_upgrade_response {
+    internal;
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    return 426 '{"error":{"code":"COMPANY_CLIENT_UPGRADE_REQUIRED","message":"请下载安装财税管家 1.0.6 或更高版本，使用手机号完成注册后登录。","details":{"minimum_version":"1.0.6"}}}';
+}

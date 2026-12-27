@@ -5,7 +5,16 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { Empty, Segmented, Spin, Switch, Tooltip } from "antd";
+import {
+  Checkbox,
+  Empty,
+  Input,
+  Select,
+  Segmented,
+  Spin,
+  Switch,
+  Tooltip,
+} from "antd";
 import { useTranslation } from "react-i18next";
 import { message } from "@/utils/antdMessage";
 import {
@@ -85,6 +94,7 @@ interface ToolsPanelProps {
   agentId: string | null;
   /** Which tool source to show. Defaults to built-in. */
   source?: "builtin" | "plugin";
+  initialSearch?: string;
 }
 
 /**
@@ -93,6 +103,7 @@ interface ToolsPanelProps {
 export default function ToolsPanel({
   agentId,
   source = "builtin",
+  initialSearch = "",
 }: ToolsPanelProps) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -100,6 +111,9 @@ export default function ToolsPanel({
   const [tools, setTools] = useState<ToolSettingsItem[]>([]);
   const [enabledMap, setEnabledMap] = useState<Record<string, boolean>>({});
   const [pluginMeta, setPluginMeta] = useState<Record<string, PluginMeta>>({});
+  const [search, setSearch] = useState(initialSearch);
+  const [category, setCategory] = useState(GROUP_ALL);
+  const [disabledOnly, setDisabledOnly] = useState(false);
   const [activeGroup, setActiveGroup] = useState<string>(GROUP_ALL);
 
   const applyTools = useCallback(
@@ -273,6 +287,7 @@ export default function ToolsPanel({
     const switchEl = (
       <Switch
         size="small"
+        aria-label={tool.label || tool.name}
         checked={checked && tool.available !== false}
         disabled={
           !tool.disableable || tool.available === false || savingKey === key
@@ -321,6 +336,44 @@ export default function ToolsPanel({
     );
   }
 
+  const query = search.trim().toLowerCase();
+  const matches = (tool: ToolSettingsItem, extra: string) =>
+    (!disabledOnly || !tool.enabled || tool.available === false) &&
+    [tool.name, tool.label, tool.description, extra].some(
+      (value) => value?.toLowerCase().includes(query),
+    );
+  const filters = (
+    <div className={styles.filters}>
+      <Input
+        allowClear
+        aria-label={t("toolSettings.search")}
+        placeholder={t("toolSettings.search")}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {source === "builtin" && (
+        <Select
+          aria-label={t("toolSettings.category")}
+          value={category}
+          onChange={setCategory}
+          options={[
+            { value: GROUP_ALL, label: t("toolSettings.category") },
+            ...builtinGroups.map((group) => ({
+              value: group.key,
+              label: group.title,
+            })),
+          ]}
+        />
+      )}
+      <Checkbox
+        checked={disabledOnly}
+        onChange={(e) => setDisabledOnly(e.target.checked)}
+      >
+        {t("toolSettings.disabledOnly")}
+      </Checkbox>
+    </div>
+  );
+
   if (source === "plugin") {
     const groupOptions = (() => {
       const present = new Set<string>();
@@ -344,16 +397,23 @@ export default function ToolsPanel({
         })),
       ];
     })();
-    const filteredGroups =
+    const filteredGroups = (
       activeGroup === GROUP_ALL
         ? pluginGroups
         : pluginGroups.filter(
             (row) => (row.group || "").trim().toLowerCase() === activeGroup,
-          );
+          )
+    )
+      .map((group) => ({
+        ...group,
+        tools: group.tools.filter((tool) => matches(tool, group.name)),
+      }))
+      .filter((group) => group.tools.length > 0);
 
     return (
       <div className={styles.panel}>
         <p className={styles.hint}>{t("toolSettings.hintPlugin")}</p>
+        {filters}
         {groupOptions.length > 1 ? (
           <div className={pluginStyles.groupTabsWrap}>
             <Segmented
@@ -468,11 +528,20 @@ export default function ToolsPanel({
     );
   }
 
+  const groups = builtinGroups
+    .filter((group) => category === GROUP_ALL || group.key === category)
+    .map((group) => ({
+      ...group,
+      tools: group.tools.filter((tool) => matches(tool, group.title)),
+    }))
+    .filter((group) => group.tools.length > 0);
   return (
     <div className={styles.panel}>
       <p className={styles.hint}>{t("toolSettings.hint")}</p>
+      {filters}
+      {groups.length === 0 && <Empty description={t("toolSettings.noMatch")} />}
       <div className={styles.groups}>
-        {builtinGroups.map((group) => (
+        {groups.map((group) => (
           <section key={group.key} className={styles.group}>
             <h3 className={styles.groupTitle}>{group.title}</h3>
             <div className={styles.grid}>

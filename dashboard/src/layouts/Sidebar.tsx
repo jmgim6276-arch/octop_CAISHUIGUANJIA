@@ -1,3 +1,11 @@
+import { Popover } from "antd";
+import { PanelLeft, Settings, SquarePen } from "lucide-react";
+import { BRAND } from "../config/brand";
+import {
+  conversationsApi,
+  type ConversationPage,
+} from "../api/modules/conversations";
+import { resourceShortcuts } from "./resourceLinks";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -171,8 +179,10 @@ function NavItemButton({
     >
       <button
         type="button"
+        aria-current={active ? "page" : undefined}
         className={styles.navItemMain}
         onClick={() => onNavigate(item.path)}
+        aria-label={t(item.labelKey)}
         style={{
           color: active
             ? "var(--fn-sidebar-item-active-text)"
@@ -189,7 +199,7 @@ function NavItemButton({
             alignItems: "center",
             color: active
               ? "var(--fn-sidebar-item-active-text)"
-              : "var(--fn-text-tertiary)",
+              : "var(--fn-text-secondary)",
           }}
         >
           {item.icon}
@@ -213,7 +223,9 @@ function NavItemButton({
           ) : null}
           {item.badge && (
             <span
-              className="nav-badge-new"
+              className={
+                item.key === "conversations" ? styles.count : "nav-badge-new"
+              }
               style={{
                 fontSize: typeSize(9, isMobile),
                 fontWeight: 600,
@@ -386,7 +398,7 @@ function NavList({
 }
 
 export default function Sidebar({
-  selectedKey,
+  selectedKey: routeKey,
   collapsed,
   onToggle,
   isMobile,
@@ -412,6 +424,11 @@ export default function Sidebar({
     () => sectionsFromLayout(catalog, savedLayout),
     [catalog, savedLayout],
   );
+  const selectedKey =
+    resourceShortcuts.has(routeKey) &&
+    !navSections.some((s) => s.items.some((i) => i.key === routeKey))
+      ? "resources"
+      : routeKey;
   const { toggleGroup, isGroupCollapsed } = useNavGroupCollapse(
     navSections,
     selectedKey,
@@ -465,13 +482,6 @@ export default function Sidebar({
   }, [isMinimal, selectMinimalPane]);
 
   const handleNavigate = (path: string) => {
-    // When navigating to /chat, preserve the current chatId in the URL so the
-    // Chat component is not remounted (key stays the same) and the user stays
-    // on their most recent conversation instead of seeing a blank welcome screen.
-    if (path === "/chat" && window.location.pathname.startsWith("/chat/")) {
-      if (isMobile) onToggle();
-      return;
-    }
     navigate(path);
     if (isMobile) onToggle();
   };
@@ -502,17 +512,56 @@ export default function Sidebar({
     setChatSidebarOpen,
   ]);
 
-  const brandInner = (
-    <>
-      <ProductBrand collapsed={isRailCollapsed} />
-      {!isRailCollapsed && !isMobile && (
-        <>
-          <CurrentVersionBadge isMobile={isMobile} />
-          <AppVersionBadge isMobile={isMobile} />
-        </>
-      )}
-    </>
-  );
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [recent, setRecent] = useState<ConversationPage>();
+  const [recentOpen, setRecentOpen] = useState(true);
+  const grouped = !savedLayout && !isMinimal;
+  useEffect(() => {
+    setRecent(undefined);
+    if (!grouped || !user?.id || (isMobile && collapsed)) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      void conversationsApi
+        .list({ limit: 4 }, controller.signal)
+        .then((page) => {
+          if (!controller.signal.aborted) setRecent(page);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [user?.id, grouped, location.pathname, collapsed, isMobile]);
+  const brandInner =
+    grouped && !isRailCollapsed ? (
+      <div className={styles.signature}>
+        <img src={BRAND.icon} alt={BRAND.companyName} width={36} height={36} />
+        <strong>{BRAND.productName}</strong>
+        {!isMobile && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title={t("nav.collapseSidebar")}
+            aria-label={t("nav.collapseSidebar")}
+          >
+            <PanelLeft size={17} />
+          </button>
+        )}
+      </div>
+    ) : (
+      <>
+        <ProductBrand collapsed={isRailCollapsed} />
+        {!isRailCollapsed && !isMobile && (
+          <>
+            <CurrentVersionBadge isMobile={isMobile} />
+            <AppVersionBadge isMobile={isMobile} />
+          </>
+        )}
+      </>
+    );
 
   const userFooter = (
     <div
@@ -521,6 +570,7 @@ export default function Sidebar({
         flexShrink: 0,
         padding: isRailCollapsed ? "10px 0" : "10px 12px",
         display: "flex",
+        alignItems: "center",
         justifyContent: isRailCollapsed ? "center" : "stretch",
       }}
     >
@@ -532,6 +582,47 @@ export default function Sidebar({
         onBeforeOpenSettings={isMobile && !collapsed ? onToggle : undefined}
         onCustomizeNav={() => setCustomizerOpen(true)}
       />
+      {grouped && !isRailCollapsed && (
+        <Popover
+          open={showPrefs}
+          trigger="click"
+          placement="topLeft"
+          onOpenChange={setShowPrefs}
+          destroyOnHidden
+          arrow={false}
+          content={
+            <div className={styles.preferences}>
+              <div className={styles.versions}>
+                <strong>{t("workbenchBar.preferences")}</strong>
+                <CurrentVersionBadge isMobile={isMobile} />
+                <AppVersionBadge isMobile={isMobile} />
+              </div>
+              <NavList
+                sections={navSections}
+                sectionFilter="grouped"
+                selectedKey={selectedKey}
+                onNavigate={(path) => {
+                  setShowPrefs(false);
+                  handleNavigate(path);
+                }}
+                isMobile={isMobile}
+                isGroupCollapsed={isGroupCollapsed}
+                toggleGroup={toggleGroup}
+              />
+            </div>
+          }
+        >
+          <button
+            type="button"
+            className={styles.gear}
+            aria-label={t("workbenchBar.preferences")}
+            aria-expanded={showPrefs}
+            title={t("workbenchBar.preferences")}
+          >
+            <Settings size={17} />
+          </button>
+        </Popover>
+      )}
     </div>
   );
 
@@ -568,6 +659,11 @@ export default function Sidebar({
     />
   ) : null;
 
+  const defaultItems = primaryItems.map((item) =>
+    item.key === "conversations" && recent?.counts.all
+      ? { ...item, badge: String(recent.counts.all) }
+      : item,
+  );
   const classicNavBody = isRailCollapsed ? (
     <div style={{ padding: "8px 0" }}>
       <SidebarCollapsedIconNav
@@ -585,17 +681,67 @@ export default function Sidebar({
       />
     </div>
   ) : (
-    <NavList
-      sections={navSections}
-      selectedKey={selectedKey}
-      onNavigate={handleNavigate}
-      onToggleChatRail={handleToggleChatRail}
-      showChatRailToggle={showChatRailToggle}
-      chatRailOpen={chatRailOpen}
-      isMobile={isMobile}
-      isGroupCollapsed={isGroupCollapsed}
-      toggleGroup={toggleGroup}
-    />
+    <>
+      {grouped && (
+        <button
+          className={styles.createChat}
+          type="button"
+          onClick={() => {
+            navigate("/chat", { state: { newChat: true } });
+            if (isMobile) onToggle();
+          }}
+        >
+          <SquarePen size={17} />
+          {t("workbenchBar.newChat")}
+        </button>
+      )}
+      <NavList
+        sections={grouped ? [{ items: defaultItems }] : navSections}
+        selectedKey={selectedKey}
+        onNavigate={handleNavigate}
+        onToggleChatRail={handleToggleChatRail}
+        showChatRailToggle={showChatRailToggle}
+        chatRailOpen={chatRailOpen}
+        isMobile={isMobile}
+        isGroupCollapsed={isGroupCollapsed}
+        toggleGroup={toggleGroup}
+      />
+      {grouped &&
+        !onChatPath &&
+        !["conversations", "deliverables"].includes(selectedKey) &&
+        recent &&
+        recent.rows.length > 0 && (
+          <div className={styles.recent}>
+            <button
+              type="button"
+              onClick={() => setRecentOpen((o) => !o)}
+              aria-expanded={recentOpen}
+            >
+              {t("workbenchBar.recent")}
+              <ChevronDown size={14} />
+            </button>
+            {recentOpen &&
+              recent.rows.map((row) => (
+                <button
+                  type="button"
+                  key={row.agent_id + ":" + row.thread_id}
+                  title={row.title || row.agent_name}
+                  onClick={() =>
+                    handleNavigate(
+                      "/chat/" +
+                        encodeURIComponent(row.agent_id) +
+                        "/" +
+                        encodeURIComponent(row.thread_id),
+                    )
+                  }
+                >
+                  <i data-status={row.status} />
+                  <span>{row.title || row.agent_name}</span>
+                </button>
+              ))}
+          </div>
+        )}
+    </>
   );
 
   const minimalNavBody = (
@@ -677,8 +823,11 @@ export default function Sidebar({
   if (isMobile) {
     return (
       <div
+        aria-hidden={collapsed}
+        className={grouped ? styles.workspaceRail : undefined}
         style={{
           position: "fixed",
+          visibility: collapsed ? "hidden" : "visible",
           top: 0,
           bottom: 0,
           left: 0,
@@ -692,7 +841,8 @@ export default function Sidebar({
           display: "flex",
           flexDirection: "column",
           transform: collapsed ? "translateX(-100%)" : "translateX(0)",
-          transition: "transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+          transition:
+            "transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility .25s",
           boxShadow: collapsed ? "none" : "4px 0 20px rgba(0,0,0,0.10)",
         }}
       >
@@ -771,6 +921,7 @@ export default function Sidebar({
   // Right border is drawn by MainLayout's RailEdgeControl.
   return (
     <div
+      className={grouped && !isRailCollapsed ? styles.workspaceRail : undefined}
       style={{
         width: isRailCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH,
         minWidth: isRailCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH,
@@ -793,7 +944,11 @@ export default function Sidebar({
           alignItems: "center",
           gap: 6,
           minWidth: 0,
-          padding: isRailCollapsed ? "12px 0" : "14px 14px 10px",
+          padding: isRailCollapsed
+            ? "12px 0"
+            : grouped
+            ? "19px 16px 20px 20px"
+            : "14px 14px 10px",
           justifyContent: isRailCollapsed ? "center" : "flex-start",
           flexShrink: 0,
         }}

@@ -205,3 +205,24 @@ describe("pendingHitl", () => {
     expect(hasPendingHitl([reconstructed])).toBe(false);
   });
 });
+
+it("never automatically resumes a protected approval", () => {
+  const messages = [
+    msg({
+      id: "1",
+      role: "assistant",
+      hitlData: {
+        action_requests: [{ name: "edit_file", requires_confirmation: true }],
+        pending_id: "required",
+        status: "pending",
+      },
+    }),
+  ];
+  expect(findAutoResumableApproval({ mode: "allow_all" }, messages)).toBeNull();
+  expect(
+    findAutoResumableApproval(
+      { mode: "allow_tools", tools: ["edit_file"] },
+      messages,
+    ),
+  ).toBeNull();
+});

@@ -88,7 +88,7 @@ def test_routes_check_thread_owner_and_native_environment(
         tmp_path / "ws", "outputs/sample.csv", "c", created=True
     )
     assert item
-    assert download_deliverable("a", "thread", item["id"], writer, server).filename == "sample.csv"
+    assert download_deliverable("a", "thread", item["id"], writer, server).filename == "示例.csv"
     with pytest.raises(OctopError):
         download_deliverable("a", "thread", item["id"], other, server)
     with pytest.raises(HTTPException) as denied:
@@ -116,7 +116,22 @@ def test_routes_check_thread_owner_and_native_environment(
         url = "/agents/a/threads/thread/deliverables"
         download = client.get(url + "/" + item["id"])
         assert download.content == b"a,b"
-        assert "sample.csv" in download.headers["content-disposition"]
+        from urllib.parse import unquote
+
+        assert "示例.csv" in unquote(download.headers["content-disposition"])
+        reading = url + "/" + item["id"] + "/reading"
+        page = client.get(reading)
+        assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+        assert 'name="kxcz-reading"' in page.text and "<table" in page.text
+        assert "示例-阅读版.html" in unquote(page.headers["content-disposition"])
+        assert "sandbox" in page.headers["content-security-policy"]
+        assert "no-store" in page.headers["cache-control"]
+        assert client.get(url + "/" + "0" * 64 + "/reading").status_code == 404
+        from octop.api.routers.chat.history import download_reading
+
+        with pytest.raises(OctopError):
+            download_reading("a", "thread", item["id"], other, server)
+        assert out.read_bytes() == b"a,b" and item["path"] == "outputs/sample.csv"
     import os
 
     if os.name == "nt":
@@ -133,4 +148,5 @@ def test_routes_check_thread_owner_and_native_environment(
         )
         opened_path, action = opened.call_args.args
         assert action == "open" and opened_path.read_text() == "a,b"
+        assert opened_path.name == "示例.csv"
         assert opened_path.parent.parent == tmp_path / "opened-deliverables"

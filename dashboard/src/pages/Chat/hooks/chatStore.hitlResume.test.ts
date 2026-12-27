@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   attachThread,
+  cancelStream,
   getActiveTurnId,
   getSnapshot,
   onSteerRestore,
@@ -22,6 +23,36 @@ describe("resumeHitl", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     removeSession(SESSION);
+  });
+
+  it("stops the approved job explicitly and retains the interrupted thread", async () => {
+    const post = vi.fn().mockImplementation((_url, options) => {
+      if (!options.signal) return Promise.resolve(new Response("{}"));
+      return new Promise((_resolve, reject) =>
+        options.signal.addEventListener("abort", () =>
+          reject(new DOMException("cancel", "AbortError")),
+        ),
+      );
+    });
+    vi.stubGlobal("fetch", post);
+    setMessages(SESSION, [
+      { id: "sent", role: "user", content: "monthly report", timestamp: 0 },
+    ]);
+    const running = resumeHitl(
+      SESSION,
+      "agent",
+      "thread",
+      [{ type: "approve" }],
+      undefined,
+      false,
+      undefined,
+      "p1",
+    );
+    cancelStream(SESSION);
+    await running;
+    expect(post.mock.calls[1][0]).toContain("/threads/thread/resume/p1/stop");
+    expect(getSnapshot(SESSION).messages.at(-1)?.taskInterrupted).toBe(true);
+    expect(getSnapshot(SESSION).isStreaming).toBe(false);
   });
 
   it("renders resumed tokens and notifies after the completed stream", async () => {

@@ -1,0 +1,295 @@
+"""Turn-local delivery choices for advisers. Do not retain client facts or quote user text."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from typing import Any
+
+from langchain_core.messages import AIMessage, BaseMessage, ToolCall, ToolMessage
+
+from octop.infra.agents.threads.advisory_review import settlement_note
+
+# Match what the user asks us to deliver, not a sales channel in the background.
+_MESSAGE = re.compile(
+    r"(?:给我|只发|只给|仅给|只要|帮我写|写|拟|发我|草拟|压成|简化成|缩成|改成)"
+    r"(?:一|1)(?:条|段|封)(?:能|可以|可|直接|发给?|会后|跟进|转发|邀约|加|给|的|客户|老板|对方){0,9}"
+    r"(?:微信|短信|消息|邀约|回复)"
+)
+_SINGLE = re.compile(r"(?:压成|缩成|提炼成|改成|只回|只写|只给(?:我)?|只要|仅用|仅给)(?:一|1)句")
+_BODY = re.compile(r"(?:只|仅)(?:给我?|发我?|输出|保留|要|写)[^，。！？\n]{0,26}正文")
+_UPDATE = re.compile(r"(?:只|仅)(?:更新|改|补充)(?:判断|结论|这一点|这部分)")
+_LIMIT = re.compile(r"(?<!\d)([1-9]\d{0,3})\s*字(?:以?内|以下)")
+_FILE = re.compile(r"附件|生成文件|另存|导出|可下载|可打印|html|网页版|word|docx", re.I)
+_INTERNAL = re.compile(
+    r"(?:另|再|并|同时|还需|附)[^，。！？\n]{0,10}(?:内部(?:判断|底线|分析|说明)|对内)"
+)
+_PRIVATE = re.compile(r"(?:不|禁止|别|勿|无需)[^，。！？\n]{0,9}(?:内部|对内|底线)")
+_BOTH = re.compile(
+    r"(?:再|另|并|同时|附|以及|及|外加|还要)(?:写|给|做|出|上|准备|整理|生成|附带)?"
+    r"[^，。！？\n]{0,12}(?:报告|计划书|方案|清单|提纲|[一二两三四五六七八九十\d]张.{0,4}表|表格|明细表|文档)"
+    r"|(?:报告|方案|清单|提纲|表格|明细表|文档)[，、 ]*(?:再|另|并|同时|附|以及|及|外加|还要)"
+)
+_TABLE = re.compile(r"(?:[行张小]|测算|明细|对照|对比|汇总)表(?![现达明述态示])|表格|话术卡")
+_NO_TABLE = re.compile(r"(?:不需要|不要|别用|不做|无需|不用|禁止)[^，。！？\n]{0,8}(?:表|卡)")
+_SPEECH = re.compile(r"异议|台词|对话|模拟|照念|开口|怎么说|口播")
+
+
+def _dialogue_limit(text: str) -> int:
+    if not _SPEECH.search(text) or re.search(r"每(?:段|条|人|步|句|张|页|项|个)", text):
+        return 0
+    limit = _LIMIT.search(text)
+    return int(limit[1]) if limit and int(limit[1]) <= 300 else 0
+
+
+def inline_advice(text: str) -> bool:
+    """A message or a small update is meant for chat, even if the draft is verbose."""
+    if _FILE.search(text) or _BOTH.search(text):
+        return False
+    if _BODY.search(text) or _UPDATE.search(text):
+        return True
+    if _SINGLE.search(text) or _MESSAGE.search(text):
+        return True
+    return bool(_dialogue_limit(text))
+
+
+def answer_in_place(question: str) -> bool:
+    """Draft prose via the final answer unless a file or an existing item is requested."""
+    return bool(
+        (inline_advice(question) or re.search(r"讨论稿|内部稿|面谈稿|话术卡|回访提纲", question))
+        and not _FILE.search(question)
+        and not re.search(
+            r"存到|保存|写入|存为|另存|文件|文档|编辑|原稿|更新到|替换|上传|下载|发送给|发邮件|"
+            r"输出到|目录|路径|格式|表格软件|演示文稿|[./\\]|markdown|excel|pdf|xlsx|ppt|txt|csv|json",
+            question,
+            re.I,
+        )
+    )
+
+
+def checked_order(events: Sequence[BaseMessage]) -> dict[str, Any]:
+    """Recheck one current-round receipt. Only calculated numbers enter the hint."""
+    receipts = [
+        msg for msg in events if isinstance(msg, ToolMessage) and msg.name == "check_order_capacity"
+    ]
+    if len(receipts) != 1:
+        return {}
+    receipt = receipts[0]
+    if receipt.status != "success" or not receipt.tool_call_id or len(receipt.text) > 8192:
+        return {}
+    calls: list[ToolCall] = []
+    for msg in events:
+        if msg is receipt:
+            break
+        if isinstance(msg, AIMessage):
+            calls.extend(call for call in msg.tool_calls if call.get("id") == receipt.tool_call_id)
+    if len(calls) != 1 or calls[0].get("name") != receipt.name:
+        return {}
+    from octop.infra.taxdesk.capacity import OrderCapacity
+
+    try:
+        order = OrderCapacity.model_validate(calls[0].get("args"))
+        values = order.compute()
+        if "error" in values or json.loads(receipt.text) != values:
+            return {}
+    except (ValueError, ArithmeticError, RecursionError):
+        return {}
+    return {
+        **values,
+        "经办小时": order.work_hours,
+        "复核小时": order.review_hours,
+        "复核总池": order.review_pool,
+        "经办时薪": order.work_rate,
+        "复核时薪": order.review_rate,
+    }
+
+
+def order_input_conflict(question: str, values: dict[str, Any]) -> bool:
+    """A correct calculation can still use a superseded quote or workload."""
+    from decimal import Decimal
+
+    text = re.sub(r"\s+", "", question)
+    change = r"(?:改为|改成|调为|调整为|更正为|涨到|加到|改到|降到|提到)"
+    amount = r"\d{1,8}(?:\.\d{1,4})?"
+    quote = re.search(
+        rf"(?:单价|报价|每[家店单](?:出|报|收)?|愿意出)"
+        rf"(?:(?:(?:从|由)?{amount}元?)?{change}|是|为)?({amount})元",
+        text,
+    )
+    if quote and Decimal(quote[1]) != Decimal(values["每单报价"]):
+        return True
+    other = text if not quote else text[: quote.start()] + text[quote.end() :]
+    if re.search(rf"(?:{change}|不是|并非|更正|纠正).{{0,6}}{amount}元", other):
+        return True
+    for role, key in (("经办", "经办小时"), ("复核|主管", "复核小时")):
+        actual = re.search(rf"(?:{role})(?:实际)?(?:用了|用时|耗时|实耗)({amount})小时", text)
+        if actual and Decimal(actual[1]) != values[key]:
+            return True
+    return False
+
+
+def order_brief(events: Sequence[BaseMessage], question: str = "") -> str:
+    """Recheck one current-round receipt. Only calculated numbers enter the hint."""
+    values = checked_order(events)
+    if not values or order_input_conflict(question, values):
+        return ""
+    note = (
+        f"本次排期校验：按每单{values['每单报价']}元，已知成本{values['每单已知成本']}元，"
+        f"余{values['每单已知余量']}元。全做{values['总单数']}单的理论余量{values['整批理论余量']}元。"
+        f"已完成{values['已完成单数']}单，复核剩{values['剩余复核小时']}小时，"
+        f"最多再排{values['还能接的单数上限']}单，连已做和试单共不超{values['含已完成的单数上限']}单。"
+        "只按本轮这组数，不另外假定总量。"
+        "上一份话术只是草稿，不能声称已发送或已签约。非应邀，不另设价格目标或替客户选日期。"
+    )
+    if not values["经办工时总量已核"]:
+        note += "经办时间未核，不能向客户承诺数量、接受订单或排进下月。"
+    if values["全部做完还缺复核小时"] != "0":
+        note += (
+            f"全量还差复核{values['全部做完还缺复核小时']}小时。"
+            f"排满后余{values['排至上限后剩余复核小时']}小时，"
+            f"比再加一单所需少{values['突破上限再做一单还缺复核小时']}小时。不要把余数当缺口。"
+            "只节约经办不解复核瓶颈。复核能力不变就不扩量。"
+            "客户坚持全量按期且缺口补不上，明确不接整单。"
+        )
+    return note
+
+
+def advisory_brief(role: str, question: str, *, followup: bool) -> str:
+    """Return trusted style instructions only. Never promote conversation text to system."""
+    parts: list[str] = []
+    if answer_in_place(question):
+        parts.append(
+            "用户要直接可用的文字，只在最终回复写完整稿，不另写文件。严禁说明有无生成文件、保存路径、格式或下载。"
+        )
+    if followup:
+        parts.append(
+            "接续同一客户时，只沿用用户给的事实和已同意的动作。新口径覆盖旧口径。上轮助手的示例、提议、"
+            "称呼、时点和数字不是客户确认。换客户重新起算。用原编号定位，只交这次点名的部分。"
+        )
+    if role == "kxcz-growth-advisor":
+        if re.search("复核|工时|实耗|接单|加价|每店加|加班|小时", question):
+            parts.append(
+                "同价同耗的订单按本轮及尚有效的用户数据核算；工具可用且字段齐全时先用 check_order_capacity。"
+                "按用户提出的整批数量计算，不能把举例的单店再加到总数里。"
+                "复盘用实耗覆盖预计，原始工时池不预扣已完成量。只采用本轮成功回执。"
+                "分批的延期金额只认暂排不下的对应报价，不能称损失。列明每单余量、整批理论余量、总上限与工时缺口，区分已做和还能做。"
+                "复核替补只调价差，零价差不加成本，不假设有外援。不要另设成本红线或自编第二套工时。"
+                "只给一项首选动作和一个停止条件，不附问卷；试做占用同一份工时，计入本批。"
+                "未排订单仅有报价，不能计收入。读到成功回执且输入无误就直接交稿。"
+            )
+        if "首访" in question or "拜访" in question:
+            parts.append(
+                "指定十问时首问直接问赚了多少，不能只问手上有多少钱；每问附可查材料。"
+                "只给原定条目，不加额外问题、推销或自设访谈时长。"
+            )
+        if re.search("应收|次月|到账|回款|税负变化", question):
+            if re.search("两张|两份|2张", question) and "表" in question:
+                parts.append(
+                    "全篇只建两张表，每个原编号只占一张表，回款与利润必须合在一张表内。"
+                    "应收不能当收入或其上限。不要另加口播、第三张表或补件问卷。"
+                )
+            parts.append(settlement_note(question, refund=False))
+            parts.append(
+                "现金差额与收入、利润、税额分开。核实不同期间回款是否重叠；同批应收减去各段独立回款，"
+                "余额先待查，不能从已收中再扣晚收。缺项留待填，不能承诺核一笔就能确定赚亏。"
+            )
+    elif role == "kxcz-tax-consulting-proposal":
+        parts.append(
+            "只按现有材料写。区分口述、申请、批准、银行转出、收讫和冲账。跨期剔除后的余额仍须逐笔匹配，"
+            "不能报成该批实付或未退上下限。不能推算批准金额。未通过与已批准部分全付可以并存。"
+            "上月、本月照原话，不可将已明确的期间列为未知。不能把口述说成已看过单据。两笔业务先核是否关联，再谈是否冲抵。"
+            "收口沿用相同状态，下结论之前检查取样范围和留场限制。"
+        )
+        if re.search("跨月|前月|上月|退款|申请额|退了|没退", question):
+            parts.append(settlement_note(question, refund=True))
+            parts.append(
+                "首次诊断只推荐一个小范围服务，不在证据不足时建议维持或暂停授信，不承诺见效时间。"
+                "跨期核对只写算式和证据能支持的话。银行转出总额减去已知跨期款，余数只能写成"
+                "“待匹配的银行转出”，不能改称本批已付、可归属、已退款或凭据实付。"
+                "申请额减待匹配转出得到的差额只待解释，不能猜它包含哪些状态，不能报未退区间。"
+                "从申请台账选一笔状态未明的记录，按单号追审批和各渠道收付。"
+                "没有给过具体单号、金额或争议，就用选择标准，不要编造老板点名的争议单。"
+                "不能用一笔解释整体主因。"
+            )
+        if "内部" in question and "范围" in question:
+            parts.append(
+                "内部比选用一张简表、一个明确推荐及分工核对清单，缺件时说明降级条件。"
+                "客户能提供不能改成当天交齐。未给人天、到件日期时均留待核，不自设硬期限、倒排日历或对外稿。"
+            )
+        if "不能带走" in question:
+            parts.append(
+                "选择样本必须有来源，不预设已退款或发生争议。任何资料包括索引和脱敏摘录均不离场，只由客户保管。每个样本只勾一个当前状态。"
+                "共同汇总从两人都结束后开始。保留账期的原词，不要写成放款。"
+                "即使资料齐全也要区分抽样和全量；老板结尾逐句对应两项不能做的判断。"
+            )
+        if _BODY.search(question) or re.search("发给?老板|客户稿|对外版", question):
+            parts.append(
+                "对外正文从客户的决定起笔，到请客户确认范围或对接人即止。删除内部信息，"
+                "正文只留三小段，直接写客户先决定什么、已有材料能核出什么、下一步请谁配合。"
+                "客户只说能给合同和收款记录时，其他单据均属未确认，不能写成答应提供。"
+                "签证或其他缺件单独标待核，不把其他项目、工作量人天、法律事项或另行服务抄进来。"
+                "不引入新验收材料、未获准的范围、报价、交付日期或当天回函等承诺。"
+                "确认范围不等于委托开工，不许写确认后即进场、倒排会议、另交确认单或保证收回。"
+            )
+    elif role == "kxcz-sales-coach":
+        parts.append(
+            "只按当下谈话阶段说话。不预设有自动拦截、已获试用或定了具体哪天。演示默认现编数据，"
+            "拒用真资料时脱敏旧单也不行。不得虚构等待时长、占比和效率，不擅自承诺免费或另收费。"
+            "用户提到客户不愿加钱时，说先验证能不能减少内部返工，不能说不另收费或免费。"
+            "被问谁负责，先明确工具不给结论，经办核原始依据，错标退回更正，主管按原流程复核。"
+            "不代人揽责、免责或转发内部件。"
+        )
+        if re.search("几步|第.{1,4}步|[一二三四五六七八九十0-9]步", question):
+            if not re.search(r"(?:[一二两三四五六七八九十半\d]+)(?:分钟|小时|刻钟)", question):
+                parts.append("没有时长预算，不出现总时长或各步骤分钟数。")
+            parts.append(
+                "按步骤逐项写能直接说的话和推进信号。打断时从当下那一步接话。"
+                "只交一张表，每步一行，列为步骤、我说的话、看到什么才继续。打断后不重排前面的步骤。"
+                "给了剩余时间才分配分钟并核对合计，不替对方定下次时间。表后立刻停止。"
+                "保留现有复核范围，不能说主管只看某几项。没有实测就不算增收。"
+                "演示用完全虚构的一对输入，只改一个参数，别自行引用税率或政策阈值。"
+                "每步话术至多两短句，收口只邀对方看一次模拟结果，不要求真账试用、升单、测算回本或接受报价。"
+            )
+    if _BOTH.search(question):
+        parts.append("每项交付都要完成，按要求分区，不能只写其中一项。")
+        return "".join(parts)
+    if _MESSAGE.search(question) and _PRIVATE.search(question):
+        parts.append("只交外发内容，不得提内部判断、底线、成本、人员排期或余量。")
+    elif role == "kxcz-growth-advisor" and _MESSAGE.search(question) and _INTERNAL.search(question):
+        parts.append(
+            "严格按指定顺序把外发和内部内容分开。微信在前时，第一行直接从可发的话开始，最多三短句，"
+            "下一段用“内部底线”标记，限一个短段，写清单笔和全做的理论余量、瓶颈和不接的条件。"
+            "总共只交这两段，禁止列表、表格、加标题或追问。未经确认不接受报价，不承诺数量。"
+        )
+    elif _MESSAGE.search(question) and _INTERNAL.search(question):
+        parts.append("按用户要求分开写可发送的消息和内部说明，二者均须交付。")
+    elif _SINGLE.search(question):
+        parts.append(
+            "只写一句普通人可以当场说出口的话，只用一个句末标点，之后立刻停止。"
+            "不要引号、标题、解释、承诺和追问清单。"
+        )
+    elif _MESSAGE.search(question):
+        parts.append(
+            "只回一段能复制的自然口语，不加标题、引号、假名、分析、签约暗示或第二个版本。"
+            "只延续用户明确同意的下一步。不默认上门或试用，只说了周就不指定星期几，没定时间先问哪天方便。不要重提采购，只确认已同意的动作。"
+            "只同意复看，就只感谢并征询那位复看人的时间，不能要求其他人出席或预设标准已定。"
+        )
+    elif _UPDATE.search(question):
+        parts.append("只列更新结果及点名的核对动作，省略更正记录、旧数字、示例话术、方案和追问。")
+    elif _BODY.search(question):
+        parts.append("只交正文，首尾均不得有起草说明、假设清单、内部复核项或交付提示。")
+    elif _TABLE.search(question) and not _NO_TABLE.search(question):
+        parts.append(
+            "表或卡片从第一行表头或卡名起笔，最后一格结束。不要复述格式或列数。"
+            "每格只留一句，只能有一个句末标点，不加引号。每人用不同的业务动作和判断依据。"
+            "初次微信只问一个容易回的问题，问号后立即换格，不索取样本、不邀约发送任何资料。"
+            "演示全用虚构情形。不承诺一定省时；不愿付费时先验证内部是否少返工。"
+        )
+    if limit := _dialogue_limit(question):
+        target = max(1, limit * 2 // 3)
+        parts.append(
+            f"短对白全篇向{target}字以内收紧，含标点。已有异议不用复述，"
+            "短对话只写我方逐人回应及用户要求的下一步，每句一个动作，说完即止。"
+        )
+    return "".join(parts)

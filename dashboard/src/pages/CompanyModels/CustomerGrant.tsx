@@ -22,6 +22,7 @@ import { useServerTimezone } from "../../hooks/useServerTimezone";
 import { formatServerDateTime } from "../../utils/formatMessageTime";
 import { apiErrorMessage } from "../../utils/apiError";
 import styles from "./index.module.less";
+import { UsageSummary } from "./CustomerUsage";
 
 export default function CustomerGrant({
   onDirty,
@@ -173,6 +174,7 @@ export default function CustomerGrant({
                 </Button>
               )}
             </p>
+            {status.account_id === selected && <UsageSummary status={status} />}
             {(!status.grant || !status.key_id) && (
               <Button
                 type="primary"

@@ -8,6 +8,7 @@ import string
 from typing import Any
 
 from octop.i18n import tool_display_name, tr
+from octop.infra.agents.security.action_confirmation import normalize_nested_action
 from octop.infra.utils.locale import Locale, normalize_locale
 
 # Tool whose HITL interrupt is a question for the user rather than an approval.
@@ -32,7 +33,13 @@ def normalize_hitl_request(raw: Any) -> dict[str, Any]:
         if not isinstance(current, dict):
             return raw if isinstance(raw, dict) else {}
         if isinstance(current.get("action_requests"), list):
-            return current
+            return {
+                **current,
+                "action_requests": [
+                    normalize_nested_action(action) if isinstance(action, dict) else action
+                    for action in current["action_requests"]
+                ],
+            }
         nested = current.get("value")
         if isinstance(nested, dict):
             current = nested
@@ -65,6 +72,8 @@ def parse_action_requests(raw: dict[str, Any]) -> list[dict[str, Any]]:
         args = _parse_action_args(item.get("args"))
         description = item.get("description")
         row: dict[str, Any] = {"name": name, "args": args}
+        if item.get("requires_confirmation") is True:
+            row["requires_confirmation"] = True
         if isinstance(description, str) and description.strip():
             row["description"] = description.strip()
         out.append(row)

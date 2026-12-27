@@ -45,6 +45,22 @@ describe("useChatAttachments drop", () => {
     }));
   });
 
+  it("discards an upload that finishes after switching customers", async () => {
+    const { result, rerender } = renderHook(
+      (customer: string) => useChatAttachments("expert", customer),
+      { initialProps: "first" },
+    );
+    const process = result.current.processFiles;
+    let pending!: Promise<void>;
+    act(() => {
+      pending = process([new File(["one"], "customer-a.txt")]);
+    });
+    rerender("second");
+    await act(async () => await pending);
+    expect(result.current.attachments).toEqual([]);
+    expect(result.current.uploading).toBe(false);
+  });
+
   it("uploads every file from one drop", async () => {
     const { result } = renderHook(() => useChatAttachments("agent-1"));
     const first = new File(["a"], "a.txt", { type: "text/plain" });

@@ -251,3 +251,13 @@ describe("agentsSnapshotEqual", () => {
     ).toBe(false);
   });
 });
+
+it("invalidates the expert snapshot when only the signed roster changes", () => {
+  const item = agent("old", "running");
+  const retired = { ...item, company_archived: true };
+  expect(agentsSnapshotEqual([item], [retired])).toBe(false);
+  expect(selectEnabledExperts([retired], "old", { pinActive: true })).toEqual(
+    [],
+  );
+  expect(selectEnabledExperts([item, retired], null)).toEqual([item]);
+});

@@ -20,9 +20,11 @@ import { SkillImportModal } from "./SkillImportModal";
 import { PushSkillToPackageModal } from "./PushSkillToPackageModal";
 import SkillsTable from "./SkillsTable";
 import type { SkillDetail, SkillSpec } from "../useSkills";
+import type { ContentChanges } from "../../../../api/modules/contentUpdates";
 import styles from "../index.module.less";
 
 interface InstalledSkillsTabProps {
+  changes?: ContentChanges | null;
   kind: "custom" | "builtin";
   agentId: string;
   skills: SkillSpec[];
@@ -56,6 +58,7 @@ interface InstalledSkillsTabProps {
 }
 
 export default function InstalledSkillsTab({
+  changes,
   kind,
   agentId,
   skills,
@@ -215,6 +218,7 @@ export default function InstalledSkillsTab({
       <div className={styles.skillsGrid}>
         {filteredSkills.map((skill) => (
           <SkillCard
+            changes={changes}
             key={`${skill.kind}-${skill.slug}`}
             skill={skill}
             isHover={hoverKey === skill.slug}
@@ -234,6 +238,7 @@ export default function InstalledSkillsTab({
       </div>
     ) : (
       <SkillsTable
+        changes={changes}
         skills={filteredSkills}
         kind={kind}
         onView={(skill) => void handleEdit(skill)}

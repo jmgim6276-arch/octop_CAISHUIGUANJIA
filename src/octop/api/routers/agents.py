@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, Literal
@@ -32,6 +33,7 @@ from octop.infra.agents.settings.runtime_limits import (
     AGENT_RUNTIME_CONFIG_KEYS,
     agent_runtime_values,
 )
+from octop.infra.content.service import updates_for
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.permissions import user_has_permission
 
@@ -210,6 +212,7 @@ def _row_dict(
 async def list_agents(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
+    include_archived: bool = False,
     scope: Literal["mine", "all"] = Query(
         "mine",
         description="mine: agents owned by the current user; all: every agent (admin only)",
@@ -219,6 +222,7 @@ async def list_agents(
 
     Default ``scope=mine`` returns agents owned by the authenticated user plus
     agents other users have explicitly shared.
+    Set ``include_archived`` to include retired company experts for history access.
     Holders of the ``users`` permission (and admins) may pass ``scope=all``.
     """
     if scope == "all" and not user_has_permission(user, "users"):
@@ -253,6 +257,9 @@ async def list_agents(
     owned = registry.list_agents(user.id)
     shared = server.services.agent_repo.list_shared(exclude_user_id=user.id)
     rows = list({row.agent_id: row for row in [*shared, *owned]}.values())
+    archived: set[tuple[int, str]] = set()
+    if getattr(getattr(server.services, "config", None), "company_content_trust_file", None):
+        archived = await asyncio.to_thread(updates_for(server).archived_experts)
     shared_owner_username_by_id: dict[int, str] = {}
     for row in shared:
         if row.user_id is None or row.user_id in shared_owner_username_by_id:
@@ -260,22 +267,28 @@ async def list_agents(
         owner = server.services.user_repo.get(row.user_id)
         if owner is not None:
             shared_owner_username_by_id[row.user_id] = owner.username
-    return _attach_unread_counts(
-        server,
-        user.id,
-        [
-            _row_dict(
-                r,
-                viewer_user_id=user.id,
-                owner_username=(
-                    shared_owner_username_by_id.get(r.user_id) if r.user_id is not None else None
-                ),
-                bootstrap_pending=_bootstrap_pending_for(server, r.agent_id),
-                server=server,
-            )
-            for r in rows
-        ],
-    )
+    visible = []
+    for row in rows:
+        historical = (
+            row.user_id is not None
+            and (row.user_id, row.agent_id) in archived
+            and getattr(row, "kind", None) != "team"
+        )
+        if historical and not include_archived:
+            continue
+        item = _row_dict(
+            row,
+            viewer_user_id=user.id,
+            owner_username=(
+                shared_owner_username_by_id.get(row.user_id) if row.user_id is not None else None
+            ),
+            bootstrap_pending=_bootstrap_pending_for(server, row.agent_id),
+            server=server,
+        )
+        if historical:
+            item["company_archived"] = True
+        visible.append(item)
+    return _attach_unread_counts(server, user.id, visible)
 
 
 @router.post("", status_code=201, summary="Create agent")

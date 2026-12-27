@@ -47,6 +47,7 @@ import { MediaGenerationSettingsPanel } from "../MediaGeneration";
 import { VoiceSettingsPanel } from "../Voice";
 import { SearchSettingsPanel } from "../SearchConfig";
 import { DecisionSettingsPanel } from "./components/DecisionSettingsPanel";
+import CompanyModelTrafficButton from "./components/CompanyModelTrafficButton";
 
 type ModelCategory = "chat" | "generation" | "voice" | "search" | "decision";
 
@@ -243,14 +244,20 @@ export default function ModelsPage() {
   }, [providers, presets]);
 
   const hasContent = presets.length > 0 || providers.length > 0;
+  const canViewTraffic =
+    userCan(user, "admin_console") &&
+    (resolvedModels.some((model) => model.provider_name === "kxcz-company") ||
+      providers.some((provider) => provider.name === "kxcz-company"));
 
   return (
     <PageShell
       title={t("pageShell.models.title")}
       subtitle={t("pageShell.models.subtitle")}
+      stackActionsOnMobile={canViewTraffic}
       actions={
         modelCategory === "chat" ? (
-          <Space>
+          <Space wrap>
+            {canViewTraffic && <CompanyModelTrafficButton />}
             <Button
               icon={<RefreshCw size={14} />}
               onClick={() => void fetchAll()}

@@ -234,6 +234,7 @@ class ConnectorRepo:
             rows = conn.execute(
                 "SELECT mcp_server_name FROM connectors "
                 "WHERE user_id = ? AND status = 'active' AND credential_blob IS NOT NULL "
+                "AND kind NOT IN ('qcc-open', 'qxy-open', 'opencpai') "
                 "ORDER BY display_name",
                 (user_id,),
             ).fetchall()
