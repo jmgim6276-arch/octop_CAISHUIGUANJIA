@@ -39,6 +39,76 @@ def _show(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+_AMOUNT = re.compile(
+    r"(?<![\d.,+\-−一二两三四五六七八九十百千万亿])"
+    r"(\d{1,9}(?:\.\d{1,2})?|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])"
+    r"(万元?|元)(?![一二三四五六七八九角分\d])"
+)
+
+
+def _amount(match: re.Match[str]) -> Decimal:
+    value = match[1].replace("两", "二")
+    digits = "零一二三四五六七八九"
+    if value.isascii():
+        n = Decimal(value)
+    elif "十" in value:
+        tens, ones = value.split("十")
+        n = Decimal(10 * digits.index(tens or "一") + digits.index(ones or "零"))
+    else:
+        n = Decimal(digits.index(value))
+    return n * (10000 if match[2].startswith("万") else 1)
+
+
+def settlement_note(question: str, *, refund: bool) -> str:
+    """Check only three explicitly labelled, same-unit amounts, never conversation history."""
+    if len(question) > 1800 or re.search(
+        r"外币|美[金元]|港[币元]|欧元|预计|可能|举例|假设|原文|照抄|翻译|[负−－+-]", question
+    ):
+        return ""
+    amounts = list(_AMOUNT.finditer(question))
+    if "@" in question or len(amounts) != 3 or len(re.findall(r"万元?|元", question)) != 3:
+        return ""
+    shape = _AMOUNT.sub("@", question)
+    a, b, c = map(_amount, amounts)
+    if min(a, b, c) <= 0:
+        return ""
+    if refund:
+        request = re.search(r"申请(?:金额|额)(?:是|为)?@|@，?(?:是|指)(?:退款)?申请额", shape)
+        transfer = re.search(
+            r"(?:出纳|银行)[^@。]{0,12}@(?:里|中|内)(?:有|包含|含)?@(?:属于|是|为)(?:上|前)月申请",
+            shape,
+        )
+        if not request or not transfer or "没退" not in shape:
+            return ""
+        # The bank pair can precede the application. Never assign an amount
+        # to both fields when the two descriptions overlap.
+        if transfer.end() <= request.start():
+            a, b, c = c, a, b
+        elif request.end() > transfer.start():
+            return ""
+        if c > b or b - c > a:
+            return ""
+        return (
+            f"只核差异（元）：转出{_show(b)}减已知跨期{_show(c)}，剩{_show(b - c)}待匹配。"
+            f"申请{_show(a)}与待匹配转出的账面差{_show(a - b + c)}只待查。"
+            "不是已匹配实付或未退余额，两笔金额都不得当作已核定。"
+        )
+    if not (
+        re.search(
+            r"同(?:一批|批)[^@。]{0,12}应收(?:金额|款|为)?@[^@。]{0,10}本月(?:银行)?(?:实际)?到账@"
+            r"[^@。]{0,8}@(确认|已确认)(?:在|于)?(?:次|下)月到账",
+            shape,
+        )
+        and b + c <= a
+    ):
+        return ""
+    return (
+        f"只列一条条件测算（元）：若两笔同批且不重叠，已收{_show(b)}＋{_show(c)}＝{_show(b + c)}，"
+        f"应收{_show(a)}减已收仍待查{_show(a - b - c)}。按单号和入账日验证，不满足就停算。"
+        "已确认次月入账不能虚构为本月到账内含的一笔。不要列相反假设、另算一套或推算收入。"
+    )
+
+
 def _capacity(q: str, draft: str | None) -> str:
     if not (
         re.search(r"(?:接|排|做)(?:几|多少)家|产能|接单上限", q)
@@ -86,26 +156,25 @@ def _capacity(q: str, draft: str | None) -> str:
         replacement_rate=None,
     ).compute()
     maximum = calc["还能接的单数上限"]
-    deferred = int(count) - maximum
+    deferred = calc["暂排不下单数"]
+    pending = Decimal(calc["暂排不下的对应报价"])
     margin = Decimal(calc["每单已知余量"])
     if not maximum or not deferred or margin <= 0:
         return ""
     if draft is not None:
         amounts = re.findall(rf"(?:少排|未排|递延|推迟).{{0,10}}?报价(?:为|是|共)?{_N}元", draft)
-        if not _CAPACITY_RISK.search(draft) and all(
-            Decimal(v) == price * deferred for v in amounts
-        ):
+        if not _CAPACITY_RISK.search(draft) and all(Decimal(v) == pending for v in amounts):
             return ""
     return (
         f"按现有主管复核工时，最多排{maximum}家，每家按已知成本估算剩{_show(margin)}元。"
-        f"其余{deferred}家对应报价{_show(price * deferred)}元，可协商分批交付。\n\n"
+        f"其余{deferred}家对应报价{_show(pending)}元，可协商分批交付。\n\n"
         f"- 每家已知成本为{_show(Decimal(calc['每单已知成本']))}元"
         f"（经办{_show(work)}小时×{_show(rate)}元、复核{_show(review)}小时×{_show(review_rate)}元、"
         f"其他直接成本{_show(other)}元），报价{_show(price)}元。"
-        f"先做{maximum}家预计余{_show(margin * maximum)}元，尚未扣除未统计的成本。\n"
-        f"- {int(count)}家全部做完需复核{_show(count * review)}小时，"
-        f"现有{_show(pool)}小时，还缺{_show(count * review - pool)}小时。\n\n"
-        f"建议先核实经办能否安排{_show(work * maximum)}小时，再与客户确认批次。"
+        f"先做{maximum}家预计余{_show(Decimal(calc['按上限排单的已知余量']))}元，尚未扣除未统计的成本。\n"
+        f"- {int(count)}家全部做完需复核{calc['整批所需复核小时']}小时，"
+        f"现有{_show(pool)}小时，还缺{calc['全部做完还缺复核小时']}小时。\n\n"
+        f"建议先核实经办能否安排{calc['按上限排单所需经办小时']}小时，再与客户确认批次。"
         "若要求同期交付，先确认替补主管的工时和时薪，成本只调整替补工时的价差。"
     )
 

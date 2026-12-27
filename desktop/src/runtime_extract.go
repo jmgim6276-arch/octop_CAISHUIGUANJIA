@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -94,6 +95,15 @@ func planRuntime(files []*zip.File, dest string) ([]installEntry, error) {
 }
 
 var errRuntimeFilename = errors.New("当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。")
+
+// The synthetic check cannot cover every component and parent path. Preserve
+// the original OS error in diagnostics and still give NSIS its recovery code.
+func runtimeCreateError(err error) error {
+	if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(234)) {
+		return errors.Join(errRuntimeFilename, err)
+	}
+	return err
+}
 
 // Probe at most one synthetic name on the staging volume. With a UTF-8
 // system code page some Windows volumes fail a single component with
@@ -197,12 +207,62 @@ func extractInstalledFiles(files []*zip.File, dest string, inventory map[string]
 	if err := checkRuntimeNames(dest, jobs); err != nil {
 		return err
 	}
-	// Keep one writer. Parallel creation of thousands of small files can
-	// saturate the Windows scanner and serializes on the same archive handle.
-	dirs := make(map[string]bool)
+	// One reader preserves sequential ZIP read-ahead. A small bounded queue
+	// overlaps decompression with Windows file creation, without opening
+	// thousands of handles or queueing the entire payload in memory.
+	ctx, stop := context.WithCancelCause(context.Background())
+	defer stop(nil)
+	pending := make(chan smallRuntimeFile, 4)
+	var writers sync.WaitGroup
+	for range 2 {
+		writers.Go(func() {
+			for file := range pending {
+				if ctx.Err() != nil {
+					return
+				}
+				if err := file.save(); err != nil {
+					stop(fmt.Errorf("extract %s: %w", file.rel, err))
+					return
+				}
+			}
+		})
+	}
 	staged := make(map[string]string, len(jobs))
+	if err := unpackRuntime(ctx, jobs, staged, pending); err != nil {
+		stop(err)
+	}
+	close(pending)
+	writers.Wait() // Rollback must never race a writer holding a staged file.
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	for rel, digest := range staged {
+		inventory[rel] = digest
+	}
+	return nil
+}
+
+type smallRuntimeFile struct {
+	installEntry
+	data []byte
+}
+
+func (item smallRuntimeFile) save() error {
+	out, err := os.OpenFile(item.target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, item.file.Mode())
+	if err != nil {
+		return runtimeCreateError(err)
+	}
+	_, err = out.Write(item.data)
+	return errors.Join(err, out.Close())
+}
+
+func unpackRuntime(ctx context.Context, jobs []installEntry, staged map[string]string, pending chan<- smallRuntimeFile) error {
+	dirs := make(map[string]bool)
 	writer := bufio.NewWriterSize(io.Discard, runtimeBlock)
 	for _, job := range jobs {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
 		dir := filepath.Dir(job.target)
 		isDir := job.file.FileInfo().IsDir()
 		if isDir {
@@ -210,19 +270,37 @@ func extractInstalledFiles(files []*zip.File, dest string, inventory map[string]
 		}
 		if !dirs[dir] {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return err
+				return runtimeCreateError(err)
 			}
 			dirs[dir] = true
 		}
 		if isDir {
 			continue
 		}
-		if err := job.write(writer, staged); err != nil {
+		if job.file.UncompressedSize64 > runtimeBlock {
+			if err := job.write(writer, staged); err != nil {
+				return fmt.Errorf("extract %s: %w", job.rel, err)
+			}
+			continue
+		}
+		rc, err := job.file.Open()
+		if err != nil {
 			return fmt.Errorf("extract %s: %w", job.rel, err)
 		}
-	}
-	for rel, digest := range staged {
-		inventory[rel] = digest
+		// zip.File.Open bounds reads to UncompressedSize64 and verifies CRC at EOF.
+		data, err := io.ReadAll(rc)
+		if err := errors.Join(err, rc.Close()); err != nil {
+			return fmt.Errorf("extract %s: %w", job.rel, err)
+		}
+		if !strings.HasSuffix(job.rel, ".pyc") {
+			digest := sha256.Sum256(data)
+			staged[job.rel] = hex.EncodeToString(digest[:])
+		}
+		select {
+		case pending <- smallRuntimeFile{job, data}:
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
 	}
 	return nil
 }
@@ -235,7 +313,7 @@ func (job installEntry) write(writer *bufio.Writer, staged map[string]string) er
 	out, err := os.OpenFile(job.target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, job.file.Mode())
 	if err != nil {
 		rc.Close()
-		return err
+		return runtimeCreateError(err)
 	}
 	sum := sha256.New()
 	writer.Reset(io.MultiWriter(out, sum))

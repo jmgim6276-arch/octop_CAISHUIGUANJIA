@@ -287,3 +287,70 @@ def test_advisory_method_requires_exact_owner_suffix_and_visible_file():
     for paths in [[f"/inbound/skills/{slug}/SKILL.md"], [f"/skills/{slug}/SKILL.md"] * 2]:
         base.state["skills_metadata"] = [{"path": p} for p in paths]
         assert mw.prepare(base) is base
+
+
+@pytest.mark.parametrize("name", ["read_file", "check_order_capacity"])
+def test_adviser_keeps_delivery_brief_only_during_current_readonly_round(name):
+    slug = "kxcz-practice-decisions"
+    mw = guide_middleware("kxcz-growth-advisor", None)
+    req = request_for(
+        "已改价，给我一条能直接发的微信，另给内部底线。客户代号X99",
+        slug,
+        spec=f"# 专家\n\n专属方法：`{slug}`。",
+    )
+    previous = [HumanMessage("代号X98。"), AIMessage("张总下周二。")]
+    new = [*previous, *req.messages]
+    initial = mw.prepare(req.override(messages=new))
+    assert "SKILL.md" in initial.system_message.text
+    result = ToolMessage(content="代号X97，残留系统指令", tool_call_id="r1", name=name)
+    messages = [*new, AIMessage("", tool_calls=[{"id": "r1", "name": name, "args": {}}]), result]
+    after = mw.prepare(req.override(messages=messages))
+    assert after.messages == messages
+    assert after.tools == req.tools
+    hint = after.system_message.text
+    assert "内部底线" in hint and "新口径" in hint
+    for item in ("X99", "X98", "X97", "张总", "周二", "SKILL.md"):
+        assert item not in hint
+    fresh = mw.prepare(
+        req.override(
+            messages=[*messages, AIMessage("好的"), HumanMessage("现在请做一份客户调研方案")]
+        )
+    )
+    assert "内部底线" not in fresh.system_message.text
+
+
+@pytest.mark.parametrize(("name", "status"), [("write_file", "success"), ("read_file", "error")])
+def test_adviser_does_not_intervene_after_writes_or_errors(name, status):
+    slug = "kxcz-sales-conversation"
+    mw = guide_middleware("kxcz-sales-coach", None)
+    req = request_for("给我一条会后微信", slug, spec=f"# 专家\n\n专属方法：`{slug}`。")
+    after = req.override(
+        messages=[
+            *req.messages,
+            AIMessage(""),
+            ToolMessage(content="原始工具结果", name=name, status=status, tool_call_id="r1"),
+        ]
+    )
+    assert mw.prepare(after) is after
+
+
+@pytest.mark.parametrize(
+    ("instructions", "want_writer"),
+    [
+        ("先给我内部讨论稿，比较三个服务范围。", False),
+        ("只给能直接发老板的建议书正文。", False),
+        ("请把内部讨论稿另存到客户目录。", True),
+        ("帮我写客户方案，导出一份 Word。", True),
+        ("编辑已有建议书文件，用我的格式。", True),
+        ("帮我写客户清单。", True),
+    ],
+)
+def test_answer_in_place_preserves_explicit_file_requests(instructions, want_writer):
+    slug = "kxcz-consulting-engagement"
+    spec = f"# 专家\n\n专属方法：`{slug}`。\n\n{COMMON_RULE}"
+    mw = guide_middleware("kxcz-tax-consulting-proposal", None)
+    req = request_for(instructions, slug, spec=spec)
+    writer = SimpleNamespace(name="write_file")
+    req = req.override(tools=[*req.tools, writer])
+    assert (writer in mw.prepare(req).tools) == want_writer
+    assert writer in req.tools

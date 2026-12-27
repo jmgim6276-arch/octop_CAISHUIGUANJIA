@@ -9,6 +9,42 @@ from octop.infra.content import storage
 from octop.infra.content.catalog import ContentError
 
 
+def test_large_tree_preserves_every_member_and_empty_file(tmp_path):
+    files = {f"资料/{i % 9}/文件{i}.txt": str(i).encode() for i in range(155)}
+    files["资料/空.txt"] = b""
+    destination = tmp_path / "published"
+    storage.atomic_new_tree(destination, files)
+    assert {rel: (destination / rel).read_bytes() for rel in files} == files
+
+
+def test_large_tree_rejects_traversal_in_later_batch(tmp_path):
+    files = {f"skills/{i}.txt": b"verified" for i in range(180)}
+    files["../escape"] = b"forbidden"
+    destination = tmp_path / "published"
+    with pytest.raises(ContentError):
+        storage.atomic_new_tree(destination, files)
+    assert not destination.exists()
+    assert not list(tmp_path.rglob("escape"))
+
+
+def test_large_tree_does_not_publish_after_a_writer_error(tmp_path, monkeypatch):
+    original = storage._write_entry
+    failed = threading.Event()
+
+    def write(entry):
+        if entry[0].name == "132.txt":
+            failed.set()
+            raise PermissionError("cannot write")
+        original(entry)
+
+    monkeypatch.setattr(storage, "_write_entry", write)
+    destination = tmp_path / "published"
+    with pytest.raises(PermissionError, match="cannot write"):
+        storage.atomic_new_tree(destination, {f"skills/{i}.txt": b"verified" for i in range(180)})
+    assert failed.is_set()
+    assert not destination.exists()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows inherited directory permissions")
 def test_published_tree_preserves_parent_reader_access(tmp_path):
     import ntsecuritycon

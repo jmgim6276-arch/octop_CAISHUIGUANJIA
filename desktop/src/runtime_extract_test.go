@@ -123,6 +123,70 @@ func TestInstallPlanRejectsAliasesAndLinks(t *testing.T) {
 	}
 }
 
+func TestInstallMixedSizesAndEmptyFiles(t *testing.T) {
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+	sizes := []int{0, 1, runtimeBlock, runtimeBlock + 1, 10, 2 * runtimeBlock, 0}
+	for i, size := range sizes {
+		entry, err := w.Create(fmt.Sprintf("KXCZ/items/%d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write(bytes.Repeat([]byte{byte(i)}, size)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	inventory := map[string]string{}
+	if err := extractInstalledFiles(testInstallMembers(t, archive.Bytes()), root, inventory); err != nil {
+		t.Fatal(err)
+	}
+	for i, size := range sizes {
+		rel := filepath.FromSlash(fmt.Sprintf("items/%d", i))
+		want := bytes.Repeat([]byte{byte(i)}, size)
+		sum := sha256.Sum256(want)
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil || !bytes.Equal(data, want) || inventory[rel] != hex.EncodeToString(sum[:]) {
+			t.Fatalf("bad installed file or digest %s: %v", rel, err)
+		}
+	}
+}
+
+func TestInstallQueuedWriterFailureJoinsBeforeRollback(t *testing.T) {
+	// Fail both the first and final writes, including the case where the
+	// producer already finished before the failure reaches the caller.
+	for _, i := range []int{0, 95} {
+		root := t.TempDir()
+		files := testInstallMembers(t, installerArchive(t))
+		existing := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(files[i].Name, "KXCZ/")))
+		if err := os.MkdirAll(filepath.Dir(existing), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(existing, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		inventory := map[string]string{"prior": "ok"}
+		if err := extractInstalledFiles(files, root, inventory); err == nil {
+			t.Fatal("writer error lost")
+		}
+		if len(inventory) != 1 || inventory["prior"] != "ok" {
+			t.Fatal("partial inventory published")
+		}
+		if data, err := os.ReadFile(existing); err != nil || string(data) != "keep" {
+			t.Fatal("overwrote existing content", err)
+		}
+		if err := os.Rename(root, root+".closed"); err != nil {
+			t.Fatal("writer still active during rollback", err)
+		}
+		if err := os.Rename(root+".closed", root); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestInstallFailureLeavesPriorRuntimeIntact(t *testing.T) {
 	archive := installerArchive(t)
 	files := testInstallMembers(t, archive)

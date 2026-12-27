@@ -24,6 +24,7 @@ from octop.i18n.domains.agents import (
     NO_MODELS_CONFIGURED,
     format_agent_start_error,
 )
+from octop.infra.agents.client_startup import ClientExpertStartup, startup_for
 from octop.infra.agents.memory.backend import memory_backend_from_agent_config
 from octop.infra.agents.memory.slim import MemorySlimCoordinator
 from octop.infra.agents.providers import ProviderStore, sync_providers_to_harness
@@ -496,6 +497,7 @@ class AgentManager:
         )
         self._harness_manager: HarnessAgentManager | None = None
         self.memory_slim = MemorySlimCoordinator(self)
+        self.client_startup = ClientExpertStartup(self)
         self._lock = asyncio.Lock()
         # Serialize start/reload per agent so parallel provider reloads cannot
         # double-register the same harness id ("already exists in the registry").
@@ -648,35 +650,46 @@ class AgentManager:
             self._harness_manager.set_security_policy(self._security.harness_policy())
 
         rows = self._repos.agent_repo.list_all(include_disabled=False)
+        self.client_startup.plan(rows)
         for row in rows:
             if row.last_state == "stopped":
                 continue
-            try:
-                await asyncio.wait_for(
-                    self._start_agent(row),
-                    timeout=_AGENT_BOOT_START_TIMEOUT,
-                )
-            except TimeoutError:
-                if self._octop_harness_or_none(row.agent_id) is not None:
-                    self._repos.agent_repo.set_state(row.agent_id, "running", error=None)
-                    logger.warning(
-                        "Agent %s start exceeded %.0fs but is already registered",
-                        row.agent_id,
-                        _AGENT_BOOT_START_TIMEOUT,
-                    )
-                    continue
-                logger.error(
-                    "Agent %s start timed out after %.0fs; continuing boot",
+            if self.client_startup.pending(row.agent_id):
+                self._repos.agent_repo.set_state(row.agent_id, "starting")
+                continue
+            await self._boot_one(row)
+
+    async def _boot_one(self, row: AgentRow, *, init_workspace: bool = True) -> None:
+        try:
+            await asyncio.wait_for(
+                self._start_agent(row)
+                if init_workspace
+                else self._start_agent(row, init_workspace=False),
+                timeout=_AGENT_BOOT_START_TIMEOUT,
+            )
+        except TimeoutError:
+            if self._octop_harness_or_none(row.agent_id) is not None:
+                self._repos.agent_repo.set_state(row.agent_id, "running", error=None)
+                logger.warning(
+                    "Agent %s start exceeded %.0fs but is already registered",
                     row.agent_id,
                     _AGENT_BOOT_START_TIMEOUT,
                 )
-                self._repos.agent_repo.set_state(
-                    row.agent_id,
-                    "failed",
-                    error=AGENT_START_TIMEOUT,
-                )
+                return
+            logger.error(
+                "Agent %s start timed out after %.0fs; continuing boot",
+                row.agent_id,
+                _AGENT_BOOT_START_TIMEOUT,
+            )
+            self._repos.agent_repo.set_state(
+                row.agent_id,
+                "failed",
+                error=AGENT_START_TIMEOUT,
+            )
 
     async def shutdown(self) -> None:
+        if startup := startup_for(self):
+            await startup.shutdown()
         self._reclaim_pending.clear()
         reclaim_task = self._reclaim_task
         self._reclaim_task = None
@@ -1898,6 +1911,8 @@ class AgentManager:
         self._content_update_hold = None
         if event is not None:
             event.set()
+            if startup := startup_for(self):
+                startup.resume()
 
     async def _begin_invocation(self, agent_id: str) -> None:
         self._invocation_waiters[agent_id] = self._invocation_waiters.get(agent_id, 0) + 1
@@ -1918,6 +1933,8 @@ class AgentManager:
             else:
                 self._invocation_waiters.pop(agent_id, None)
         self._active_invocations[agent_id] = self._active_invocations.get(agent_id, 0) + 1
+        if startup := startup_for(self):
+            startup.dispatched(agent_id)
 
     def _end_invocation(self, agent_id: str) -> None:
         active = self._active_invocations.get(agent_id, 1) - 1
@@ -1927,6 +1944,8 @@ class AgentManager:
             self._active_invocations.pop(agent_id, None)
             if agent_id in self._reclaim_pending:
                 self._ensure_reclaim_task()
+            if startup := startup_for(self):
+                startup.resume()
 
     @asynccontextmanager
     async def _track_invocation(
@@ -3763,6 +3782,14 @@ class AgentManager:
                 await self._harness_manager.aremove_agent(agent_id)
                 return
             if self._harness_manager.shared_factory is None:
+                return
+            if (
+                row.last_state == "starting"
+                and self.client_startup.pending(agent_id)
+                and self._octop_harness_or_none(agent_id) is None
+            ):
+                # Reload only live graphs. A deferred start reads the latest model
+                # and content from the registry and still performs workspace repair.
                 return
             try:
                 cfg, metadata, tags, user_display = self._agent_runtime_bundle(row)

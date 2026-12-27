@@ -71,7 +71,11 @@ def save_capabilities(runtime: Path, values: set[str]) -> None:
 
 
 def trusted_keys(path: Path) -> dict[str, Ed25519PublicKey]:
-    document = parse_json(path.read_bytes())
+    return parse_trusted_keys(path.read_bytes())
+
+
+def parse_trusted_keys(data: bytes) -> dict[str, Ed25519PublicKey]:
+    document = parse_json(data)
     if not isinstance(document, dict) or document.get("format") != 1:
         raise ContentError("invalid content trust file")
     keys = document.get("keys")

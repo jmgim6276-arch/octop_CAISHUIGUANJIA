@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from octop import __version__
+from octop.infra.agents.client_startup import startup_for
 from octop.infra.agents.manager import AgentManager
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
@@ -52,6 +53,8 @@ class ContentUpdates:
                 manager.end_content_edit()
             try:
                 await self._prepare_first_login(user, session)
+                if startup := startup_for(manager):
+                    startup.activate(user.id)
             except (Exception, asyncio.CancelledError):
                 # No local token was returned. Do not keep an orphan remote login.
                 try:
@@ -107,7 +110,9 @@ class ContentUpdates:
                 )
                 verified = await asyncio.to_thread(download.cache.stage, payload, envelope)
         await download.accounts.verify(session, user.id, force=True)
-        await self.installer.apply(verified, user.id, baseline_release=verified if active else None)
+        await self.installer.apply(
+            verified, user.id, baseline_release=verified if active else None, first_login=True
+        )
         await self.flush_receipt(download, user.id, session)
 
     def _release_cache(self, trust: str, supported: set[str]) -> ReleaseCache:

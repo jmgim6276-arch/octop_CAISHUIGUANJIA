@@ -8,7 +8,9 @@ import tempfile
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -84,14 +86,36 @@ def atomic_json(path: Path, data: Any) -> None:
     atomic_bytes(path, canonical_json(data))
 
 
+def _entries(root: Path, files: dict[str, bytes]) -> Iterator[tuple[Path, bytes]]:
+    parents = {root}
+    for relative, data in files.items():
+        path = root / content_path(relative)
+        if path.parent not in parents:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            parents.add(path.parent)
+        yield path, data
+
+
+def _write_entry(entry: tuple[Path, bytes]) -> None:
+    path, data = entry
+    with path.open("xb") as stream:
+        stream.write(data)
+
+
 def write_new_tree(root: Path, files: dict[str, bytes]) -> None:
     """Only materialize already validated files into a fresh private directory."""
     root.mkdir(parents=True, exist_ok=False)
-    for relative, data in files.items():
-        path = root / content_path(relative)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as stream:
-            stream.write(data)
+    entries = _entries(root, files)
+    if sys.platform != "win32" or len(files) < 128:
+        for entry in entries:
+            _write_entry(entry)
+        return
+    # Overlap two independent file writes. Keep directory creation serial,
+    # bound pending futures and join both writers before publishing the tree.
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="content-write") as pool:
+        for batch in batched(entries, 64):
+            for _ in pool.map(_write_entry, batch):
+                pass
 
 
 def atomic_new_tree(root: Path, files: dict[str, bytes]) -> None:

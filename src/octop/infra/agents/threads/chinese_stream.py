@@ -6,6 +6,7 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
+from octop.infra.agents.threads.advisory_copy import checked_copy, copy_request
 from octop.infra.agents.threads.answer_lead import (
     review_generated_answer,
     review_question,
@@ -29,7 +30,25 @@ _UNCONFIRMED = re.compile(r"[A-Za-z][a-z]{2,}(?:[ \t.,;:!?'-]+[A-Za-z]+)*[ \t.!?
 _UNAVAILABLE = "这段回复未能整理为中文，请重试。"
 
 
-def _assistant_text(data: Any) -> str | None:
+def _checked_capacity(results: Any) -> bool:
+    """A tool update may include parallel results or an Overwrite of prior turns."""
+    if not isinstance(results, list):
+        return False
+    for message in reversed(results):
+        if isinstance(message, dict):
+            role = message.get("role") or message.get("type")
+            name, status = message.get("name"), message.get("status")
+        else:
+            role = getattr(message, "type", None)
+            name, status = getattr(message, "name", None), getattr(message, "status", None)
+        if role in ("human", "user"):
+            break
+        if role == "tool" and name == "check_order_capacity" and status == "success":
+            return True
+    return False
+
+
+def _assistant_text(data: Any, *, final_only: bool = False) -> str | None:
     """Read only the newest assistant message, never a tool payload or earlier history."""
     messages = data.get("messages") if isinstance(data, dict) else data
     messages = getattr(messages, "value", messages)  # LangGraph Overwrite
@@ -40,9 +59,13 @@ def _assistant_text(data: Any) -> str | None:
         if (message.get("role") or message.get("type")) not in {"ai", "assistant"}:
             return None
         payload = message.get("data", message)
-        content = payload.get("content") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict) or (final_only and payload.get("tool_calls")):
+            return None
+        content = payload.get("content")
     else:
         if getattr(message, "type", None) != "ai":
+            return None
+        if final_only and getattr(message, "tool_calls", None):
             return None
         content = getattr(message, "content", None)
     if isinstance(content, str):
@@ -107,6 +130,9 @@ async def chinese_reply_stream(
     summary = ""
     published: list[dict[str, str]] = []
     review = review_question(messages)
+    draft_request = copy_request(messages)
+    capacity = False
+    capacity_sent = False
 
     def finish(final: str | None = None, *, notice: bool = True) -> dict[str, Any] | None:
         nonlocal first, probing
@@ -115,7 +141,7 @@ async def chinese_reply_stream(
         first = None
         sent = "".join(visible)
         visible.clear()
-        if event is None:
+        if event is None or (capacity and final is None):
             return None
         held = "".join(pending)
         text = final if final is not None else sent + held
@@ -132,6 +158,10 @@ async def chinese_reply_stream(
                 return None
             if text != _UNAVAILABLE:
                 text = review_generated_answer(review, text)
+        if draft_request and final is None:
+            if not notice:
+                return None
+            text = checked_copy(draft_request, text)
         if summary and final is None:
             if not notice:
                 return None
@@ -147,7 +177,13 @@ async def chinese_reply_stream(
         if kind == "token":
             content = chunk.get("content")
             if isinstance(content, str) and content:
-                if summary or review:
+                if capacity:
+                    # Only retain the token envelope. An interrupted calculation
+                    # must never fall back to the model's unverified numbers.
+                    if first is None:
+                        first = chunk
+                    continue
+                if summary or review or draft_request:
                     if first is None:
                         first = chunk
                     pending.append(content)
@@ -176,7 +212,19 @@ async def chinese_reply_stream(
                     continue
                 visible.append(content)
         elif kind in ("state_update", "state_snapshot"):
-            if first is not None or visible:
+            if capacity:
+                if (
+                    not capacity_sent
+                    and kind == "state_update"
+                    and chunk.get("node", "model") == "model"
+                ):
+                    final = _assistant_text(chunk.get("data"), final_only=True)
+                    if final:
+                        first = first or {"type": "token", "node": "model"}
+                        if tail := finish(final):
+                            yield tail
+                            capacity_sent = True
+            elif first is not None or visible:
                 final = _assistant_text(chunk.get("data"))
                 if final is not None and (tail := finish(final)):
                     yield tail
@@ -192,13 +240,8 @@ async def chinese_reply_stream(
             published = []
             if kind == "tool_result":
                 results = chunk.get("messages")
-                if not (
-                    isinstance(results, list)
-                    and len(results) == 1
-                    and getattr(results[0], "name", "") == "check_order_capacity"
-                    and getattr(results[0], "status", None) == "success"
-                ):
-                    review = ""
+                capacity = capacity or _checked_capacity(results)
+                review = ""
                 summary = (
                     sales_summary(results[-1]) if isinstance(results, list) and results else ""
                 )

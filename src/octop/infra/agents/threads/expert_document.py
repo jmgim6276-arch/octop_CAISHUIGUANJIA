@@ -79,7 +79,19 @@ def _parse(title: str, text: str) -> list[Node]:
     parser = MarkdownIt("commonmark", {"html": False, "maxNesting": 40})
     parser.enable(["table", "strikethrough"]).disable(["link", "image", "autolink", "reference"])
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    tree = Node(parser.parse(text))
+    tokens = parser.parse(text)
+    # CommonMark leaves both markers literal when a bold sentence ends in
+    # punctuation directly before Chinese prose. Do not rewrite code or quotes.
+    for token in tokens:
+        if token.type == "inline" and token.content.startswith("**"):
+            spaced = re.sub(
+                r"^(\*\*[^*\x60\n]{1,300}[。！？；：]\*\*)(?=[一-鿿])",
+                r"\1 ",
+                token.content,
+            )
+            if spaced != token.content:
+                token.children = parser.parseInline(spaced)[0].children
+    tree = Node(tokens)
     cells = 0
     for count, node in enumerate(tree.walk(include_self=False)):
         if count >= 18000 or node.level >= 36:
@@ -191,19 +203,21 @@ def _inline(
     return "".join(parts)
 
 
-def _table(doc: WordDocument, node: Node) -> str:
+def _table(doc: WordDocument, node: Node, *, short_tail: bool) -> str:
     rows = [row for section in node.children for row in section.children]
     table = doc.add_table(rows=len(rows), cols=len(rows[0].children))
     table.autofit = False
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     # Keep enough space for Chinese text in mixed short-label and amount columns.
     dense = len(rows[0].children) >= 6
+    # Tighten only the padding on many-row tables. Keep type and line heights intact.
+    vertical = "45" if len(rows) >= 9 else "85"
     margins = _element("tblCellMar")
     for side in ("top", "bottom", "left", "right"):
         margins.append(
             _element(
                 side,
-                w="85" if side in {"top", "bottom"} else ("95" if dense else "125"),
+                w=vertical if side in {"top", "bottom"} else ("95" if dense else "125"),
                 type="dxa",
             )
         )
@@ -238,8 +252,12 @@ def _table(doc: WordDocument, node: Node) -> str:
             p = cell.paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = Pt(16)
+            # Bind only the last two compact rows to a short closing note.
             p.paragraph_format.keep_with_next = i == 0 or (
-                i + 1 < len(rows) <= 6 and max(map(len, values[i])) < 60
+                max(map(len, values[i])) < 60
+                and (
+                    i + 1 < len(rows) <= 6 or (short_tail and len(rows) > 6 and i >= len(rows) - 2)
+                )
             )
             align = ""
             if numeric[j]:
@@ -274,26 +292,57 @@ def _blocks(
     marker: int | None = None,
     quote: bool = False,
     top: bool = False,
+    keep_next: bool = False,
 ) -> str:
     parts = []
     for index, node in enumerate(nodes):
         kind = node.type
+        short_tail = (
+            top
+            and len(nodes) - index in {2, 3}
+            and nodes[-1].type == "paragraph"
+            and (index == len(nodes) - 2 or nodes[-2].type == "heading")
+            and len(_plain(nodes[-1])) <= 120
+        )
         if kind in {"bullet_list", "ordered_list"}:
             ordered = kind == "ordered_list"
             start = int(node.attrs.get("start", 1))
             num = _numbering(doc, start) if ordered else 0
             parts.append(f'<ol start="{start}">' if ordered else "<ul>")
-            for item in node.children:
-                inner = _blocks(doc, item.children, depth=depth + 1, marker=num, quote=quote)
+            # Keep a short closing pair together without chaining a whole list across pages.
+            items = node.children
+            for position, item in enumerate(items):
+                pair = position == len(items) - 2 and all(
+                    len(entry.children) == 1
+                    and entry.children[0].type == "paragraph"
+                    and len(_plain(entry)) <= 100
+                    for entry in items[-2:]
+                )
+                closes = (
+                    short_tail
+                    and position == len(items) - 1
+                    and len(item.children) == 1
+                    and item.children[0].type == "paragraph"
+                    and len(_plain(item)) <= 120
+                )
+                inner = _blocks(
+                    doc,
+                    item.children,
+                    depth=depth + 1,
+                    marker=num,
+                    quote=quote,
+                    keep_next=pair or closes,
+                )
                 parts.append(f"<li>{inner}</li>")
             parts.append("</ol>" if ordered else "</ul>")
         elif kind == "blockquote":
             inner = _blocks(doc, node.children, depth=depth, quote=True)
             parts.append(f"<blockquote>{inner}</blockquote>")
         elif kind == "table":
-            parts.append(_table(doc, node))
+            parts.append(_table(doc, node, short_tail=short_tail))
         elif kind == "hr":
             p = doc.add_paragraph()
+            p.paragraph_format.keep_with_next = True
             p.paragraph_format.line_spacing = Pt(5)
             p.paragraph_format.space_after = Pt(4)
             borders = _element("pBdr")
@@ -324,6 +373,8 @@ def _blocks(
             p = doc.add_paragraph(style=style)
             fmt = p.paragraph_format
             fmt.widow_control = True
+            if keep_next:
+                fmt.keep_with_next = True
             fmt.line_spacing = Pt(23 if level else 20 if lead else 19)
             fmt.space_before = Pt(12 if level else 2)
             fmt.space_after = Pt(5 if depth or level else 7)

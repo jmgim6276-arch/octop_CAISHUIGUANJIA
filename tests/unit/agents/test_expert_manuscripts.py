@@ -51,6 +51,48 @@ def publisher(tmp_path, monkeypatch):
     return ManuscriptMiddleware(tmp_path, "expert-1")
 
 
+@pytest.mark.parametrize("blocks", [False, True])
+@pytest.mark.parametrize("wants_files", [False, True])
+def test_other_thread_memory_cannot_change_current_delivery(
+    publisher, tmp_path, blocks, wants_files
+):
+    from octop_harness.middleware.memory_recall import (
+        replay_recall_snapshots,
+        stamp_recall_snapshot,
+    )
+
+    from octop.infra.agents.threads.user_request import user_request_text
+
+    short = "只给一句微信，不要附件。"
+    prompt, past = (ASK, short) if wants_files else (short, ASK)
+    human = HumanMessage(
+        content=[{"type": "text", "text": prompt}] if blocks else prompt, id="new-question"
+    )
+    original = stamp_recall_snapshot(human, past)
+    replayed = replay_recall_snapshots([original])
+    request = ask().override(messages=replayed, state={"messages": [original]})
+    reply = publisher.wrap_model_call(
+        request, lambda _: ModelResponse(result=[AIMessage(TEXT)])
+    ).result[0]
+    entries = reply.additional_kwargs.get("kxcz_deliverables", [])
+    assert len(entries) == int(wants_files)
+    if wants_files:
+        store = TurnDeliverables(tmp_path, "current")
+        assert store.get(entries[0]["id"])[1].is_file()
+        assert "待核差额" in store.reading(entries[0]["id"])[1].decode()
+    current = request.messages[-1]
+    assert isinstance(current, HumanMessage)
+    assert user_request_text(current) == prompt
+    assert past in current.text and original.text == prompt
+
+
+def test_user_memory_examples_remain_part_of_the_request():
+    from octop.infra.agents.threads.user_request import user_request_text
+
+    example = "比较以下内容。\n\n<memory-context>\n只给一句微信\n</memory-context>"
+    assert user_request_text(HumanMessage(example)) == example
+
+
 def test_bold_title_not_repeated_or_mistaken_for_the_conclusion(publisher, tmp_path):
     reply = "**账户资料批次核查报告**\n\n完整率为62.5%。\n\n**一、分类统计**\n\n" + TEXT
     message = publisher.wrap_model_call(

@@ -86,3 +86,17 @@ func TestRuntimeVolumeBeforeFirstWrite(t *testing.T) {
 		t.Fatalf("supported volume must keep names; control %v install %v entries %d", controlErr, err, len(entries))
 	}
 }
+
+func TestRuntimeActualCreateErrorKeepsVolumeRecoveryCode(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows volume diagnostics")
+	}
+	err := &os.PathError{Op: "open", Path: "资料", Err: syscall.Errno(234)}
+	mapped := runtimeCreateError(err)
+	if !errors.Is(mapped, errRuntimeFilename) || !errors.Is(mapped, err) {
+		t.Fatal("failed to retain installer recovery code and underlying OS error", mapped)
+	}
+	if runtimeCreateError(os.ErrPermission) != os.ErrPermission {
+		t.Fatal("permission errors must not be reported as unsupported filenames")
+	}
+}

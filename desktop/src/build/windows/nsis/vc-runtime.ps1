@@ -1,7 +1,7 @@
-# The only installation mode is explicitly selected by the machine installer.
-# Verification and checks never start the redistributable or fetch an installer.
+# Verify and Check only inspect files. Ensure is for the legacy machine installer.
+# The per-user installer selects a Customer action only after an interactive opt-in.
 param(
-    [ValidateSet('Check', 'Verify', 'Ensure')]
+    [ValidateSet('Check', 'Verify', 'Ensure', 'CustomerVC', 'CustomerWebView')]
     [string]$Mode = 'Check',
     [string]$PackagePath = (Join-Path $PSScriptRoot 'vc_redist.x64.exe')
 )
@@ -22,25 +22,76 @@ function Test-KxczVcRuntime {
     return $true
 }
 
-function Assert-KxczVcPackage {
-    if ((Get-FileHash -LiteralPath $PackagePath -Algorithm SHA256).Hash -ne $expectedHash) {
-        throw 'Unexpected Visual C++ x64 redistributable.'
+function Assert-KxczPackage([string]$File, [string]$Digest) {
+    if ((Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -ne $Digest) {
+        throw 'Unexpected Microsoft installer.'
     }
-    $signature = Get-AuthenticodeSignature -LiteralPath $PackagePath
+    $signature = Get-AuthenticodeSignature -LiteralPath $File
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') {
         throw 'Invalid Microsoft redistributable signature.'
     }
 }
 
+function Test-KxczWebView {
+    $suffix = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    foreach ($key in "HKLM:\SOFTWARE\WOW6432Node\$suffix", "HKCU:\Software\$suffix") {
+        if (-not (Test-Path -LiteralPath $key)) { continue }
+        $version = (Get-Item -LiteralPath $key).GetValue('pv')
+        if ($version -match '^\d{1,9}(\.\d{1,9}){3}$' -and [version]$version -gt [version]'0.0.0.0') {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Install-KxczCustomerComponent([bool]$WebView) {
+    # No arbitrary package path, caller-supplied arguments, script elevation or
+    # policy overrides. Leave any Windows consent to the Microsoft bootstrapper.
+    if ($WebView) {
+        if (Test-KxczWebView) { return 0 }
+        $file = Join-Path $PSScriptRoot 'webview2bootstrapper\MicrosoftEdgeWebview2Setup.exe'
+        $digest = '7EBC4CE80143EF89CEA86A61EA151502868DB6CAAA678B8B43660A66ACE11C3A'
+        $arguments = '/silent', '/install'
+    } else {
+        if (Test-KxczVcRuntime) { return 0 }
+        $file = Join-Path $PSScriptRoot 'vc_redist.x64.exe'
+        $digest = $expectedHash
+        $arguments = '/install', '/quiet', '/norestart'
+    }
+    foreach ($item in $PSScriptRoot, [IO.Path]::GetDirectoryName($file), $file) {
+        if ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unexpected link in prerequisite path.'
+        }
+    }
+    # Deny replacement or writes from verification through process completion.
+    $guard = [IO.File]::Open($file, 'Open', 'Read', 'Read')
+    try {
+        Assert-KxczPackage $file $digest
+        $process = Start-Process -FilePath $file -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru -WorkingDirectory ([Environment]::SystemDirectory)
+        $code = $process.ExitCode
+    } finally {
+        $guard.Dispose()
+    }
+    if ($code -in 3010, 1641) { return 3010 }
+    if ($code -in 1223, 1602, -2147023673) { return 1223 }
+    if ($WebView) {
+        if ($code -ne 0 -or -not (Test-KxczWebView)) { return 1 }
+    } elseif ($code -notin 0, 1638 -or -not (Test-KxczVcRuntime)) { return 1 }
+    return 0
+}
+
 try {
     if ($Mode -eq 'Verify') {
-        Assert-KxczVcPackage
+        Assert-KxczPackage $PackagePath $expectedHash
         exit 0
     }
     if (-not [Environment]::Is64BitProcess) { exit 1 }
+    if ($Mode -in 'CustomerVC', 'CustomerWebView') {
+        exit (Install-KxczCustomerComponent ($Mode -eq 'CustomerWebView'))
+    }
     if (Test-KxczVcRuntime) { exit 0 }
     if ($Mode -ne 'Ensure') { exit 1 }
-    Assert-KxczVcPackage
+    Assert-KxczPackage $PackagePath $expectedHash
     $process = Start-Process -FilePath $PackagePath -ArgumentList '/install', '/quiet', '/norestart' -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -in 3010, 1641) { exit 3010 }
     if ($process.ExitCode -notin 0, 1638) { exit $process.ExitCode }
@@ -48,6 +99,7 @@ try {
     if (-not (Test-KxczVcRuntime)) { exit 1 }
     exit 0
 } catch {
+    if ($_.Exception.NativeErrorCode -eq 1223) { exit 1223 }
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }

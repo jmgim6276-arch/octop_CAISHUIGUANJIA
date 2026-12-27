@@ -12,6 +12,7 @@ import copy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from octop.infra.agents.client_startup import startup_for
 from octop.infra.agents.experts.catalog import read_workspace_manifest_data
 from octop.infra.agents.manager import AgentCreateSpec, skill_package_ids_list
 from octop.infra.db.services import SharedServices
@@ -318,7 +319,9 @@ class ContentInstaller:
                     return False
         return True
 
-    async def _settle(self, journal: dict[str, Any], *, reload: bool) -> None:
+    async def _settle(
+        self, journal: dict[str, Any], *, reload: bool, login_owner: int | None = None
+    ) -> None:
         commit = journal["phase"] == "commit"
         # Persist the selected scope across interruption. Older journals are global.
         joining = journal.get("joining_user_id")
@@ -361,6 +364,8 @@ class ContentInstaller:
             await asyncio.to_thread(
                 atomic_json, self.root / "state.json", journal["rollback_state"]
             )
+        startup = startup_for(self.manager) if login_owner is not None else None
+        deferred: list[str] = []
         if reload:
             new_ids = {e["agent_id"] for e in journal["entries"] if e["new"]}
             # Other agents may also attach an official package. Refresh their projection
@@ -370,9 +375,18 @@ class ContentInstaller:
                     continue
                 if row.enabled and row.last_state != "stopped":
                     if row.agent_id in new_ids:
-                        await self.manager.start(row.agent_id)
+                        if startup and row.user_id == login_owner and not row.is_shared:
+                            deferred.append(row.agent_id)
+                        else:
+                            await self.manager.start(row.agent_id)
                     else:
                         await self.manager.reload(row.agent_id)
+        # Reserve the starts before unlinking the journal: cancellation can reach
+        # this task after the worker has removed the file. The hold prevents any
+        # registrations until apply() releases a fully settled transaction.
+        if startup and login_owner is not None:
+            for agent_id in deferred:
+                startup.defer_new(login_owner, agent_id)
         await asyncio.to_thread((self.root / "pending.json").unlink)
 
     async def recover_before_boot(self) -> None:
@@ -391,7 +405,10 @@ class ContentInstaller:
         *,
         baseline_release: VerifiedRelease | None = None,
         restore_from: str | None = None,
+        first_login: bool = False,
     ) -> dict[str, Any]:
+        if first_login and (startup := startup_for(self.manager)):
+            await startup.wait_for_registration()
         if not self.manager.try_begin_content_update():
             raise OctopError(ErrorCode.COMPANY_CONTENT_BUSY, "content update requires an idle host")
         settled = False
@@ -557,7 +574,9 @@ class ContentInstaller:
                     await self._settle(persisted, reload=True)
                     settled = True
                     raise
-                await self._settle(journal, reload=True)
+                await self._settle(
+                    journal, reload=True, login_owner=user_id if first_login else None
+                )
                 settled = True
                 result = {
                     "version": release.catalog.version,
@@ -583,3 +602,5 @@ class ContentInstaller:
             # expose a mixture of versions. Ordinary preflight failures release immediately.
             if settled or not (self.root / "pending.json").exists():
                 self.manager.end_content_update()
+            elif startup := startup_for(self.manager):
+                startup.recovery_required()

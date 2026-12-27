@@ -122,6 +122,50 @@ def test_install_probe_reports_failed_import_without_retry(tmp_path):
     assert "ModuleNotFoundError" in report[0]["error"]
 
 
+def test_preinstall_decodes_signed_payload_once_and_rejects_inconsistent_profile(
+    tmp_path, source, monkeypatch
+):
+    from octop.infra.content import release
+    from octop.infra.content.catalog import ContentError
+
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    bundle = make_bundle(runtime, source, Ed25519PrivateKey.generate())
+    monkeypatch.setattr(preinstall, "capabilities", lambda **kw: {"python"})
+    read = Mock(wraps=release.inspect_archive)
+    monkeypatch.setattr(release, "inspect_archive", read)
+    preinstall.prepare_public_content(runtime)
+    assert read.call_count == 1
+    profile = bundle / "client.json"
+    original = profile.read_bytes()
+    profile.write_bytes(canonical_json({**parse_json(original), "content_version": "9.0.1"}))
+    with pytest.raises(ContentError, match="bundled content version mismatch"):
+        preinstall.prepare_public_content(runtime)
+    assert read.call_count == 1
+    profile.write_bytes(original)
+    archive = bundle / "content.zip"
+    archive.write_bytes(archive.read_bytes() + b"extra")
+    with pytest.raises(ContentError, match="incomplete or corrupted"):
+        preinstall.prepare_public_content(runtime)
+
+
+def test_unchanged_profile_not_rewritten_but_bundle_still_checked(tmp_path, source, monkeypatch):
+    from octop.infra.content import bundle as media
+    from octop.infra.content.catalog import ContentError
+
+    bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
+    home = tmp_path / "user"
+    media.prepare_client_profile(bundle, home)
+    write = Mock(side_effect=AssertionError("unchanged profiles must not be rewritten"))
+    monkeypatch.setattr(media, "atomic_bytes", write)
+    monkeypatch.setattr(media, "atomic_json", write)
+    media.prepare_client_profile(bundle, home)
+    (bundle / "content.zip").write_bytes(b"bad")
+    with pytest.raises(ContentError):
+        media.prepare_client_profile(bundle, home)
+    write.assert_not_called()
+
+
 def test_unchanged_signed_content_prepared_once_per_install(tmp_path, source, monkeypatch):
     import shutil
 

@@ -23,6 +23,7 @@ from octop.api.routers.chat.turn import (
     prepare_dashboard_turn,
     turn_has_content,
 )
+from octop.infra.agents.client_startup import for_server as client_startup
 from octop.infra.agents.teams.team_manager import subscribe_with_member_catchup
 from octop.infra.bridge.ids import parse_bridge_agent_id
 from octop.infra.errors import OctopError
@@ -180,6 +181,8 @@ async def dashboard_chat_ws(
                         },
                     )
                 server.app_runtime.agent_registry.cancel_stream(agent_id, thread_id)
+                if startup := client_startup(server):
+                    startup.dispatched(agent_id, cancelled_thread=thread_id)
                 continue
 
             if msg_type == "steer_remove":
@@ -248,6 +251,8 @@ async def dashboard_chat_ws(
             )
             hub.subscribe(prepared_early.thread_id, connection_id)
             channel_manager.enqueue(WS_CHANNEL_ID, inbound)
+            if startup := client_startup(server):
+                startup.queued(user.id, agent_id, prepared_early.thread_id)
 
     except WebSocketDisconnect:
         pass

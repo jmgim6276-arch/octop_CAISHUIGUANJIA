@@ -21,6 +21,7 @@ Unicode true
 !endif
 !include "wails_tools.nsh"
 !ifdef KXCZ_CUSTOMER_V2
+    !include "customer-prerequisites.nsh"
     !if "${WAILS_INSTALL_SCOPE}" != "user"
         !error "Fresh customer installations require per-user scope."
     !endif
@@ -257,7 +258,12 @@ Section
         !error "The Visual C++ x64 package is only supported by amd64 installers."
     !endif
     !system 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "vc-runtime.ps1" -Mode Verify -PackagePath "${ARG_VC_REDIST_X64}"' = 0
+    !endif
 
+    !ifdef KXCZ_CUSTOMER_V2
+    !insertmacro KxczCustomerPrerequisites
+    !else
+    !ifdef ARG_VC_REDIST_X64
     InitPluginsDir
     SetOutPath "$PLUGINSDIR"
     File "vc-runtime.ps1"
@@ -285,6 +291,7 @@ Section
     !endif
 
     !insertmacro wails.webview2runtime
+    !endif
 
     !ifdef ARG_PORTABLE_ZIP
     ; Stage the new executable and, unless reading directly, the runtime ZIP.

@@ -64,7 +64,7 @@ class ManuscriptMiddleware(AgentMiddleware[Any, Any]):
         question = customer = ""
         for message in reversed(request.messages):
             if isinstance(message, HumanMessage):
-                question = user_request_text(message)
+                question = user_request_text(message, request)
                 customer = str(message.additional_kwargs.get("customer_id") or "")
                 break
             if isinstance(message, ToolMessage):

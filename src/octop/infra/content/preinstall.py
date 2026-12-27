@@ -7,35 +7,44 @@ from pathlib import Path
 
 from octop import __version__
 
-from .bundle import inspect_bundle, read_bounded
-from .catalog import sha256
+from .bundle import read_bounded, read_bundle_header
+from .catalog import ContentError, sha256
 from .client import ReleaseCache
 from .packages import OfficialPackages
-from .release import MAX_ARCHIVE_BYTES
-from .runtime import capabilities, save_capabilities, trusted_keys
+from .release import MAX_ARCHIVE_BYTES, verify_descriptor
+from .runtime import capabilities, parse_trusted_keys, save_capabilities
+from .storage import store_path
 
 
 def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
     bundle = runtime / "company-content"
     if not bundle.is_dir():
         return
-    inspect_bundle(bundle)
+    bundle = store_path(bundle)
+    profile, public = read_bundle_header(bundle)
+    keys = parse_trusted_keys(public)
+    # Pin the envelope we checked. ReleaseCache.stage authenticates these exact
+    # bytes, including the payload, inventory and runtime, before writing files.
+    current = read_bounded(bundle / "release.json", 65_536)
+    if verify_descriptor(current, keys).release.version != profile["content_version"]:
+        raise ContentError("bundled content version mismatch")
     supported = capabilities(
         probe_timeout=120, report_path=runtime / "public-content" / "install-diagnostics.json"
     )
     cache = ReleaseCache(
         runtime / "public-content" / "cache",
-        trusted_keys(bundle / "trust.json"),
+        keys,
         app_version=__version__,
         capabilities=supported,
     )
     packages = OfficialPackages(runtime / "public-content" / "packages")
     prepared: set[tuple[str, str]] = set()
 
-    def prepare(source: Path) -> None:
+    def prepare(source: Path, envelope: bytes | None = None) -> None:
         # Preparing a public version does not activate or downgrade any user.
         payload = read_bounded(source / "content.zip", MAX_ARCHIVE_BYTES)
-        envelope = read_bounded(source / "release.json", 65_536)
+        if envelope is None:
+            envelope = read_bounded(source / "release.json", 65_536)
         # An update can carry the exact same release as the previous install.
         # Only reuse work completed in this call, never a version label or a
         # previously expanded tree. Different bytes must still be verified.
@@ -75,7 +84,7 @@ def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
                 prepare(previous / "company-content")
             except (PermissionError, FileNotFoundError):
                 logging.getLogger(__name__).warning("Previous signed bundle is unavailable")
-    prepare(bundle)
+    prepare(bundle, current)
     save_capabilities(runtime, supported)
 
 

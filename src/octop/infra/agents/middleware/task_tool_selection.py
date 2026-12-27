@@ -198,7 +198,7 @@ def _requested_path(
     human = next((m for m in reversed(original.messages) if isinstance(m, HumanMessage)), None)
     if not human:
         return response
-    target = _inline_mode(original, human, user_request_text(human))
+    target = _inline_mode(original, human, user_request_text(human, original))
     if not target.startswith("outputs/") or args["file_path"] != "/root/" + target:
         return response
     # The model sometimes prepends a fictitious Linux home. Do not take the
@@ -213,7 +213,7 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
     latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
     if latest is None:
         return request
-    text = user_request_text(latest)
+    text = user_request_text(latest, request)
     if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
         return request
     if not request.tools:
