@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+from octop.infra.agents.threads.advisory_copy import checked_copy, copy_request
 from octop.infra.agents.threads.advisory_review import is_advisory_question, review_advisory
 from octop.infra.agents.threads.answer_scope import check_answer_scope
 from octop.infra.agents.threads.answer_tables import check_answer_tables
@@ -14,6 +15,7 @@ from octop.infra.agents.threads.business_checks import check_order_schedule, sup
 from octop.infra.agents.threads.business_tables import check_sales_reply
 from octop.infra.agents.threads.contract_summary import check_contract_summary
 from octop.infra.agents.threads.evidence_bounds import is_bounds_question, review_bounds
+from octop.infra.agents.threads.order_decision import order_decision
 from octop.infra.agents.threads.user_request import plain_text_task, user_request_text
 
 _SAVED = ("文件已保存", "已保存")
@@ -166,10 +168,20 @@ def review_generated_answer(question: str, text: str) -> str:
 
 def business_reply_text(messages: Sequence[BaseMessage], reply: AIMessage) -> str:
     """Use only this turn's latest file card to check a conclusion or omit a save notice."""
-    text = reply.text
+    text: str = reply.text
     match = _CONFIRMATION.match(text)
     if reply.tool_calls or reply.invalid_tool_calls:
         return text
+    if (
+        text.strip()
+        and reply.response_metadata.get("finish_reason")
+        not in {"length", "content_filter", "max_tokens"}
+        and not text.startswith(("抱歉", "无法", "对不起", "我不能"))
+        and (decision := order_decision(messages))
+    ):
+        return decision
+    if request := copy_request(messages):
+        text = checked_copy(request, text)
     if question := review_question(messages):
         return review_generated_answer(question, text)
     body = text[match.end() :].lstrip() if match else text

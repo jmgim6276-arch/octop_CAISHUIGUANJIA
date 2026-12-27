@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from octop_harness.protocols.langgraph import LangGraphProtocol
 from tests.unit.agents.test_agent_manager import manager  # noqa: F401
 
@@ -131,6 +131,89 @@ async def test_graph_projection_only_forwards_verified_rewrite_once(prefix):
     projected = protocol.stream([HumanMessage("请核对")], {})
     items = [event async for event in chinese_reply_stream(projected)]
     assert visible(items) == final
+
+
+async def test_capacity_followup_waits_for_model_commit_across_parallel_and_later_reads():
+    read = ToolMessage("资料", name="read_file", tool_call_id="read")
+    receipt = ToolMessage("已核算", name="check_order_capacity", tool_call_id="calc")
+    call = {"name": "read_file", "id": "again", "args": {}}
+    final = "复核时间最多再排两单。"
+    draft = "还能排三单。"
+
+    class Graph:
+        async def astream(self, _request, **kwargs):
+            yield {"type": "updates", "data": {"tools": {"messages": [read]}}}
+            yield {"type": "updates", "data": {"tools": {"messages": [receipt, read]}}}
+            meta = {"langgraph_node": "model"}
+            yield {
+                "type": "messages",
+                "data": (AIMessageChunk(draft, tool_calls=[call]), meta),
+            }
+            yield {
+                "type": "updates",
+                "data": {"model": {"messages": [AIMessage(draft, tool_calls=[call])]}},
+            }
+            yield {
+                "type": "updates",
+                "data": {
+                    "tools": {"messages": [read.model_copy(update={"tool_call_id": "again"})]}
+                },
+            }
+            usage = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+            for text in (draft, final):
+                yield {
+                    "type": "messages",
+                    "data": (AIMessageChunk(text, usage_metadata=usage), meta),
+                }
+            yield {"type": "values", "data": {"messages": [AIMessage(draft)]}}
+            yield {"type": "updates", "data": {"model": {"messages": [AIMessage(final)]}}}
+            yield {"type": "values", "data": {"messages": [AIMessage(final)]}}
+
+    protocol = LangGraphProtocol(graph=Graph())
+    messages = [HumanMessage("换了复核工时呢？")]
+    stream = protocol.stream(messages, {})
+    items = [item async for item in chinese_reply_stream(stream, messages=messages)]
+    assert [item["type"] for item in items] == [
+        "tool_result",
+        "tool_result",
+        "tool_call_chunk",
+        "state_update",
+        "tool_result",
+        "usage",
+        "usage",
+        "state_snapshot",
+        "token",
+        "state_update",
+        "state_snapshot",
+    ]
+    assert visible(items) == final
+
+
+@pytest.mark.parametrize("end", [None, "done", "error", "hitl_required"])
+async def test_capacity_draft_never_becomes_the_answer_without_a_commit(end):
+    receipt = ToolMessage("已核算", name="check_order_capacity", tool_call_id="calc")
+    result = {"type": "tool_result", "messages": [receipt]}
+    tail = [{"type": end}] if end else []
+    raw = events(result, token("牺牲收入两千四。"), *tail)
+    assert [item async for item in chinese_reply_stream(raw)] == [result, *tail]
+
+
+async def test_capacity_commit_without_token_deltas_is_published_once():
+    receipt = {"role": "tool", "name": "check_order_capacity", "status": "success"}
+    result = {"type": "tool_result", "messages": [receipt]}
+    update = {"type": "state_update", "data": {"messages": [AIMessage("待核经办工时。")]}}
+    raw = events(result, update, update, {"type": "done"})
+    assert visible([item async for item in chinese_reply_stream(raw)]) == "待核经办工时。"
+
+
+async def test_replayed_and_failed_capacity_results_do_not_delay_normal_replies():
+    old = ToolMessage("已核算", name="check_order_capacity", tool_call_id="old")
+    failed = old.model_copy(update={"status": "error", "tool_call_id": "new"})
+    result = {"type": "tool_result", "messages": [old, HumanMessage("新问题"), failed]}
+    now = token("请补充工时。")
+    stream = chinese_reply_stream(events(result, now))
+    assert await anext(stream) is result
+    assert await anext(stream) is now
 
 
 @pytest.mark.parametrize("kind", ["state_update", "state_snapshot"])

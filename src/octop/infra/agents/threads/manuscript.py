@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from octop.infra.agents.threads.advisory_turn import inline_advice
 from octop.infra.agents.threads.document_language import prose_issue, visible_prose
 
 _INLINE = re.compile(
@@ -68,7 +69,9 @@ def typeset_default(question: str) -> bool:
         question,
         flags=re.I,
     )
-    return bool(requested.strip()) and not (_INLINE.search(requested) or _FORMAT.search(requested))
+    return bool(requested.strip()) and not (
+        _INLINE.search(requested) or _FORMAT.search(requested) or inline_advice(requested)
+    )
 
 
 def manuscript_title(question: str, text: str) -> str | None:
@@ -123,6 +126,20 @@ def manuscript_title(question: str, text: str) -> str | None:
     for name in (*_FORMS, "业务分析报告"):
         if name in question:
             return name
+    if "进场" in question and "验收" in question:
+        return "进场核对与验收安排"
+    if "建议书" in question and "内部" in question:
+        return "服务范围比选与内部复核"
+    if "步" in question and "演示" in question:
+        return "现场演示与面谈稿"
+    if re.search(r"测算(?:小|明细)?表(?![述达明现])", question):
+        return "现场测算表"
+    if "微信" in question and "开场" in question:
+        return "分岗位邀约与演示开场"
+    if "初访" in question and "电话" in question:
+        return "初访判断与回访提纲"
+    if "复核" in question and "小时" in question and re.search(r"接单|怎么接|经办|报价", question):
+        return "接单测算与排期建议"
     if "清单" in question or "问题" in question and "问" in body:
         return "业务问题清单"
     if "话术" in question:

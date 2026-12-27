@@ -11,9 +11,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from octop_harness.middleware.runtime import runtime_config
 
+from octop.infra.agents.threads.advisory_turn import advisory_brief, answer_in_place, order_brief
 from octop.infra.agents.threads.user_request import user_request_text
 from octop.infra.company_accounts.model_client import COMPANY_PROVIDER
 from octop.infra.content.catalog import ContentError, distributable_path
@@ -65,7 +66,7 @@ _ADVISORY_REQUEST = re.compile(
     r"续费|预算|报价|服务|方案|建议书|尽调|访谈|纪要|进场|底稿|诊断|整改|交付|"
     r"销售|邀约|签约|成交|演示|跟进|合同|话术|异议|微信|嫌贵|太贵|砍价|"
     r"值不值|该不该|怎么(?:办|接|回|谈|说|卖|开口|收费|算)|接下来|"
-    r"继续|展开|补全|改成|换成|只要|只给|第.{1,6}[项步问题条个]|都要|"
+    r"复核|更正|纠正|错了|金额|只回|仅给|只写|到账|工时|退款|实耗|加价|压成|只留|只更新|继续|展开|补全|改成|换成|只要|只给|第.{1,6}[项步问题条个]|都要|"
     r"^(?:好[的啊]?|可以|需要|要|行|是的|发给我)[。！!？?]*$"
 )
 _SKIP = re.compile(
@@ -177,11 +178,30 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
         self.manifest_id = manifest_id
 
     def prepare(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
-        # The first request only. Deliver raw tool results, errors and follow-ups
-        # unchanged; never claim a read succeeded or suppress a necessary retry.
-        if not request.messages or not isinstance(request.messages[-1], HumanMessage):
+        # Offer paths only once. Keep delivery instructions across read-only
+        # lookups within the same turn without copying any tool or client text.
+        msgs = request.messages
+        if not msgs:
             return request
-        text = user_request_text(request.messages[-1])
+        adviser = self.manifest_id in _ADVISORY.values()
+        first = isinstance(msgs[-1], HumanMessage)
+        if not first and not (adviser and isinstance(msgs[-1], ToolMessage)):
+            return request
+        index = len(msgs) - 1
+        while index >= 0 and not isinstance(msgs[index], HumanMessage):
+            event = msgs[index]
+            if isinstance(event, ToolMessage) and (
+                event.name not in {"read_file", "ls", "glob", "check_order_capacity"}
+                or event.status != "success"
+            ):
+                return request
+            index -= 1
+        if index < 0:
+            return request
+        human = msgs[index]
+        if not isinstance(human, HumanMessage):
+            return request
+        text = user_request_text(human)
         if not text:
             return request
         cfg = runtime_config(request).get("configurable") or {}
@@ -210,19 +230,37 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
             paths := guide_paths(prompt, text, skills, manifest_id=self.manifest_id)
         ):
             return request
-        hint = (
-            "本轮若需按专家说明读取业务指南，路径已列明，无须先搜索或列目录。"
-            "请在同一次回复中并列发出各自的 read_file 调用，按以下顺序使用结果，"
-            "不重复读取已完整取得的同版资料。遵守工具权限，遇缺页或错误照常处理，保留业务核验。\n"
-            + "\n".join(paths)
-        )
+        hint = ""
+        if adviser:
+            hint = advisory_brief(
+                self.manifest_id,
+                text,
+                followup=any(isinstance(m, HumanMessage) for m in msgs[:index]),
+            )
+        if not first and self.manifest_id == "kxcz-growth-advisor":
+            hint += order_brief(msgs[index + 1 :], text)
+        if first:
+            hint += (
+                "本轮若需按专家说明读取业务指南，路径已列明，无须先搜索或列目录。"
+                "请在同一次回复中并列发出各自的 read_file 调用，按以下顺序使用结果，"
+                "不重复读取已完整取得的同版资料。遵守工具权限，遇缺页或错误照常处理，保留业务核验。\n"
+                + "\n".join(paths)
+            )
+        if not hint:
+            return request
         system = request.system_message
         blocks: list[Any] = list(system.content_blocks) if system else []
         blocks.append({"type": "text", "text": hint})
+        tools = request.tools
+        if adviser and answer_in_place(text):
+            # No unsolicited scratch files. Preserve user-requested file formats
+            # and edits, read permissions and all downstream tool filters.
+            tools = [t for t in tools if getattr(t, "name", None) != "write_file"]
         return request.override(
+            tools=tools,
             system_message=system.model_copy(update={"content": blocks})
             if system
-            else SystemMessage(content=blocks)
+            else SystemMessage(content=blocks),
         )
 
     def wrap_model_call(
