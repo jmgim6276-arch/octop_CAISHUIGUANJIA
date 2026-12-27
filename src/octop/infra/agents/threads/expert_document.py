@@ -18,6 +18,7 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from markdown_it import MarkdownIt
 from markdown_it.rules_block.table import escapedSplit
+from markdown_it.rules_inline import StateInline
 from markdown_it.tree import SyntaxTreeNode as Node
 
 from octop.infra.agents.threads.reading import READING_POLICY
@@ -69,6 +70,23 @@ th{color:white;background:#403b3a}th strong{color:inherit}tbody tr:nth-child(eve
 """
 
 
+_CELL_BREAK = re.compile(r"<br[ \t]*/?>", re.IGNORECASE)
+
+
+def _cell_break(state: StateInline, silent: bool) -> bool:
+    # Only a bare line break in a table cell. Markdown escapes, code spans,
+    # and entity references still go through the regular inline rules.
+    if state.src[state.pos] != "<" or not state.env.get("in_cell"):
+        return False
+    match = _CELL_BREAK.match(state.src, state.pos, state.posMax)
+    if not match:
+        return False
+    if not silent:
+        state.push("hardbreak", "br", 0)
+    state.pos = match.end()
+    return True
+
+
 def _parse(title: str, text: str) -> list[Node]:
     if not title.strip() or not text.strip() or _INVALID.search(title) or _INVALID.search(text):
         raise ValueError("Invalid expert document text")
@@ -80,17 +98,22 @@ def _parse(title: str, text: str) -> list[Node]:
     parser.enable(["table", "strikethrough"]).disable(["link", "image", "autolink", "reference"])
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     tokens = parser.parse(text)
+    parser.inline.ruler.before("escape", "cell_break", _cell_break)
     # CommonMark leaves both markers literal when a bold sentence ends in
     # punctuation directly before Chinese prose. Do not rewrite code or quotes.
-    for token in tokens:
-        if token.type == "inline" and token.content.startswith("**"):
+    for idx, token in enumerate(tokens):
+        if token.type != "inline":
+            continue
+        in_cell = idx > 0 and tokens[idx - 1].type in {"td_open", "th_open"}
+        spaced = token.content
+        if token.content.startswith("**"):
             spaced = re.sub(
                 r"^(\*\*[^*\x60\n]{1,300}[。！？；：]\*\*)(?=[一-鿿])",
                 r"\1 ",
                 token.content,
             )
-            if spaced != token.content:
-                token.children = parser.parseInline(spaced)[0].children
+        if spaced != token.content or (in_cell and _CELL_BREAK.search(spaced)):
+            token.children = parser.parseInline(spaced, {"in_cell": in_cell})[0].children
     tree = Node(tokens)
     cells = 0
     for count, node in enumerate(tree.walk(include_self=False)):

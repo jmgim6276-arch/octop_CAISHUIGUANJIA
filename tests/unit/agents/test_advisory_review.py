@@ -112,3 +112,24 @@ def test_skip_incomplete_conflicting_or_alternative_requests(question):
     draft = "计算结果\n只能放弃，实际节省不足4小时即转负，单位成本相同。"
     assert not is_advisory_question(question)
     assert review_advisory(question, draft) == draft
+
+
+def test_no_other_payment_records_is_not_a_denial_of_the_transfer():
+    from octop.infra.agents.threads.advisory_review import refund_update, settlement_note
+
+    base = "申请额二十万，出纳补充，十八万中有三万是前月申请，"
+    end = "。能说多少没退？只更新判断和最该核的一笔。"
+    for missing in ("没给别的付款渠道记录", "未提供其他支付渠道明细", "没有出示其他出款渠道凭证"):
+        q = base + missing + end
+        assert "150000待匹配" in settlement_note(q, refund=True)
+        assert "50000元只待解释" in refund_update(q)
+        for negative in (
+            "并未实际付款",
+            "没有转出",
+            "未完成支付",
+            "尚未实际打款",
+            "出纳未给客户付款",
+        ):
+            denied = base + missing + "，" + negative + end
+            assert not settlement_note(denied, refund=True)
+            assert not refund_update(denied)

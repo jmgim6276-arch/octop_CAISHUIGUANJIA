@@ -308,3 +308,64 @@ def test_same_turn_repeat_calculation_must_be_complete_and_identical():
         [again, b.model_copy(update={"content": c.text})],
     ):
         assert not order_brief([first, a, *tail])
+
+
+def test_local_checklist_cannot_invalidate_a_paired_calculation_or_mask_other_actions():
+    from octop.infra.agents.threads.answer_lead import business_reply_text
+
+    args = {
+        "units": 7,
+        "work_rate": 160,
+        "work_hours": 5,
+        "review_rate": 180,
+        "review_hours": 3,
+        "price": 2100,
+        "review_pool": 12,
+        "completed": 0,
+        "other_cost": 150,
+    }
+    name = "check_order_capacity"
+    values = OrderCapacity.model_validate(args).compute()
+    calc = AIMessage("", tool_calls=[{"name": name, "args": args, "id": "a"}])
+    result = ToolMessage(json.dumps(values), name=name, tool_call_id="a")
+    human = HumanMessage("这批该怎么接？")
+
+    def plan(tool="write_todos", key="c"):
+        return AIMessage(
+            "",
+            tool_calls=[
+                {
+                    "name": tool,
+                    "args": {"todos": [{"content": "核算工时", "status": "completed"}]},
+                    "id": key,
+                }
+            ],
+        )
+
+    done = ToolMessage("ok", name="write_todos", tool_call_id="c")
+    draft = AIMessage("可以把所有单子都接下来。")
+    official = business_reply_text([human, calc, result], draft)
+    assert "最多排4单" in official and "余610元" in official
+    guide = ToolMessage("ok", name="read_file", tool_call_id="b")
+    assert business_reply_text([human, calc, result, guide, plan(), done], draft) == official
+    assert business_reply_text([human, plan(), done, calc, result], draft) == official
+    for tail in (
+        [done],
+        [plan(), done, done],
+        [plan(), guide],
+        [plan(key="x"), done],
+        [plan(), done.model_copy(update={"status": "error"})],
+        [
+            plan(),
+            done.model_copy(update={"artifact": {"kxcz_deliverables": [{"kind": "created"}]}}),
+        ],
+        [plan("write_file"), done],
+        [plan(), done, HumanMessage("换客户。"), guide],
+    ):
+        assert business_reply_text([human, calc, result, *tail], draft) == draft.text
+    assert (
+        business_reply_text(
+            [HumanMessage("请写待办，这批该怎么接？"), calc, result, plan(), done], draft
+        )
+        == draft.text
+    )

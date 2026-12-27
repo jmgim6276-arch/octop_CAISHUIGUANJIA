@@ -66,6 +66,26 @@ def test_expert_document_same_body_native_word_and_reading_page() -> None:
         assert row.cells[1].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.RIGHT
 
 
+def test_cell_breaks_match_in_both_documents_without_enabling_html() -> None:
+    doc, web = render_expert_document(
+        "沟通话术",
+        r"""正文里的 <br> 保持原样。
+
+| 对象 | 话术 |
+| --- | --- |
+| 主管 | 第一句<br>第二句<BR />第三句<br/>第四句 |
+| 示例 | `<br>`、\<br>、&lt;br&gt;、<br onclick="x"> |
+""",
+    )
+    page = html.fromstring(web.decode())
+    word = Document(BytesIO(doc))
+    assert word.tables[0].cell(1, 1).text == "第一句\n第二句\n第三句\n第四句"
+    assert word.tables[0].cell(2, 1).text == '<br>、<br>、<br>、<br onclick="x">'
+    assert len(page.xpath("//td/br")) == 3
+    assert not page.xpath("//*[@onclick] | //p/br")
+    assert "正文里的 <br> 保持原样" in page.text_content()
+
+
 def test_expert_document_never_fetch_or_run_untrusted_markup() -> None:
     title = '</title><script>alert("变更")</script>'
     text = """<img alt="金额" src="https://example.invalid/image.png" onerror="alert(1)">

@@ -6,6 +6,8 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
+from langchain_core.messages import HumanMessage
+
 from octop.infra.agents.threads.advisory_copy import checked_copy, copy_request
 from octop.infra.agents.threads.answer_lead import (
     review_generated_answer,
@@ -20,6 +22,7 @@ from octop.infra.agents.threads.document_language import (
     visible_prose,
 )
 from octop.infra.agents.threads.manuscript import public_manuscripts
+from octop.infra.agents.threads.user_request import plain_text_task, user_request_text
 
 # Detect even a single letter: providers routinely split a word across many deltas.
 # This is only a buffering decision; the full prose policy preserves literal data.
@@ -28,6 +31,42 @@ _SUSPECT = re.compile(
 )
 _UNCONFIRMED = re.compile(r"[A-Za-z][a-z]{2,}(?:[ \t.,;:!?'-]+[A-Za-z]+)*[ \t.!?]*")
 _UNAVAILABLE = "这段回复未能整理为中文，请重试。"
+_MISSING_FINAL = "未收到最终答复，请重试。"
+
+
+def _await_copy(messages: object) -> bool:
+    """The gateway sends a bare user dict without the graph's customer history.
+
+    Use the current text only to decide whether to wait; never rewrite a reply
+    from this incomplete context. The model update has the full turn and tools.
+    """
+    last = messages[-1] if isinstance(messages, (list, tuple)) and messages else messages
+    if isinstance(last, dict):
+        if last.get("role") != "user" or not isinstance(last.get("content"), str):
+            return False
+        for meta in (last, last.get("additional_kwargs", {}), last.get("metadata", {})):
+            if (
+                not isinstance(meta, dict)
+                or meta.get("octop_inbound_attachments")
+                or meta.get("attachments")
+                or meta.get("octop_composer_context")
+                or meta.get("lc_source") == "summarization"
+            ):
+                return False
+        last = HumanMessage(last["content"])
+        if copy_request([last]):
+            return True
+    if not isinstance(last, HumanMessage):
+        return False
+    q = user_request_text(last)
+    return plain_text_task(last, q) and bool(
+        re.search(r"(?:最后一[问步]|收口|收尾).{0,12}(?:一句|压缩)", q)
+        or ("不能带走" in q and "验收" in q and re.search("进场|现场核", q))
+        or (
+            re.search(r"(?:两|2)张.{0,10}表", q)
+            and re.search(r"[\d一二两三四五六七八九十百千]\s*[万元]", q)
+        )
+    )
 
 
 def _checked_capacity(results: Any) -> bool:
@@ -130,18 +169,26 @@ async def chinese_reply_stream(
     summary = ""
     published: list[dict[str, str]] = []
     review = review_question(messages)
-    draft_request = copy_request(messages)
-    capacity = False
-    capacity_sent = False
+    # A mixed history ending in a gateway dict must never select the previous user.
+    raw_user = isinstance(messages, (list, tuple)) and messages and isinstance(messages[-1], dict)
+    draft_request = "" if raw_user else copy_request(messages)
+    retry_needed = _await_copy(messages)
+    await_commit = retry_needed
+    committed = False
 
     def finish(final: str | None = None, *, notice: bool = True) -> dict[str, Any] | None:
-        nonlocal first, probing
+        nonlocal first, probing, retry_needed
         probing = False
         event = first
         first = None
         sent = "".join(visible)
         visible.clear()
-        if event is None or (capacity and final is None):
+        if await_commit and final is None:
+            if notice and retry_needed and not committed and not published:
+                retry_needed = False
+                return {"type": "token", "node": "model", "content": _MISSING_FINAL}
+            return None
+        if event is None:
             return None
         held = "".join(pending)
         text = final if final is not None else sent + held
@@ -177,9 +224,8 @@ async def chinese_reply_stream(
         if kind == "token":
             content = chunk.get("content")
             if isinstance(content, str) and content:
-                if capacity:
-                    # Only retain the token envelope. An interrupted calculation
-                    # must never fall back to the model's unverified numbers.
+                if await_commit:
+                    # An interrupted turn must not fall back to a speculative draft.
                     if first is None:
                         first = chunk
                     continue
@@ -212,9 +258,9 @@ async def chinese_reply_stream(
                     continue
                 visible.append(content)
         elif kind in ("state_update", "state_snapshot"):
-            if capacity:
+            if await_commit:
                 if (
-                    not capacity_sent
+                    not committed
                     and kind == "state_update"
                     and chunk.get("node", "model") == "model"
                 ):
@@ -223,7 +269,7 @@ async def chinese_reply_stream(
                         first = first or {"type": "token", "node": "model"}
                         if tail := finish(final):
                             yield tail
-                            capacity_sent = True
+                            committed = True
             elif first is not None or visible:
                 final = _assistant_text(chunk.get("data"))
                 if final is not None and (tail := finish(final)):
@@ -231,16 +277,28 @@ async def chinese_reply_stream(
             if kind == "state_update" and (new := _new_manuscript(chunk.get("data"))):
                 published = new
                 chunk = {**chunk, "kxcz_deliverables": published}
-        elif kind in ("error", "hitl_required", "tool_call_chunk", "tool_result", "done"):
+        elif kind in (
+            "error",
+            "hitl_required",
+            "approval_required",
+            "interrupt",
+            "tool_call_chunk",
+            "tool_result",
+            "done",
+        ):
             # Never replace an error or an approval card with a second message.
+            if kind in ("error", "hitl_required", "approval_required", "interrupt"):
+                retry_needed = False
             if tail := finish(notice=kind == "done"):
                 yield tail
+            if kind == "done":
+                retry_needed = False
             if kind == "done" and published:
                 chunk = {**chunk, "kxcz_deliverables": published}
             published = []
             if kind == "tool_result":
                 results = chunk.get("messages")
-                capacity = capacity or _checked_capacity(results)
+                await_commit = await_commit or _checked_capacity(results)
                 review = ""
                 summary = (
                     sales_summary(results[-1]) if isinstance(results, list) and results else ""

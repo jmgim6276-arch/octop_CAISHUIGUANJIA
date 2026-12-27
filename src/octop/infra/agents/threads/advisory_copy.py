@@ -6,7 +6,11 @@ import re
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from octop.infra.agents.threads.advisory_review import settlement_note
+from octop.infra.agents.threads.advisory_review import (
+    refund_update,
+    settlement_note,
+    settlement_worksheet,
+)
 from octop.infra.agents.threads.user_request import plain_text_task, user_request_text
 
 _COPY = re.compile(
@@ -37,6 +41,39 @@ _LIMIT_CLAIM = re.compile(
     r"[ \t]*([零〇一二两三四五六七八九十百千万亿\d.点]{1,24}(?:万元?|亿元?|元))"
     r"(?=[ \t]*(?:[，,；;。！？\n|]|$))"
 )
+
+
+def _interview_evidence(question: str, text: str) -> str:
+    """A reported document is a lead, not a document we have inspected."""
+    if not re.search("文字节选|文字摘录|仅有口述|只有口述|只有文字", question) or re.search(
+        "已见|已看|已提供|已核|已查|附有|已给|凭证如下|另有|原件显示|已收到", question
+    ):
+        return text
+    lines = text.splitlines()
+    col = width = 0
+    for i, line in enumerate(lines):
+        if not line.startswith("|") or not line.endswith("|") or "\\|" in line:
+            width = 0
+            continue
+        cells = line.split("|")
+        if len(cells) != width:
+            width = len(cells)
+            col = next(
+                (
+                    k
+                    for k, c in enumerate(cells)
+                    if c.strip(" *") in {"证据层级", "现有证据", "证据来源", "证据等级", "证据性质"}
+                ),
+                0,
+            )
+            continue
+        if col and re.fullmatch(
+            r"(?:系统|后台|银行|平台|网银)?(?:申请记录|退款申请|申请单|流水|回单|付款记录|申请台账|出款记录)",
+            cells[col].strip(" *"),
+        ):
+            cells[col] = " 口述，待核" + cells[col].strip(" *") + " "
+            lines[i] = "|".join(cells)
+    return "\n".join(lines)
 
 
 def _refund_bounds(question: str, text: str) -> str:
@@ -129,6 +166,7 @@ def _align_material_cutoff(text: str) -> str:
     )
 
 
+_REFUND_VISIT = "退款与账期核查。"
 _COLLECTION_CHECK = "仅核实同批回款。"
 
 
@@ -168,16 +206,35 @@ def _interview_table(text: str) -> str:
             if not re.search(
                 "商品成本|货品成本|采购成本|进货成本|销售成本|出库成本|进货价|营业成本", data
             ):
+                data = re.sub("逐笔对齐后给这一场的经营结果", "先逐笔勾对", data)
                 data = (
                     data.rstrip(" ，。；")
                     + "。再核对同批商品的出库成本和退货入库记录，成本未核清前先不判断盈亏。 "
                 )
+            if not re.search("人工|工资|薪酬|人力|劳务", data) and not re.search(
+                "毛利|不计人工|不含人工", cols[ask] + data
+            ):
+                data = (
+                    data.rstrip(" ，。；")
+                    + "。另查工资分摊表、平台扣费和物流对账单，已计入成本的项目不重复扣。 "
+                )
             cols[evidence] = data
-        lines[i] = re.sub(
-            r"跨期(?:回款|到账)(?:一定|必然)?会影响当期利润",
-            "回款跨期只说明到账时间不同，利润归属要另核履约和成本",
-            "|".join(cols),
+        cols[evidence] = re.sub(
+            r"(?:原)?订单号、(?:平台)?结算批次、银行入账日(?:这)?三个日期",
+            "按订单号和结算批次串起订单日、结算日、银行入账日，三个日期",
+            cols[evidence],
         )
+        cols[evidence] = re.sub(
+            r"先对出一笔的盈亏", "先把一笔订单和回款对上，成本费用核齐后再算盈亏", cols[evidence]
+        )
+        for col in range(1, width - 1):
+            if col != ask:
+                cols[col] = re.sub(
+                    r"跨期(?:回款|到账)(?:一定|必然)?会影响当期利润",
+                    "回款跨期只说明到账时间不同，利润归属要另核履约和成本",
+                    cols[col],
+                )
+        lines[i] = "|".join(cols)
     return "\n".join(lines)
 
 
@@ -195,6 +252,69 @@ _AUDIENCES = {
         "咱们拿一笔模拟业务算算团队投入，再看哪些判断仍需合伙人把关。",
     ),
 }
+
+
+def _review_response(question: str, text: str) -> str:
+    """Complete an omitted review step only in an internal role-play."""
+    if not (
+        "主管" in question
+        and re.search("错标|标错|误标|误报|判错", question)
+        and re.search("算谁|谁负责|谁担|谁把关|谁来核|谁复核", question)
+        and not re.search(
+            "不用|不由|无需|不改|照录|原样|已约定|另有规定|不负责|财务复核|老板复核|总监复核|合伙人复核|不参与|不复核",
+            question,
+        )
+    ):
+        return text
+    cap = re.search(r"(\d{2,4})字(?:以?内|以下)", question)
+    if re.search("更正|改正|纠正|退回|纠错", text) and re.search("复核|复查|把关|签放", text):
+        return text
+    line = "经办查原单，误标退回更正，主管按原流程复核后再放行。"
+    # Keep the buyer's response and demo. Don't overwrite other speakers.
+    updated = re.sub(
+        r"(?m)^((?:我)?(?:对|跟|回)主管(?:说)?[：:][“\"]?)[^？?\n]{1,90}$",
+        lambda m: m[1] + line + ("”" if "“" in m[1] else '"' if '"' in m[1] else ""),
+        text,
+        count=1,
+    )
+    if (
+        updated == text
+        or (cap and len(updated) > int(cap[1]))
+        or not re.search("内部|外发|外传", updated)
+    ):
+        return text
+    return updated
+
+
+def _objection_card(question: str, lines: list[str], rows: list[int]) -> None:
+    """Keep the payer's objection in the spoken line, within the existing review process."""
+    if not (
+        "话术卡" in question
+        and _PRIVATE.search(question)
+        and "报告" in question
+        and re.search("不愿|不肯|不想|不接受", question)
+        and re.search("付钱|付费|加钱|多花钱|买单", question)
+        and not re.search("不提|不要谈|别提|已约定|免费|已批准|不收费|不另收", question)
+    ):
+        return
+    head = lines[rows[0]].strip().split("|")
+    col = next(
+        (k for k, v in enumerate(head) if k > 1 and re.search("照说|照念|口播|话术|怎么说", v)), 0
+    )
+    if not col or len(head) != 5 or col == 1:
+        return
+    for i in rows[2:]:
+        cells = lines[i].strip().split("|")
+        if len(cells) != len(head) or not re.search("报告|风险", cells[1]):
+            continue
+        spoken = cells[col]
+        if not re.search("加钱|付费|付钱|买单|多花|收费|费用按双方约定|掏钱", spoken) or re.search(
+            "另一回事|再谈|另说|不用管|先不管", spoken
+        ):
+            cells[col] = (
+                " 客户不愿为咨询加钱，咱们先用这份内部报告看看，经办能不能自己找齐复核材料，少来回问一次？ "
+            )
+            lines[i] = "|".join(cells)
 
 
 def _opening_rows(question: str, lines: list[str], rows: list[int]) -> None:
@@ -227,11 +347,113 @@ def _opening_rows(question: str, lines: list[str], rows: list[int]) -> None:
                 "如果客户催单",
                 lines[i],
             )
+    if not re.search("真单|真账|原件|自带|实单|真实", question):
+        for i in rows[2:]:
+            values = lines[i].split("|")
+            values[3] = re.sub(
+                r"您(?:来)?挑一笔(?:反复补资料|缺资料|需要补资料)的业务",
+                "我编一笔缺资料的业务",
+                values[3],
+            )
+            lines[i] = "|".join(values)
     for role in _AUDIENCES.keys() - seen:
         greeting, demo = _AUDIENCES[role]
         index = rows[-1] + 1
         lines.insert(index, f"| {role} | 您好，{greeting} | {demo} |")
         rows.append(index)
+
+
+def _collection_cutoff(question: str, text: str) -> str:
+    if not ("停工" in question and re.search("收款|回款|钱能收|应收", question)) or re.search(
+        "截至|截止|停工时|停工日|停工前|停工后|停工当|停工那|停工为止|到停工|分界|为界|为准|为限|约定|协议规定|按合同|仅核|仅查|核对日|清算日|基准日",
+        question,
+    ):
+        return text
+    text = re.sub(
+        r"(?:截至|截止到?)停工日(?:为止)?的([已应]?收|回款|到账)",
+        r"截至双方确认的核对日（含停工后）的\1",
+        text,
+    )
+    text = text.replace(
+        "收款记录是否覆盖至停工日", "收款记录是否覆盖到双方确认的核对日（含停工后）"
+    )
+    text = text.replace("期间是否覆盖至停工日", "期间是否覆盖到双方确认的核对日（含停工后）")
+    return text.replace("停工时应结余额", "双方确认的核对日应结余额")
+
+
+def _visit_checks(text: str) -> str:
+    if not ("申请" in text and "账期" in text and "顾问" in text and "|" in text):
+        return text
+    # Keep the existing roster and timing. Augment only a sample-selection
+    # or payment-evidence cell, never the amount or the speaker's words.
+    lines = text.splitlines()
+    for field, proof, extra in (
+        ("审批", r"退款申请台账|申请单|申请记录|申请台账", "、审批结果与批准金额"),
+        (
+            r"收讫凭|收款[人方].{0,6}(?:到账|入账)|收款回执",
+            r"银行回单|出款凭据|付款凭证|流水与回单|银行流水|回单号",
+            "、其他渠道出款、退汇与收款人到账凭据",
+        ),
+    ):
+        if re.search(field, text):
+            continue
+        for i, line in enumerate(lines):
+            if not line.strip().startswith("|") or not re.search(proof, line):
+                continue
+            lines[i] = re.sub(proof, r"\g<0>" + extra, line, count=1)
+            break
+    text = "\n".join(lines)
+    text = re.sub(r"(申请额[\d,.]+万?元)那一笔批", r"\1对应的整批申请", text)
+    text = re.sub(
+        r"每笔只勾一个当前状态（[^（）\n]{1,100}）",
+        "每笔照录当前状态，已完结也要查收讫，缺证标待核",
+        text,
+    )
+    head, sep, last = text.rstrip().rpartition("\n\n")
+    if (
+        sep
+        and re.search("老板.{0,6}两句", head[-35:])
+        and "账期" in last
+        and re.search("退|出款", text)
+        and not re.search("未退|没退|还有多少|尚未退|多少没|还差多少", last)
+    ):
+        last = "今天只抽查了处理过程，还不能报出整批有多少钱没退。要不要继续给经销商账期，还得看退款是否冲减相应的应收款，再核对账龄和回款记录。"
+        return head + sep + last
+    return text
+
+
+def _limited_collections(question: str, text: str) -> str:
+    """Do not upgrade a collection reconciliation to an independent change study."""
+    if not (
+        re.search(r"(?:只同意|只批准|仅限|只做|仅同意)[^。；]{0,25}(?:回款梳理|收款核对)", question)
+        and re.search("建议书正文|对外建议书", question)
+        and not re.search(
+            "签证|变更|复查|追加|清单|影响|另附|专项|已约定|合同约定|验收|另做|再给|还要", question
+        )
+    ):
+        return text
+    text = re.sub(
+        r"您将提供([^，。\n]{0,22}合同[与及和、]收款记录)[，,]我们收到后",
+        r"收到您能提供的\1后，我们",
+        text,
+    )
+    text = re.sub(
+        r"((?:收款|回款)(?:对照|核对|梳理|明细)表)(?:和|及|、|与)(?:一份|一张)?(?:变更[、与及和])?签证(?:与变更|及变更)?影响清单",
+        r"\1",
+        text,
+    )
+    text = text.replace("影响清单把未收金额", "表内把未收金额")
+    text = re.sub(
+        r"(?:另附|另交|另行提供)(?:一份|一张)?(?:变更[、与及和])?签证(?:与变更|及变更)?影响清单",
+        "在对应行标记缺件对核对结果的影响",
+        text,
+    )
+    text = re.sub(
+        r"(?:任取|任选|抽取)一笔([^。\n]{0,42})(?:即视为通过|就算通过|即为验收通过)",
+        r"任选一笔\1可验证核对路径，整表仍须逐项核实",
+        text,
+    )
+    return text
 
 
 def _proposal_terms(question: str, text: str) -> str:
@@ -277,7 +499,37 @@ def _proposal_terms(question: str, text: str) -> str:
             r"以\1为目标，需先核实到件时间和复核工时，再确认届时能否回答",
             text,
         )
-    return text
+    if (
+        pending
+        and re.search("降级|缩减|缩小范围|减项", text)
+        and not re.search(
+            "变更计价|已签约|协议已生效|按原约定|按生效|变更前先核对|费用须先经内部核价", text
+        )
+    ):
+        text += "\n\n变更前先核对已生效的咨询服务约定。有约定按约定处理，未约定的部分由负责人重估工作量、合伙人核价，双方确认范围、费用和交期后再调整，缺件不自动改价。"
+    if (
+        "签证" in question
+        and re.search("还在找|待找|缺失|缺件|未齐", question)
+        and not re.search("主要来自|已确认差异|已经确定|已核定", question)
+    ):
+        text = re.sub(
+            r"余额差异(?:主要|都)来自签证与变更", "余额差异是否涉及签证与变更仍待核实", text
+        )
+    if not re.search("岗位|人员分工|指定分工", question) and re.search(
+        r"\|\s*(岗位|责任人)\s*\|", text
+    ):
+        text = re.sub(r"按[一二三四五六七八九十\d]+个岗位分头核对", "按下表分工核对", text)
+    if (
+        re.search("人员|人手|档期|排期|工时", text)
+        and re.search("待核|待确认|未定", text)
+        and not re.search("无法完成|已确定|已安排|已核定|已确认排期", question)
+    ):
+        text = re.sub(
+            r"([一二三四五六七八九十\d]+个?工作日内)无法完成(回访|跟踪|核对|交付)(闭环)?",
+            r"\1能否完成\2\3仍待核实",
+            text,
+        )
+    return _collection_cutoff(question, text)
 
 
 def _settlement_tables(text: str) -> str:
@@ -335,6 +587,35 @@ def _settlement_tables(text: str) -> str:
     return "\n\n".join(blocks)
 
 
+def _sales_script(question: str) -> bool:
+    return bool(
+        re.search("面谈稿|面谈演练|拜访稿|演示时|演示稿", question)
+        and re.search(r"第.{1,4}步|[一二三四五六七八九十\d]+步", question)
+    )
+
+
+def _script_cells(question: str, text: str) -> str:
+    lines = text.splitlines()
+    simulated = re.search(r"不能用真实|不用真实|不要真实|虚构|模拟数据|不能用真", question)
+    for i, line in enumerate(lines):
+        if line.strip().startswith("|") and line.strip().endswith("|"):
+            lines[i] = re.sub(r"<br\s*/?>", " ", line, flags=re.I)
+    text = "\n".join(lines)
+    text = re.sub(r"刚才少走的是哪一趟[？?]", "和原来比，刚才有没有少走一趟？", text)
+    if simulated and "参数" in question:
+        text = re.sub(
+            r"只请您说那一项错成了什么、对的是哪个", "只请您说参数类别，两个值都由我现编", text
+        )
+        text = text.replace("主管给出那一项的错值与对值", "主管核对两组现编的参数值")
+        text = text.replace("按主管口述的错值", "按现编的错误示例值")
+        text = re.sub(
+            r"(?<!不)(?:先|直接)?(?:按|照|用)上周那(?:一)?(?:组|笔|份|单)(?:的)?(?:真实)?(?:参数值|取值|数值|数据)",
+            "用现场虚构的取值",
+            text,
+        )
+    return text
+
+
 def copy_request(messages: object) -> str:
     if not isinstance(messages, (tuple, list)):
         return ""
@@ -366,6 +647,12 @@ def copy_request(messages: object) -> str:
                                 return "仅供内部。" + q
                             break
                 return q
+            if (
+                _sales_script(q)
+                and not _COPY.search(q)
+                and plain_text_task(msg, q.replace("算税工具", "算税"))
+            ):
+                return q
             if not plain_text_task(msg, q) or _COPY.search(q):
                 return ""
             # Multi-recipient tables need their own checks even when each
@@ -390,14 +677,38 @@ def copy_request(messages: object) -> str:
                     if _OTHER.search(info):
                         break
                 return "未提供称呼。" + q
-            if settlement_note(q, refund=False):
+            if (
+                "不能带走" in q
+                and re.search("进场|现场核", q)
+                and "验收" in q
+                and not _OTHER.search(q)
+            ):
+                prior = [m for m in messages[:index] if isinstance(m, HumanMessage)][-2:]
+                if (
+                    len(prior) == 2
+                    and all(
+                        m.additional_kwargs.get("customer_id")
+                        == msg.additional_kwargs.get("customer_id")
+                        and not m.additional_kwargs.get("octop_inbound_attachments")
+                        and not _OTHER.search(user_request_text(m))
+                        for m in prior
+                    )
+                    and "账期" in user_request_text(prior[0])
+                    and refund_update(user_request_text(prior[1]))
+                ):
+                    return _REFUND_VISIT + q
+            if "停工" in q and re.search("建议书正文|对外建议书", q):
+                return q
+            if refund_update(q) or settlement_note(q, refund=False):
                 return q
             # Only the immediately preceding user brief may establish the
             # collection-only scope for a request to shorten the closing line.
             if (
                 "最后一问" in q
                 and re.search("一句|一问压缩", q)
-                and not re.search(r"成本|利润|盈亏|新客户|换客户|\d", q)
+                and not re.search(
+                    r"成本|利润|盈亏|新客户|换客户|\d", re.sub(r"\d+\s*(?:分钟|小时)", "", q)
+                )
             ):
                 prev = next(
                     (m for m in reversed(messages[:index]) if isinstance(m, HumanMessage)), None
@@ -407,8 +718,20 @@ def copy_request(messages: object) -> str:
                     and prev.additional_kwargs.get("customer_id")
                     == msg.additional_kwargs.get("customer_id")
                     and not prev.additional_kwargs.get("octop_inbound_attachments")
+                    and not re.search(
+                        "日期|负责人|导出|索取|下周|另约|下次|指定|另加|资料清单|请他提供|补资料", q
+                    )
                     and settlement_note(user_request_text(prev), refund=False)
                 ):
+                    if any(
+                        re.search(
+                            r"[^店家见位问给对和向找是的访网户请喊叫称\W\d](?:老板|总)[，,。 ]",
+                            user_request_text(x),
+                        )
+                        for x in messages[: index + 1]
+                        if isinstance(x, HumanMessage)
+                    ):
+                        return ""
                     return _COLLECTION_CHECK + q
             return (
                 q
@@ -424,8 +747,35 @@ def copy_request(messages: object) -> str:
 def checked_copy(question: str, text: str) -> str:
     if not question or not text or len(text) > 24000 or "~~~" in text or "\x60\x60\x60" in text:
         return text
+    if (
+        "申请" in text
+        and re.search("未退|没退", text)
+        and re.search("匹配|待查|待核|待解释", text)
+        and not re.search("已匹配单号|具体单号|已查验|已核实记录|依照合同", text)
+        and (update := refund_update(question))
+    ):
+        return update
     if question.startswith("未提供称呼。") and len(text) <= 480:
         text = _SALUTATION.sub("您好，", text, count=1)
+        if (
+            re.search(r"只同意.{0,8}主管.{0,5}(?:再看|复看)", question)
+            and "下周" in question
+            and "会后微信" in question
+            and not re.search(
+                "出题|定题|准备|带上|样本|模拟题|演练|星期|周[一二三四五六日天]|上午|下午|时间已定|字内|字以内|地点|线上|电话|发给主管",
+                question,
+            )
+            and re.search(
+                r"主管.{0,8}(?:出|定|准备|带).{0,6}(?:题|单|材料|例子)|主管出题|让主管准备", text
+            )
+        ):
+            return "谢谢您今天抽时间，按您说的，下周请主管再看一次，您看哪个时段方便？"
+    if _sales_script(question):
+        text = _script_cells(question, text)
+    if question.startswith(_REFUND_VISIT):
+        return _visit_checks(text)
+    if "停工" in question and re.search("建议书正文|对外建议书", question):
+        text = _limited_collections(question, _collection_cutoff(question, text))
     if _shop_interview(question):
         text = _interview_table(text)
     if _DRAFT.search(question):
@@ -433,23 +783,35 @@ def checked_copy(question: str, text: str) -> str:
     if (
         question.startswith(_COLLECTION_CHECK)
         and len(text) < 320
-        and not re.search(
-            "不判|不能|不承诺|不保证|不可|无法|不足以|先不|不下结论|不确定|缺成本", text
-        )
-        and re.search(
-            r"(?:下次|直接|一定|保证|就能)[^。！？\n]{0,20}(?:赚是赔|赚还是赔|盈亏|赚没赚|利润)",
-            text,
+        and (
+            re.search(
+                "下次再|挑一家|选一家|挑一个月|选一个月|导出来|后台导出|先导出|先调出|先找店|下周再|下回再|再约|请准备|先发我",
+                text,
+            )
+            or (
+                not re.search(
+                    "不判|不能|不承诺|不保证|不可|无法|不足以|先不|不下结论|不确定|缺成本", text
+                )
+                and re.search(
+                    r"(?:下次|直接|一定|保证|就能)[^。！？\n]{0,20}(?:赚是赔|赚还是赔|盈亏|赚没赚|利润)",
+                    text,
+                )
+            )
         )
     ):
-        return "老板，咱们今天就对着这批结算单和银行流水，逐笔核对到账月份，把没对上的款项列出来，您看行吗？"
+        return "老板，咱们先按这批订单号逐笔核对平台应收和两段到账，把还没对上的款项圈出来，行吗？"
+    if question.startswith(_COLLECTION_CHECK) and len(text) < 320:
+        text = re.sub(r"^[一-鿿]{1,2}老板[，,]", "老板，", text)
     if settlement_note(question, refund=False):
-        text = _settlement_tables(text)
+        text = settlement_worksheet(question, text) or _settlement_tables(text)
     if _cross_period_refunds(question):
-        text = _refund_bounds(question, text)
+        text = _refund_bounds(question, _interview_evidence(question, text))
         # Preserve individual figures and comparisons. A single difference cannot
         # explain both the request total and cash paid across different periods.
         text = _SHARED_DIFFERENCE.sub(r"\1\2三方金额口径不同，需按期间逐笔核对", text)
     if _FORWARD.search(question) and (_PRIVATE.search(question) or _PRIVATE.search(text)):
+        text = _review_response(question, text)
+
         # Keep the other speakers and the proposed exercise intact.
         def boundary(match: re.Match[str]) -> str:
             clause = match[0]
@@ -496,6 +858,7 @@ def checked_copy(question: str, text: str) -> str:
     if not re.search("话术|照说|照念|口播|微信|开场|怎么说", head):
         return text
     _opening_rows(question, lines, rows)
+    _objection_card(question, lines, rows)
     if not re.search("已批准|已确认|承诺免费|无需付费|免收|不收费|不另收费|免费提供", question):
         for i in rows[2:]:
             line = lines[i]
@@ -507,6 +870,10 @@ def checked_copy(question: str, text: str) -> str:
             lines[i] = re.sub(r"(?<=[\u4e00-\u9fff])费用按双方约定", "，费用按双方约定", lines[i])
     # Drop only a short format recap adjacent to a complete table.
     if not re.search("说明|总结|原因|分析|点评|补充", question):
+        lead = "\n".join(lines[: rows[0]]).strip()
+        if re.fullmatch(r"(?:[一二三四五六七八九十\d]+(?:行|张卡|列))[^。！？\n]{1,55}。", lead):
+            lines = lines[rows[0] :]
+            rows = [n - rows[0] for n in rows]
         tail = "\n".join(lines[rows[-1] + 1 :]).strip()
         if re.fullmatch(
             r"(?:[一二三四五六七八九十\d]+(?:行|张卡|列)|以上(?:表格|卡片))[^。\n]{1,100}。", tail

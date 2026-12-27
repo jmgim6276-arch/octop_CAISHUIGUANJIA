@@ -7,11 +7,11 @@ per-turn tool filters *after* host middleware and owns approval and execution.
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from octop_harness.middleware.runtime import runtime_config
 
 from octop.infra.agents.threads.advisory_turn import advisory_brief, answer_in_place, order_brief
@@ -172,6 +172,57 @@ def _visible_guide(
     return paths
 
 
+def _recovered_guides(events: Sequence[BaseMessage], paths: list[str]) -> bool:
+    """Recover only after matching, whole-file receipts for this turn's visible guides."""
+    expected = {p: p for p in paths}
+    expected.update({"/" + p: p for p in paths if not p.startswith("/")})
+    missing = set(paths)
+    seen: set[str] = set()
+    pending: dict[str, tuple[str, str]] = {}
+    failed: set[str] = set()
+    for event in events:
+        if isinstance(event, AIMessage):
+            if pending or event.invalid_tool_calls or not event.tool_calls:
+                return False
+            failed.clear()
+            for call in event.tool_calls:
+                cid = call.get("id")
+                path = call["args"].get("file_path", "")
+                if not cid or cid in seen or not isinstance(path, str):
+                    return False
+                seen.add(cid)
+                pending[cid] = call["name"], path
+            continue
+        if not isinstance(event, ToolMessage):
+            return False
+        pair = pending.pop(event.tool_call_id, None)
+        if not pair or pair[0] != event.name:
+            return False
+        if event.name != "read_file":
+            continue
+        raw = pair[1]
+        guide = expected.get(raw)
+        if event.status == "error":
+            # A misplaced COMMON.md in the skill mount can only be recovered
+            # by a successful read of the actual workspace-root guide.
+            if "COMMON.md" in expected and raw in {
+                "/.kxcz/COMMON.md",
+                paths[-1].removesuffix("SKILL.md") + "COMMON.md",
+            }:
+                guide = "COMMON.md"
+            if not guide:
+                return False
+            missing.add(guide)
+            failed.add(guide)
+        elif guide and guide not in failed:
+            header, _, body = event.text.partition("\n")
+            whole = re.fullmatch(r"@@ lines 1-([1-9]\d{0,6}) of \1 @@", header)
+            if not whole or not body.strip() or body.count("\n") + 1 != int(whole[1]):
+                return False
+            missing.discard(guide)
+    return not pending and not missing
+
+
 class ExpertGuides(AgentMiddleware[Any, Any]):
     def __init__(self, prompt: str, manifest_id: str) -> None:
         self.prompt = prompt
@@ -188,13 +239,16 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
         if not first and not (adviser and isinstance(msgs[-1], ToolMessage)):
             return request
         index = len(msgs) - 1
+        read_error = False
         while index >= 0 and not isinstance(msgs[index], HumanMessage):
             event = msgs[index]
-            if isinstance(event, ToolMessage) and (
-                event.name not in {"read_file", "ls", "glob", "check_order_capacity"}
-                or event.status != "success"
-            ):
-                return request
+            if isinstance(event, ToolMessage):
+                if event.name not in {"read_file", "ls", "glob", "check_order_capacity"}:
+                    return request
+                if event.status != "success":
+                    if event.name != "read_file":
+                        return request
+                    read_error = True
             index -= 1
         if index < 0:
             return request
@@ -230,6 +284,8 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
             paths := guide_paths(prompt, text, skills, manifest_id=self.manifest_id)
         ):
             return request
+        if read_error and not _recovered_guides(msgs[index + 1 :], paths):
+            return request
         hint = ""
         if adviser:
             hint = advisory_brief(
@@ -237,7 +293,7 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
                 text,
                 followup=any(isinstance(m, HumanMessage) for m in msgs[:index]),
             )
-        if not first and self.manifest_id == "kxcz-growth-advisor":
+        if not first and not read_error and self.manifest_id == "kxcz-growth-advisor":
             hint += order_brief(msgs[index + 1 :], text)
         if first:
             hint += (
@@ -252,7 +308,7 @@ class ExpertGuides(AgentMiddleware[Any, Any]):
         blocks: list[Any] = list(system.content_blocks) if system else []
         blocks.append({"type": "text", "text": hint})
         tools = request.tools
-        if adviser and answer_in_place(text):
+        if adviser and not read_error and answer_in_place(text):
             # No unsolicited scratch files. Preserve user-requested file formats
             # and edits, read permissions and all downstream tool filters.
             tools = [t for t in tools if getattr(t, "name", None) != "write_file"]

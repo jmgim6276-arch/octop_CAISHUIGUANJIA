@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from octop.infra.agents.threads.advisory_turn import checked_order, order_input_conflict
 from octop.infra.agents.threads.user_request import plain_text_task, user_request_text
@@ -97,6 +97,33 @@ def _schedule(v: dict[str, Any]) -> str:
     )
 
 
+def _local_plans(events: Sequence[BaseMessage]) -> bool:
+    """Allow only paired private checklist updates alongside a checked calculation."""
+    calls: set[str] = set()
+    receipts: set[str] = set()
+    for msg in events:
+        if isinstance(msg, AIMessage):
+            if msg.invalid_tool_calls:
+                return False
+            for call in msg.tool_calls:
+                cid = call.get("id")
+                if call["name"] == "write_todos":
+                    if not cid or cid in calls or not isinstance(call["args"].get("todos"), list):
+                        return False
+                    calls.add(cid)
+                elif call["name"] not in _READ:
+                    return False
+        elif isinstance(msg, ToolMessage) and msg.name == "write_todos":
+            if (
+                msg.tool_call_id not in calls
+                or msg.tool_call_id in receipts
+                or msg.artifact is not None
+            ):
+                return False
+            receipts.add(msg.tool_call_id)
+    return calls == receipts
+
+
 def order_decision(messages: Sequence[BaseMessage]) -> str:
     """Only routine capacity-limited orders with unconfirmed handling time.
 
@@ -110,7 +137,7 @@ def order_decision(messages: Sequence[BaseMessage]) -> str:
         if isinstance(event, HumanMessage):
             break
         if isinstance(event, ToolMessage) and (
-            event.name not in _READ
+            (event.name not in _READ and event.name != "write_todos")
             or event.status != "success"
             or (isinstance(event.artifact, dict) and event.artifact.get("kxcz_deliverables"))
         ):
@@ -140,7 +167,10 @@ def order_decision(messages: Sequence[BaseMessage]) -> str:
     )
     if not (outward or plan):
         return ""
-    v = checked_order(messages[i + 1 :])
+    events = messages[i + 1 :]
+    if re.search(r"待办|任务清单|列计划|写计划|任务列表|更新计划", q) or not _local_plans(events):
+        return ""
+    v = checked_order(events)
     if (
         not v
         or order_input_conflict(q, v)

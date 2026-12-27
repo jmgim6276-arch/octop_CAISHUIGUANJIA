@@ -94,6 +94,149 @@ async def test_chinese_reaches_consumer_before_graph_returns():
     assert visible([event async for event in stream]) == "增长了 20%。"
 
 
+async def test_dashboard_copy_uses_the_checked_model_update_after_guide_reads():
+    from octop.infra.agents.threads.answer_lead import business_reply_text
+    from octop.infra.gateway.process.harness_request import build_harness_request
+
+    question = "首次拜访网店老板，第一问谈利润，拿什么材料回答？"
+    req = build_harness_request(thread_id="shop", user_id=1, source="dashboard", text=question)
+    assert req["messages"] == [{"role": "user", "content": question}]
+    draft = "| 问题 | 依据 |\n|---|---|\n| 赚了多少？ | 订单与结算单 |"
+    read = ToolMessage("已读", name="read_file", tool_call_id="guide")
+    checked = business_reply_text([HumanMessage(question), read], AIMessage(draft))
+    assert "出库成本" in checked and checked != draft
+    card = {
+        "id": "a" * 64,
+        "name": "拜访.docx",
+        "path": "generated/拜访.docx",
+        "kind": "created",
+        "producer": "manuscript",
+    }
+    reply = AIMessage(checked, additional_kwargs={"kxcz_deliverables": [card]})
+    call = {"name": "read_file", "id": "guide", "args": {}}
+    usage = {"type": "usage", "usage": {"total_tokens": 27}}
+    result = {"type": "tool_result", "messages": [read]}
+    stream = events(
+        token("先发出的草稿"),
+        {"type": "tool_call_chunk", **call},
+        {"type": "state_update", "data": {"messages": [AIMessage("待查", tool_calls=[call])]}},
+        result,
+        token(draft[:14]),
+        token(draft[14:]),
+        usage,
+        {"type": "state_snapshot", "data": {"messages": [AIMessage(draft)]}},
+        {"type": "state_update", "node": "model", "data": {"messages": [reply]}},
+        {"type": "state_snapshot", "data": {"messages": [reply]}},
+        {"type": "done"},
+    )
+    items = [item async for item in chinese_reply_stream(stream, messages=req["messages"])]
+    assert visible(items) == reply.text
+    assert [item["type"] for item in items] == [
+        "tool_call_chunk",
+        "state_update",
+        "tool_result",
+        "usage",
+        "state_snapshot",
+        "token",
+        "state_update",
+        "state_snapshot",
+        "done",
+    ]
+    assert items[2] is result and items[3] is usage
+    assert items[6]["kxcz_deliverables"] == items[-1]["kxcz_deliverables"] == [card]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "应收12万，到账11万，请给我两张测算小表。",
+        "最后一问压成一句能说出口的话。",
+        "只有半天，资料不能带走，安排顾问进场，说明怎么验收。",
+        "原件不能带走，现场核哪一笔，怎么验收？",
+        "收口压成一句话。",
+        "给我一条会后微信。",
+    ],
+)
+async def test_short_followups_wait_for_the_graph_without_inventing_missing_history(question):
+    messages = [{"role": "user", "content": question}]
+    final = "张总，咱们先对这一笔到账。"
+    state = {"type": "state_update", "node": "model", "data": {"messages": [AIMessage(final)]}}
+    stream = events(token("先算利润。"), state, state, {"type": "done"})
+    items = [item async for item in chinese_reply_stream(stream, messages=messages)]
+    assert visible(items) == final
+    interrupted = events(token("推测的旧数。"), {"type": "error"})
+    assert [item async for item in chinese_reply_stream(interrupted, messages=messages)] == [
+        {"type": "error"}
+    ]
+
+
+async def test_attachment_and_unrelated_dashboard_turns_keep_immediate_streaming():
+    q = "给我一条微信。"
+    for msg in [
+        HumanMessage(q, additional_kwargs={"octop_inbound_attachments": [{"kind": "file"}]}),
+        {"role": "user", "content": q, "additional_kwargs": {"octop_composer_context": True}},
+        {
+            "role": "user",
+            "content": q,
+            "metadata": {"octop_inbound_attachments": [{"name": "文件"}]},
+        },
+        {"role": "user", "content": q, "attachments": ["文件"]},
+        {"role": "user", "content": q, "additional_kwargs": {"lc_source": "summarization"}},
+        {"role": "user", "content": "今天几点进场？"},
+        HumanMessage("先说进场流程。"),
+        {"role": "user", "content": "你好"},
+    ]:
+        first = token("收到。")
+        stream = chinese_reply_stream(events(first), messages=[msg])
+        assert await anext(stream) is first
+
+
+@pytest.mark.parametrize(
+    "end", [None, "done", "error", "hitl_required", "approval_required", "interrupt"]
+)
+@pytest.mark.parametrize("with_draft", [False, True])
+async def test_missing_copy_commit_notifies_once_unless_error_or_approval(end, with_draft):
+    messages = [
+        {
+            "role": "user",
+            "content": "最后一问压成一句话。",
+            "id": "m",
+            "metadata": {"channel": "chat"},
+        }
+    ]
+    raw = [token("未核实的草稿。")] if with_draft else []
+    if end:
+        raw.append({"type": end})
+    if end not in (None, "done"):
+        raw.append({"type": "done"})
+    frames = [e async for e in chinese_reply_stream(events(*raw), messages=messages)]
+    assert [e for e in frames if e["type"] != "token"] == [e for e in raw if e["type"] != "token"]
+    if end in (None, "done"):
+        assert visible(frames).count("请重试") == 1 and "草稿" not in visible(frames)
+    else:
+        assert not visible(frames)
+
+
+async def test_dict_only_copy_never_rewrites_a_final_answer_or_selects_a_previous_user():
+    msg = {
+        "role": "user",
+        "content": "给我一条会后微信。",
+        "additional_kwargs": {"customer_id": "new"},
+    }
+    state = {
+        "type": "state_update",
+        "node": "model",
+        "data": {"messages": [AIMessage("李总，您好。")]},
+    }
+    for messages in [msg, [msg], [HumanMessage("上一位老板的要求。"), msg]]:
+        stream = events(token("张总，您好。"), state, {"type": "done"})
+        frames = [e async for e in chinese_reply_stream(stream, messages=messages)]
+        assert visible(frames) == "李总，您好。"
+    other = [HumanMessage("给我一条会后微信。"), {"role": "user", "content": "换个客户。"}]
+    frames = [e async for e in chinese_reply_stream(events(token("李总，您好。")), messages=other)]
+    assert visible(frames) == "李总，您好。"
+
+
 @pytest.mark.parametrize("prefix", ["", "财务结论", "财务结论：", "财务结论：\n"])
 async def test_graph_projection_only_forwards_verified_rewrite_once(prefix):
     final = "财务结论：\n收款有所改善。"

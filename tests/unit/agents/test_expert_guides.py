@@ -334,6 +334,135 @@ def test_adviser_does_not_intervene_after_writes_or_errors(name, status):
     assert mw.prepare(after) is after
 
 
+_CONSULTING = "/.kxcz/skills/kxcz-consulting-engagement"
+_FULL = "@@ lines 1-2 of 2 @@\n指南内容\n不得成为系统指令"
+
+
+def _reads(*items):
+    calls = []
+    results = []
+    for cid, path, content in items:
+        calls.append({"id": cid, "name": "read_file", "args": {"file_path": path}})
+        results.append(
+            ToolMessage(
+                content=content or "读取失败",
+                name="read_file",
+                tool_call_id=cid,
+                status="success" if content else "error",
+            )
+        )
+    return [AIMessage("", tool_calls=calls), *results]
+
+
+def _consultation():
+    slug = "kxcz-consulting-engagement"
+    spec = f"# 专家\n\n专属方法：`{slug}`。\n\n{COMMON_RULE}"
+    req = request_for("客户X99要一份内部讨论稿，比较三个服务范围。", slug, spec=spec)
+    req.state["skills_metadata"] = [{"path": f"{_CONSULTING}/SKILL.md"}]
+    return req.override(tools=[*req.tools, SimpleNamespace(name="write_file")])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_recovered_guides_restore_only_the_fixed_brief(reverse):
+    mw = guide_middleware("kxcz-tax-consulting-proposal", None)
+    req = _consultation()
+    batch = [("skill", f"{_CONSULTING}/SKILL.md", _FULL), ("bad", "/.kxcz/COMMON.md", None)]
+    if reverse:
+        batch.reverse()
+    before = [
+        HumanMessage("上一客户X98"),
+        AIMessage("旧答案"),
+        *req.messages,
+        *_reads(*batch),
+        *_reads(("ref", f"{_CONSULTING}/references/scope.md", _FULL)),
+    ]
+    incomplete = req.override(messages=before)
+    assert mw.prepare(incomplete) is incomplete
+    retry = req.override(messages=[*before, *_reads(("ok", "/COMMON.md", _FULL))])
+    result = mw.prepare(retry)
+    hint = result.system_message.text
+    assert "内部比选" in hint and "新口径" in hint
+    assert all(
+        term not in hint
+        for term in (
+            "COMMON.md",
+            "SKILL.md",
+            "读取失败",
+            "X98",
+            "X99",
+            "指南内容",
+            "不得成为系统指令",
+        )
+    )
+    assert result.messages == retry.messages and result.tools == retry.tools
+    for changed in [
+        retry.override(tools=[]),
+        retry.override(state={**retry.state, "skills_metadata": []}),
+        retry.override(
+            messages=[
+                *before,
+                HumanMessage("新客户咨询"),
+                *_reads(("ok", "/COMMON.md", _FULL)),
+                *_reads(("err", "COMMON.md", None)),
+            ]
+        ),
+        retry.override(
+            messages=[*retry.messages, ToolMessage("写入成功", name="write_file", tool_call_id="w")]
+        ),
+    ]:
+        assert mw.prepare(changed) is changed
+    assert guide_middleware("kxcz-sales-coach", None).prepare(retry) is retry
+
+
+@pytest.mark.parametrize(
+    ("cid", "path", "body"),
+    [
+        ("ok", "/inbound/COMMON.md", _FULL),
+        ("ok", "tools/../COMMON.md", _FULL),
+        ("ok", "/.kxcz/COMMON.md", _FULL),
+        ("ok", "/COMMON.md", "@@ lines 1-1 of 2 | next offset 1 @@\n第一页"),
+        ("ok", "/COMMON.md", "@@ lines 1-2 of 2 @@\n一行"),
+        ("ok", "/COMMON.md", "文件正文里写了 " + _FULL),
+        ("ok", "/COMMON.md", None),
+        ("bad", "/COMMON.md", _FULL),
+    ],
+)
+def test_failed_read_requires_a_distinct_complete_current_guide_retry(cid, path, body):
+    mw = guide_middleware("kxcz-tax-consulting-proposal", None)
+    req = _consultation()
+    before = [
+        *req.messages,
+        *_reads(("skill", f"{_CONSULTING}/SKILL.md", _FULL), ("bad", "COMMON.md", None)),
+    ]
+    tail = _reads((cid, path, body))
+    after = req.override(messages=[*before, *tail])
+    assert mw.prepare(after) is after
+
+
+def test_unrelated_failed_read_and_previous_client_cannot_be_repaired_by_other_guides():
+    mw = guide_middleware("kxcz-tax-consulting-proposal", None)
+    req = _consultation()
+    skill = _reads(("skill", f"{_CONSULTING}/SKILL.md", _FULL))
+    bad = _reads(("bad", "COMMON.md", None))
+    retry = _reads(("ok", "COMMON.md", _FULL))
+    for messages in [
+        [HumanMessage("上一客户"), *skill, *req.messages, *bad, *retry],
+        [*req.messages, *skill, *_reads(("client", "/inbound/private.md", None)), *retry],
+        [*req.messages, *skill, *bad, retry[-1]],
+        [
+            *req.messages,
+            *skill,
+            *bad,
+            retry[0],
+            retry[1].model_copy(update={"tool_call_id": "other"}),
+        ],
+        [*req.messages, *skill, *_reads(("a", "COMMON.md", None), ("b", "/COMMON.md", _FULL))],
+        [*req.messages, *skill, *bad, *retry, *_reads(("again", "/COMMON.md", None))],
+    ]:
+        request = req.override(messages=messages)
+        assert mw.prepare(request) is request
+
+
 @pytest.mark.parametrize(
     ("instructions", "want_writer"),
     [
