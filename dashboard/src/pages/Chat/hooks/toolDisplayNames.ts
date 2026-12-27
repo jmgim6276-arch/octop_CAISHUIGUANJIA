@@ -4,6 +4,7 @@
  */
 
 import { useTranslation } from "react-i18next";
+import { CUSTOMER_ZH_ONLY } from "../../../utils/localePrefs";
 
 export function useToolDisplayNames(): (name?: string) => string {
   const { t } = useTranslation();
@@ -22,6 +23,13 @@ export function resolveToolLabel(
   displayName: string | undefined,
   translate: (name?: string) => string,
 ): string {
+  if (CUSTOMER_ZH_ONLY) {
+    // Historical streams may contain an English display name even when
+    // the current server has a localized tool label.
+    if (displayName && /\p{Script=Han}/u.test(displayName)) return displayName;
+    const localized = translate(name);
+    return /\p{Script=Han}/u.test(localized) ? localized : "工具";
+  }
   if (displayName?.trim()) return displayName;
   return translate(name);
 }

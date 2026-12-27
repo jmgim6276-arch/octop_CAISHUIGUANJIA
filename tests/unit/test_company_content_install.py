@@ -8,7 +8,7 @@ import pytest
 
 from octop.config import OctopConfig
 from octop.infra.agents.manager import AgentCreateSpec, AgentManager
-from octop.infra.content.catalog import canonical_json
+from octop.infra.content.catalog import ContentError, canonical_json
 from octop.infra.content.install import ContentInstaller
 from octop.infra.content.workspace_update import expert_groups
 from octop.infra.db.migrate import run_migrations
@@ -325,3 +325,149 @@ async def test_second_owner_failure_rolls_back_every_owner(installer, source, ca
     assert not (installer.root / "pending.json").exists()
     assert installer.manager.try_begin_content_update()
     installer.manager.end_content_update()
+
+
+async def test_same_release_join_only_prepares_and_starts_new_member(
+    installer, source, cache, monkeypatch
+):
+    key, cached = cache
+    verified = release(source, key, cached)
+    await installer.apply(verified, 1)
+    member = installer.services.user_repo.create(username="member", role="user")
+    old = installer.state()["users"]["1"]
+    prior = installer.root / "receipts/1.json"
+    prior.unlink()  # Already acknowledged by the original user.
+    plan = AsyncMock(wraps=installer._plan_user)
+    monkeypatch.setattr(installer, "_plan_user", plan)
+    installer.manager.start.reset_mock()
+    installer.manager.reload.reset_mock()
+    await installer.apply(verified, member, baseline_release=verified)
+    owners = installer.state()["users"]
+    assert owners["1"] == old
+    assert [call.args[1] for call in plan.await_args_list] == [member]
+    assert not prior.exists() and (installer.root / f"receipts/{member}.json").exists()
+    new_agent = owners[str(member)]["experts"]["tax-expert"]["agent_id"]
+    installer.manager.start.assert_awaited_once_with(new_agent)
+    installer.manager.reload.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "legacy",
+        "unseeded",
+        "missing_binding",
+        "changed_identity",
+        "missing_projection",
+        "denied_probe",
+        "moved_pointer",
+        "no_baseline",
+        "existing_member",
+        "disabled_member_expert",
+    ],
+)
+async def test_join_requires_an_unchanged_projection_and_initialized_owners(
+    installer, source, cache, monkeypatch, reason
+):
+    key, cached = cache
+    verified = release(source, key, cached)
+    await installer.apply(verified, 1)
+    member = installer.services.user_repo.create(username="member", role="user")
+    state = installer.state()
+    if reason == "legacy":
+        del state["release_identity"]
+    elif reason == "unseeded":
+        state["users"]["1"]["default_skills_seeded"] = False
+    elif reason == "missing_binding":
+        state["users"]["1"]["experts"].clear()
+    elif reason == "changed_identity":
+        state["release_identity"] = "0" * 64
+    elif reason == "missing_projection":
+        folder = installer.packages.version_root(verified.catalog.version)
+        folder.rename(folder.with_name("old-projection"))
+    elif reason == "denied_probe":
+        package_index = installer.packages.version_root(verified.catalog.version) / "packages.json"
+        path_type = type(package_index)
+        is_file = path_type.is_file
+        probed = False
+
+        def deny_first_probe(path):
+            nonlocal probed
+            if path == package_index and not probed:
+                probed = True
+                raise PermissionError("public directory denied")
+            return is_file(path)
+
+        monkeypatch.setattr(path_type, "is_file", deny_first_probe)
+    elif reason == "moved_pointer":
+        projection = installer.packages.version_root(verified.catalog.version)
+        installer.packages.public_versions = projection.parent
+        old_root = installer.root / "old-public"
+        (old_root / verified.catalog.version).mkdir(parents=True)
+        pointer = installer.packages.root / "active.json"
+        pointer.write_bytes(
+            canonical_json({"version": verified.catalog.version, "public_versions": str(old_root)})
+        )
+    elif reason in {"existing_member", "disabled_member_expert"}:
+        existing = await installer.manager.create(
+            AgentCreateSpec(user_id=member, name="Existing"), activate_runtime=False
+        )
+        if reason == "disabled_member_expert":
+            installer.services.agent_repo.set_enabled(existing.agent_id, False)
+    (installer.root / "state.json").write_bytes(canonical_json(state))
+    plan = AsyncMock(wraps=installer._plan_user)
+    monkeypatch.setattr(installer, "_plan_user", plan)
+    if reason == "missing_binding":
+        # The global planner refuses to reassign an orphaned managed workspace.
+        with pytest.raises(ContentError, match="already follows a different expert"):
+            await installer.apply(verified, member, baseline_release=verified)
+        assert plan.await_args_list[0].args[1] == 1
+        assert not (installer.root / f"receipts/{member}.json").exists()
+        return
+    await installer.apply(
+        verified, member, baseline_release=None if reason == "no_baseline" else verified
+    )
+    assert [call.args[1] for call in plan.await_args_list] == [1, member]
+    assert installer.state()["users"]["1"]["default_skills_seeded"] is True
+
+
+async def test_join_still_rejects_corrupted_packages(installer, source, cache):
+    key, cached = cache
+    verified = release(source, key, cached)
+    await installer.apply(verified, 1)
+    member = installer.services.user_repo.create(username="member", role="user")
+    before = installer.state()
+    (installer.packages.version_root(verified.catalog.version) / "packages.json").write_bytes(b"[]")
+    with pytest.raises(ContentError, match="projection changed"):
+        await installer.apply(verified, member, baseline_release=verified)
+    assert installer.state() == before
+    assert not (installer.root / "pending.json").exists()
+
+
+async def test_join_commit_recovery_keeps_previous_receipt_and_workspace(
+    installer, source, cache, monkeypatch
+):
+    key, cached = cache
+    verified = release(source, key, cached)
+    await installer.apply(verified, 1)
+    first = installed_agent(installer)
+    member = installer.services.user_repo.create(username="member", role="user")
+    prior = installer.root / "receipts/1.json"
+    prior.unlink()
+    with monkeypatch.context() as mp:
+
+        def fail_activation(_):
+            raise OSError("interrupted activation")
+
+        mp.setattr(installer.packages, "activate", fail_activation)
+        with pytest.raises(OSError, match="activation"):
+            await installer.apply(verified, member, baseline_release=verified)
+    journal = json.loads((installer.root / "pending.json").read_bytes())
+    assert journal["joining_user_id"] == member
+    assert all(e["user_id"] == member for e in journal["entries"])
+    recovered = ContentInstaller(installer.services, installer.manager)
+    await recovered.recover_before_boot()
+    assert installed_agent(recovered) == first
+    assert not prior.exists()
+    assert (installer.root / f"receipts/{member}.json").exists()
+    assert not (installer.root / "pending.json").exists()

@@ -9,6 +9,7 @@ import {
 vi.mock("../../api/modules/contentUpdates", () => ({
   contentUpdatesApi: {
     check: vi.fn(),
+    changes: vi.fn(),
     install: vi.fn(),
     history: vi.fn(),
     restore: vi.fn(),
@@ -29,6 +30,11 @@ beforeEach(() => {
     installed_version: "1.0.2",
     next_before: null,
     releases: [{ version: "1.0.0", size: 5000, notes: "Older release" }],
+  });
+  vi.mocked(api.changes).mockResolvedValue({
+    from_version: "1.0.2",
+    to_version: "1.0.3",
+    items: [],
   });
 });
 
@@ -68,6 +74,21 @@ it("requires a selected version and explicit confirmation and blocks concurrent 
   expect(
     screen.getByRole("button", { name: "contentUpdates.check" }),
   ).toBeDisabled();
+  vi.mocked(api.changes).mockResolvedValue({
+    from_version: "1.0.0",
+    to_version: "1.0.3",
+    items: [
+      {
+        kind: "skill",
+        id: "reintroduced",
+        name: "Reintroduced skill",
+        ui_id: "reintroduced",
+        change: "added",
+        package_ids: [],
+        reasons: [],
+      },
+    ],
+  });
   finish({
     version: "1.0.0",
     experts: 1,
@@ -76,7 +97,12 @@ it("requires a selected version and explicit confirmation and blocks concurrent 
     receipt_pending: true,
   });
   await screen.findByText("contentUpdates.restored");
+  await screen.findByText("Reintroduced skill");
+  expect(api.changes).toHaveBeenCalledTimes(2);
   expect(refresh).toHaveBeenCalledOnce();
+  expect(
+    screen.queryByText("contentUpdates.noItemChanges"),
+  ).not.toBeInTheDocument();
   expect(screen.getByText("contentUpdates.receiptPending")).toBeInTheDocument();
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });

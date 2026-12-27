@@ -56,50 +56,108 @@ const baseProps = {
 };
 
 describe("ChatInputActionsRow plus menu", () => {
-  it("keeps approval, shortcuts, and attachments on the toolbar", () => {
+  it("groups attachments, commands and resources in one menu, and exposes the model next to the microphone", () => {
     render(
       <MemoryRouter>
-        <ChatInputActionsRow {...baseProps} />
+        <ChatInputActionsRow
+          {...baseProps}
+          availableSkills={[]}
+          onInsertSkillCommand={vi.fn()}
+          availableConnectors={[]}
+          onConnectorsChange={vi.fn()}
+          availableKnowledgeBases={[]}
+          onKnowledgeBaseIdsChange={vi.fn()}
+        />
       </MemoryRouter>,
     );
-
-    expect(screen.getByTestId("composer-plus")).toBeInTheDocument();
-    expect(screen.getByTestId("hitl-policy-picker")).toBeInTheDocument();
-    expect(screen.getByLabelText("快捷指令")).toBeInTheDocument();
-    expect(screen.getByLabelText("Upload")).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Folder" })).toBeNull();
+    expect(screen.queryByText("添加附件")).toBeNull();
+    expect(screen.queryByText("快捷指令")).toBeNull();
+    const model = screen.getByTestId("composer-model");
     expect(
-      screen.queryByTestId("conversation-mode-picker"),
-    ).not.toBeInTheDocument();
+      model.nextElementSibling?.querySelector("svg.lucide-mic"),
+    ).not.toBeNull();
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    expect(screen.getByTestId("hitl-policy-picker")).toBeInTheDocument();
+    expect(
+      [...document.querySelectorAll("[data-picker]")].map((button) =>
+        button.getAttribute("data-picker"),
+      ),
+    ).toEqual([
+      "upload",
+      "shortcut",
+      "mode",
+      "connector",
+      "knowledge",
+      "skill",
+    ]);
+    expect(screen.queryByText("Model")).toBeNull();
     expect(
       screen.queryByTestId("conversation-mode-hint"),
     ).not.toBeInTheDocument();
   });
 
-  it("starts a folder upload from the toolbar", () => {
-    const onFolderSelect = vi.fn();
+  it.each(["Folder", "Files"])(
+    "opens %s from the in-place attachment menu",
+    (choice) => {
+      const onFileSelect = vi.fn();
+      const onFolderSelect = vi.fn();
+      render(
+        <MemoryRouter>
+          <ChatInputActionsRow
+            {...baseProps}
+            onFileSelect={onFileSelect}
+            onFolderSelect={onFolderSelect}
+          />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByTestId("composer-plus"));
+      fireEvent.click(screen.getByText("添加附件"));
+      expect(screen.queryByText("快捷指令")).toBeNull();
+      fireEvent.click(screen.getByRole("menuitem", { name: choice }));
+      expect(onFileSelect).toHaveBeenCalledTimes(choice === "Files" ? 1 : 0);
+      expect(onFolderSelect).toHaveBeenCalledTimes(choice === "Folder" ? 1 : 0);
+    },
+  );
+
+  it("restores keyboard focus on Escape from a submenu and then the menu", async () => {
     render(
       <MemoryRouter>
-        <ChatInputActionsRow {...baseProps} onFolderSelect={onFolderSelect} />
+        <ChatInputActionsRow {...baseProps} isMobile />
       </MemoryRouter>,
     );
-
-    fireEvent.click(screen.getByLabelText("Upload"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Folder" }));
-    expect(onFolderSelect).toHaveBeenCalledTimes(1);
+    const more = screen.getByTestId("composer-plus");
+    fireEvent.click(more);
+    fireEvent.click(screen.getByText("添加附件"));
+    const first = screen.getByRole("menuitem", { name: "Files" });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "Folder" })).toHaveFocus();
+    fireEvent.keyDown(first, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.getByText("添加附件").closest("button")).toHaveFocus(),
+    );
+    fireEvent.keyDown(screen.getByText("添加附件"), { key: "Escape" });
+    expect(more).toHaveFocus();
   });
 
-  it("starts a file upload from the same menu", () => {
-    const onFileSelect = vi.fn();
+  it("hides shortcuts during a task and skips write-only pickers in ask mode", () => {
     render(
       <MemoryRouter>
-        <ChatInputActionsRow {...baseProps} onFileSelect={onFileSelect} />
+        <ChatInputActionsRow
+          {...baseProps}
+          isStreaming
+          conversationMode="ask"
+          availableSkills={[]}
+          onInsertSkillCommand={vi.fn()}
+          availableConnectors={[]}
+          onConnectorsChange={vi.fn()}
+        />
       </MemoryRouter>,
     );
-
-    fireEvent.click(screen.getByLabelText("Upload"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Files" }));
-    expect(onFileSelect).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    expect(screen.queryByText("快捷指令")).toBeNull();
+    expect(screen.queryByText("chat.skillPicker")).toBeNull();
+    expect(screen.queryByText("connectors.chatPicker")).toBeNull();
   });
 
   it("shows a non-interactive Ask/Plan reminder in the toolbar gap", () => {
@@ -139,43 +197,12 @@ describe("ChatInputActionsRow plus menu", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByTestId("hitl-policy-picker")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("快捷指令")).toBeInTheDocument();
-  });
-
-  it("opens a flyout beside the plus menu instead of a window drawer", async () => {
-    render(
-      <MemoryRouter>
-        <ChatInputActionsRow {...baseProps} />
-      </MemoryRouter>,
-    );
-
     fireEvent.click(screen.getByTestId("composer-plus"));
-
-    await waitFor(() => {
-      expect(document.querySelector(".ant-popover")).toBeInTheDocument();
-    });
-    expect(screen.getByText("Model")).toBeInTheDocument();
-    expect(screen.queryByTestId("composer-plus-panel")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByText("Model"));
-
-    const panel = await screen.findByTestId("composer-plus-panel");
-    expect(panel.getAttribute("data-align")).toMatch(/^(top|bottom)$/);
-    expect(panel.querySelector("img")).not.toBeNull();
-    const menu = document.querySelector("[class*='plusFlyoutMenu']");
-    if (menu && menu.getBoundingClientRect().height > 0) {
-      expect(
-        Number.parseFloat(getComputedStyle(panel).maxHeight),
-      ).toBeGreaterThanOrEqual(Math.round(menu.getBoundingClientRect().height));
-    }
-    expect(document.querySelector(".ant-drawer-content")).toBeNull();
-    expect(document.querySelector(".ant-popover")).toBeInTheDocument();
-    expect(screen.getByText("Model")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument();
+    expect(screen.queryByTestId("hitl-policy-picker")).not.toBeInTheDocument();
+    expect(screen.getByText("快捷指令")).toBeInTheDocument();
   });
 
-  it("filters models from the plus-menu search box", async () => {
+  it("filters models directly from the model button", async () => {
     const extraModels: ResolvedModel[] = [
       ...models,
       {
@@ -193,8 +220,7 @@ describe("ChatInputActionsRow plus menu", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByTestId("composer-plus"));
-    fireEvent.click(await screen.findByText("Model"));
+    fireEvent.click(screen.getByTestId("composer-model"));
     expect(
       await screen.findByText("Provider / Compact Model"),
     ).toBeInTheDocument();
@@ -254,6 +280,7 @@ function renderRow(overrides: Record<string, unknown> = {}) {
         slashPickerGroups={null}
         slashMenuItems={[]}
         onSlashShortcutSelect={vi.fn()}
+        onFolderSelect={vi.fn()}
         onFileSelect={vi.fn()}
         onNewChat={vi.fn()}
         onPolish={vi.fn()}
@@ -271,6 +298,16 @@ function renderRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe("ChatInputActionsRow voice button", () => {
+  it("switches from click to hold using the adjacent mode menu and handles keyboard release", () => {
+    const { mic, onVoiceStart, onVoiceStop } = renderRow();
+    fireEvent.click(screen.getByTestId("composer-voice"));
+    fireEvent.click(screen.getByText("按住说话"));
+    fireEvent.keyDown(mic, { key: " " });
+    fireEvent.keyUp(mic, { key: " " });
+    expect(onVoiceStart).toHaveBeenCalledTimes(1);
+    expect(onVoiceStop).toHaveBeenCalledTimes(1);
+  });
+
   it("dictates while held down when realtime STT is on", () => {
     const { mic, onVoiceStart, onVoiceStop, onToggleVoice } = renderRow({
       voiceHoldToTalk: true,

@@ -24,6 +24,7 @@ import { Input, Spin, Tabs, Segmented, Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import {
+  Archive,
   BookOpen,
   GraduationCap,
   LayoutGrid,
@@ -45,6 +46,8 @@ import {
 } from "../../api/modules/publishedExperts";
 import { useAgent } from "../../context/AgentContext";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { PERM, userCanAny } from "../../utils/permissions";
+import ContentUpdateDrawer from "../SkillPackages/ContentUpdateDrawer";
 import { useCardTableView } from "../../hooks/useCardTableView";
 import type { OctopAgent } from "../../context/AgentContext";
 import { AgentCard } from "./components/AgentCard";
@@ -66,7 +69,7 @@ import { isOwnedExpert, ownedExperts } from "../../utils/sharedExpert";
 import { apiErrorMessage } from "../../utils/apiError";
 import styles from "./index.module.less";
 
-type TabKey = "my" | "teams" | "library" | "market";
+type TabKey = "my" | "teams" | "library" | "market" | "history";
 type ViewMode = "card" | "table";
 const VIEW_STORAGE_KEY = "octop:experts-view";
 
@@ -113,7 +116,7 @@ export default function ExpertsPage() {
   const { t, i18n } = useTranslation();
   const lang: "zh" | "en" = i18n.language?.startsWith("zh") ? "zh" : "en";
   const isMobile = useIsMobile();
-  const { agents, refresh: refreshAgents } = useAgent();
+  const { agents, archivedAgents = [], refresh: refreshAgents } = useAgent();
   const currentUser = useCurrentUser();
 
   const canManagePublished = useCallback(
@@ -137,6 +140,10 @@ export default function ExpertsPage() {
     }
     return "my";
   });
+  useEffect(() => {
+    if (activeTab === "history" && archivedAgents.length === 0)
+      setActiveTab("my");
+  }, [activeTab, archivedAgents.length]);
   const { viewMode, setViewMode, showCardView } = useCardTableView(
     loadViewMode(),
   );
@@ -504,9 +511,6 @@ export default function ExpertsPage() {
               <Plus size={14} />
               {t("experts.newExpert")}
             </button>
-            <button className={styles.toolbarBtn} onClick={openExpertLibrary}>
-              {t("experts.addFromLibrary")}
-            </button>
           </div>
         </div>
         {visibleExpertAgents.length === 0 ? (
@@ -776,17 +780,6 @@ export default function ExpertsPage() {
             {refreshButton}
           </div>
         </div>
-        {publishedExperts.length === 0 && (
-          <p
-            style={{
-              color: "var(--fn-text-tertiary)",
-              fontSize: 13,
-              margin: "0 0 12px",
-            }}
-          >
-            {t("experts.published.emptyHint")}
-          </p>
-        )}
         {visibleLibraryExperts.length === 0 ? (
           <div className={styles.searchEmpty}>{t("experts.searchEmpty")}</div>
         ) : (
@@ -838,9 +831,17 @@ export default function ExpertsPage() {
   return (
     <PageShell.FillTabs
       title={t("pageShell.experts.title")}
-      subtitle={t("pageShell.experts.subtitle")}
+      actions={
+        currentUser?.company_auth_mode === "client" &&
+        userCanAny(currentUser, PERM.skillPackages) &&
+        (activeTab === "my" || activeTab === "library") ? (
+          <ContentUpdateDrawer />
+        ) : null
+      }
     >
       <Tabs
+        className={styles.catalogTabs}
+        tabBarGutter={isMobile ? 0 : undefined}
         activeKey={activeTab}
         onChange={(k) => setActiveTab(k as TabKey)}
         items={[
@@ -855,7 +856,9 @@ export default function ExpertsPage() {
             key: "teams",
             label: (
               <TabLabel icon={Users}>
-                {t("experts.myTeams")}
+                <span className={styles.teamsLabel}>
+                  {t("experts.myTeams")}
+                </span>
                 <span className={styles.tabBetaBadge}>
                   {t("experts.teams.betaBadge")}
                 </span>
@@ -877,6 +880,37 @@ export default function ExpertsPage() {
             ),
             children: marketContent,
           },
+          ...(archivedAgents.length
+            ? [
+                {
+                  key: "history",
+                  label: (
+                    <TabLabel icon={Archive}>{t("experts.history")}</TabLabel>
+                  ),
+                  children: (
+                    <>
+                      <p className={styles.gridCount}>
+                        {t("experts.historyHint")}
+                      </p>
+                      <div className={styles.cardGrid}>
+                        {archivedAgents.map((agent) => (
+                          <AgentCard
+                            key={agent.agent_id}
+                            agent={agent}
+                            iconName={agent.icon_name}
+                            iconUrl={agent.icon_url}
+                            accentColor={agent.color}
+                            onEdit={() => setEditAgent(agent)}
+                            onDeleted={handleDeleted}
+                            onStateChange={handleStateChange}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
 

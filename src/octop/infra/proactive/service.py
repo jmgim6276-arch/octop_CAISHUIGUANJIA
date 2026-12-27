@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from octop.i18n.loader import tr as i18n_tr
+from octop.infra.agents.client_startup import startup_for
+from octop.infra.errors import OctopError
 from octop.infra.proactive.picker import EpisodePicker
 from octop.infra.utils.llm_text import ainvoke_text
 from octop.infra.utils.locale import normalize_locale
@@ -121,6 +123,22 @@ class ProactiveCareService:
             agent_id: The agent ID to push for.
             session_key: The session key to push to.
         """
+        manager = self._agent_manager
+        if startup_for(manager) and manager.octop_config.company_auth_mode == "client":
+            # The scheduler bypasses manager.stream(). Require a live, unrestricted
+            # company session and hold a reservation through the final push.
+            if manager._content_update_hold is not None:
+                return
+            try:
+                async with manager._track_invocation(agent_id):
+                    await manager.client_startup.ready(agent_id)
+                    await self._push(agent_id, session_key)
+            except OctopError as exc:
+                logger.warning("Skipping company care push for %s: %s", agent_id, exc.code)
+            return
+        await self._push(agent_id, session_key)
+
+    async def _push(self, agent_id: str, session_key: str) -> None:
         logger.info(
             "ProactiveCareService: starting push agent=%s session=%s", agent_id, session_key
         )

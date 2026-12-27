@@ -1,3 +1,4 @@
+import { CUSTOMER_ZH_ONLY } from "../utils/localePrefs";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
@@ -24,6 +25,8 @@ export default function LanguageSwitcher() {
       );
     }
   };
+
+  if (CUSTOMER_ZH_ONLY) return null;
 
   return (
     <div

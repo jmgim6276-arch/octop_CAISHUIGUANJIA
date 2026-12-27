@@ -1,0 +1,2 @@
+# Catalog digests cover exact bytes, including intentionally mixed line endings.
+company-content/** -text

@@ -10,8 +10,8 @@ from octop import __version__
 from octop.config import OctopConfig
 
 from .catalog import ContentError, canonical_json, parse_json
-from .release import MAX_ARCHIVE_BYTES, inspect_archive, verify_release
-from .runtime import trusted_keys
+from .release import MAX_ARCHIVE_BYTES, verify_bundle_catalog
+from .runtime import parse_trusted_keys, trusted_keys
 from .storage import atomic_bytes, atomic_json, atomic_new_tree, content_lock, store_path
 
 BUNDLE_FILES = {"client.json", "trust.json", "content.zip", "release.json"}
@@ -34,15 +34,12 @@ def build_bundle(
     """Assemble immutable installer inputs; actual runtime dependencies are checked on login."""
     config = OctopConfig(company_auth_mode="client", company_auth_url=authority_url)
     keys = trusted_keys(trust_file)
-    catalog, _ = inspect_archive(payload)
+    catalog = verify_bundle_catalog(payload, envelope, keys, app_version=__version__)
     required = {c for expert in catalog.experts for c in expert.required_capabilities}
-    verified = verify_release(
-        payload, envelope, keys, app_version=__version__, capabilities=required
-    )
     profile = {
         "format": 1,
         "company_auth_url": config.company_auth_url.rstrip("/"),
-        "content_version": verified.catalog.version,
+        "content_version": catalog.version,
     }
     public = canonical_json(
         {
@@ -67,8 +64,8 @@ def build_bundle(
     return {**profile, "required_capabilities": sorted(required)}
 
 
-def inspect_bundle(bundle: Path) -> tuple[dict[str, Any], bytes]:
-    """Validate installer inputs without creating a customer database or profile."""
+def read_bundle_header(bundle: Path) -> tuple[dict[str, Any], bytes]:
+    """Check media layout and profile. The archive still requires signature verification."""
     bundle = store_path(bundle)
     if {path.name for path in bundle.iterdir()} != BUNDLE_FILES:
         raise ContentError("invalid customer bundle file inventory")
@@ -81,18 +78,18 @@ def inspect_bundle(bundle: Path) -> tuple[dict[str, Any], bytes]:
         raise ContentError("invalid customer bundle profile")
     OctopConfig(company_auth_mode="client", company_auth_url=profile["company_auth_url"])
     public = read_bounded(bundle / "trust.json", 16_384)
-    keys = trusted_keys(bundle / "trust.json")
+    return profile, public
+
+
+def inspect_bundle(bundle: Path) -> tuple[dict[str, Any], bytes]:
+    """Validate installer inputs without creating a customer database or profile."""
+    bundle = store_path(bundle)
+    profile, public = read_bundle_header(bundle)
+    keys = parse_trusted_keys(public)
     payload = read_bounded(bundle / "content.zip", MAX_ARCHIVE_BYTES)
     envelope = read_bounded(bundle / "release.json", 65_536)
-    catalog, _ = inspect_archive(payload)
-    verified = verify_release(
-        payload,
-        envelope,
-        keys,
-        app_version=__version__,
-        capabilities={c for expert in catalog.experts for c in expert.required_capabilities},
-    )
-    if verified.catalog.version != profile["content_version"]:
+    catalog = verify_bundle_catalog(payload, envelope, keys, app_version=__version__)
+    if catalog.version != profile["content_version"]:
         raise ContentError("bundled content version mismatch")
     return profile, public
 
@@ -125,7 +122,7 @@ def prepare_client_profile(bundle: Path, home: Path) -> None:
     """Initialize a fresh customer home, or relocate the same pinned distribution."""
     bundle = store_path(bundle)
     profile, public = inspect_bundle(bundle)
-    keys = trusted_keys(bundle / "trust.json")
+    keys = parse_trusted_keys(public)
     config = OctopConfig(company_auth_mode="client", company_auth_url=profile["company_auth_url"])
     home = store_path(home)
     with content_lock(home):
@@ -148,14 +145,15 @@ def prepare_client_profile(bundle: Path, home: Path) -> None:
             existing = trusted_keys(existing_path)
             if set(existing) != set(keys):
                 raise ContentError("customer trust identity changed; existing configuration kept")
-        atomic_bytes(trust, public)
-        atomic_json(
-            path,
-            {
-                **previous,
-                "company_auth_mode": "client",
-                "company_auth_url": config.company_auth_url,
-                "company_content_trust_file": TRUST_FILE,
-                "company_content_bundle_dir": str(bundle),
-            },
-        )
+        # Relocation, missing pins and changed paths still require atomic replacement.
+        if not trust.is_file() or trust.is_symlink() or trust.read_bytes() != public:
+            atomic_bytes(trust, public)
+        updated = {
+            **previous,
+            "company_auth_mode": "client",
+            "company_auth_url": config.company_auth_url,
+            "company_content_trust_file": TRUST_FILE,
+            "company_content_bundle_dir": str(bundle),
+        }
+        if updated != previous or path.is_symlink():
+            atomic_json(path, updated)

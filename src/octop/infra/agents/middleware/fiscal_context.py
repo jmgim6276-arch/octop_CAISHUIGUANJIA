@@ -56,6 +56,51 @@ def recent_start(messages: Sequence[BaseMessage]) -> int:
     )
 
 
+def _compact_current_reads(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Share exact repeats only within the turn excluded from summary and archive."""
+    start = recent_start(messages)
+    if not messages or not isinstance(messages[start], HumanMessage):
+        return messages
+    result = messages
+    reads: dict[tuple[str, str], ToolMessage] = {}
+    pending = {}
+    for index in range(start + 1, len(messages)):
+        message = messages[index]
+        if isinstance(message, AIMessage):
+            pending = {
+                call["id"]: call
+                for call in message.tool_calls
+                if call.get("id") and call["name"] in {"read_file", "ls", "grep", "glob"}
+            }
+            continue
+        if not isinstance(message, ToolMessage):
+            continue
+        call = pending.pop(message.tool_call_id, None)
+        if not call or call["name"] != message.name:
+            continue
+        key = (call["name"], json.dumps(call["args"], sort_keys=True, ensure_ascii=False))
+        if (
+            message.status != "success"
+            or message.artifact is not None
+            or not isinstance(message.content, str)
+            or len(message.content) < 4096
+        ):
+            reads.pop(key, None)
+            continue
+        source = reads.get(key)
+        if source is None or source.content != message.content:
+            reads[key] = message
+            continue
+        if result is messages:
+            result = list(messages)
+        result[index] = message.model_copy(
+            update={
+                "content": f"本次读取结果与本轮工具调用 {source.tool_call_id!r} 的原文完全相同。"
+            }
+        )
+    return result
+
+
 # Retain literals as written. Original instructions/results remain available beside
 # parsed labels, including when a user describes a correction in free prose.
 _LABEL = re.compile(
@@ -180,6 +225,7 @@ def install_protection(mw: Any) -> None:
         return
     original_cutoff = mw._determine_cutoff_index
     original_build = mw._build_new_messages_with_path
+    original_effective = mw._get_effective_messages
 
     def cutoff(messages: list[BaseMessage]) -> int:
         return min(int(original_cutoff(messages)), recent_start(messages))
@@ -188,7 +234,7 @@ def install_protection(mw: Any) -> None:
         if total < _budget(mw._get_profile_limits()) * 0.72:
             return messages, False
         result = list(messages)
-        seen: dict[tuple[str | None, str], int] = {}
+        seen: dict[tuple[str | None, str], str] = {}
         past = messages[: recent_start(messages)]
         receipts = {
             m.tool_call_id: m.artifact.get("kxcz_deliverables", [])
@@ -203,18 +249,23 @@ def install_protection(mw: Any) -> None:
 
             if (
                 isinstance(message, ToolMessage)
+                and message.tool_call_id
+                and message.status == "success"
+                and message.artifact is None
                 and isinstance(message.content, str)
                 and len(message.content) > 1024
             ):
                 key = (message.name, message.content)
                 if key in seen:
+                    # A summary can replace the prefix between these two reads.
+                    # Its evidence records retain call IDs, not message positions.
                     result[i] = message.model_copy(
                         update={
-                            "content": f"Identical tool result to message {seen[key] + 1} (same conversation)."
+                            "content": f"结果与工具调用 {seen[key]!r} 完全相同，原文见对应返回或财税来源记录。"
                         }
                     )
                 else:
-                    seen[key] = i
+                    seen[key] = message.tool_call_id
         return result, result != messages
 
     def attach(summary: str, messages: list[BaseMessage]) -> str:
@@ -270,6 +321,9 @@ def install_protection(mw: Any) -> None:
         check_request(request, error)
         return await handler(request), []
 
+    # Compact the outbound view before the first count. The next turn reconstructs
+    # history from the unmodified checkpoint, never from a temporary reference.
+    mw._get_effective_messages = lambda request: _compact_current_reads(original_effective(request))
     mw._call_with_budget = call
     mw._acall_with_budget = acall
     mw._offload_inline_media = lambda *args: require_media(sync_media(*args))

@@ -33,6 +33,7 @@ interface SkillHubDetailDrawerProps {
   onClose: () => void;
   onInstall: (skill: SkillHubSkill) => void;
   installing: boolean;
+  pickOnly: boolean;
   isInstalled: boolean;
 }
 
@@ -114,6 +115,7 @@ export function SkillHubDetailDrawer({
   onClose,
   onInstall,
   installing,
+  pickOnly,
   isInstalled,
 }: SkillHubDetailDrawerProps) {
   const { t } = useTranslation();
@@ -196,13 +198,23 @@ export function SkillHubDetailDrawer({
         <Button
           type={isInstalled ? "default" : "primary"}
           size="large"
-          icon={isInstalled ? <RefreshCw size={14} /> : <Download size={14} />}
+          icon={
+            pickOnly ? null : isInstalled ? (
+              <RefreshCw size={14} />
+            ) : (
+              <Download size={14} />
+            )
+          }
           loading={installing}
-          disabled={installing}
+          disabled={installing || (pickOnly && isInstalled)}
           onClick={() => onInstall(skill)}
           style={{ width: "100%" }}
         >
-          {installing
+          {pickOnly
+            ? isInstalled
+              ? t("experts.skillAlreadySelected")
+              : t("experts.pickSkill")
+            : installing
             ? t("skills.installing")
             : isInstalled
             ? t("skills.reinstall")
@@ -223,7 +235,9 @@ export function SkillHubDetailDrawer({
           <Tag bordered={false} style={{ background: "var(--fn-bg-tertiary)" }}>
             {t("skills.skillVersion")} {skill.version || "—"}
           </Tag>
-          {isInstalled && <Tag color="green">{t("skills.installed")}</Tag>}
+          {isInstalled && !pickOnly && (
+            <Tag color="green">{t("skills.installed")}</Tag>
+          )}
           {requiresApiKey(skill) && (
             <Tag color="orange">{t("skills.requiresApiKey")}</Tag>
           )}

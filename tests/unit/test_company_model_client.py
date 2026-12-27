@@ -16,12 +16,14 @@ from octop_harness.llm.factory import ChatModelFactory
 from openai import AsyncOpenAI, OpenAI
 
 from octop.config import OctopConfig
+from octop.infra.agents.middleware.model_failover import SafeModelFailoverMiddleware
 from octop.infra.agents.providers.company_runtime import (
     CompanyChatModelFactory,
     CompanyCredentialResolver,
     CompanyHarnessManager,
     credential_model,
 )
+from octop.infra.agents.providers.health import ModelHealthRegistry
 from octop.infra.company_accounts.client import CompanyClient
 from octop.infra.company_accounts.membership import CompanyMembership
 from octop.infra.company_accounts.model_client import COMPANY_CREDENTIAL_MARKER, COMPANY_PROVIDER
@@ -128,17 +130,22 @@ async def connected_models(authority, tmp_path, monkeypatch):  # noqa: F811
     db.close()
 
 
-@pytest.mark.parametrize("authority_url", ["https://company.example", "http://127.0.0.1"])
+@pytest.mark.parametrize(
+    "authority_url", ["https://company.example", "https://company.example/v2", "http://127.0.0.1"]
+)
 async def test_invitation_link_targets_pinned_https_authority(connected_models, authority_url):
     remote, _, _ = connected_models
     remote.url = authority_url
+    if authority_url.endswith("/v2"):
+        remote.transport.root_path = "/v2"
     user, ref = await remote.login("fiction-owner", "FictionalSecure617!")
     result = await remote.manage_membership(
         ref, user.id, {"action": "invite", "phone": "13800000005"}
     )
     if authority_url.startswith("https:"):
         assert (
-            result["invitation_url"] == authority_url + "/company-invite#token=" + result["token"]
+            result["invitation_url"]
+            == authority_url.removesuffix("/v2") + "/company-invite#token=" + result["token"]
         )
         assert "?token=" not in result["invitation_url"]
     else:
@@ -348,6 +355,7 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
             chunk = {
                 "id": "chatcmpl-test",
                 "object": "chat.completion.chunk",
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
                 "created": 1,
                 "model": "one",
                 "choices": [
@@ -358,9 +366,18 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
                     }
                 ],
             }
+            final = {
+                **chunk,
+                "choices": [],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 3, "total_tokens": 4},
+            }
             return httpx.Response(
                 200,
-                text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n",
+                text="data: "
+                + json.dumps(chunk)
+                + "\n\ndata: "
+                + json.dumps(final)
+                + "\n\ndata: [DONE]\n\n",
                 headers={"content-type": "text/event-stream"},
             )
         return httpx.Response(
@@ -419,6 +436,15 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
 
     assert await invoke() == "OK"
     assert seen[0].headers["Authorization"] == "Bearer st-issued-sk-one"
+    from octop.infra.db.repos.company_usage import CompanyUsageRepo
+
+    ledger = CompanyUsageRepo(models.services.db)
+    company = models.repo.key("one")["account_id"]
+    assert ledger.summary(company)["tokens"] == 0
+    await remote.flush_usage()
+    await remote.flush_usage()
+    assert ledger.summary(company)["tokens"] == (4 if streaming else 2)
+    assert ledger.summary(company)["details"][0]["username"] == "fiction-owner"
     assert original.openai_api_key.get_secret_value() == COMPANY_CREDENTIAL_MARKER
     assert seen[0].url.host == "ws-fiction.cn-beijing.maas.aliyuncs.com"
     ref, cached = remote.models.credentials[owner.id]
@@ -429,6 +455,19 @@ async def test_runtime_sends_temporary_token_to_upstream_without_mutating_shared
     assert await invoke() == "OK"
     assert len(issued) == 2
     assert model.openai_api_key.get_secret_value() == COMPANY_CREDENTIAL_MARKER
+
+    # Older authorities and credential adapters do not provide an upload receipt.
+    async def legacy_credential(_user_id):
+        return SimpleNamespace(
+            api_key=cached.api_key, base_url=cached.base_url, catalog=cached.catalog
+        )
+
+    monkeypatch.setattr(remote.models, "credential", legacy_credential)
+    await remote.flush_usage()
+    tokens_before = ledger.summary(company)["tokens"]
+    assert await invoke() == "OK"
+    await remote.flush_usage()
+    assert ledger.summary(company)["tokens"] == tokens_before
 
 
 async def test_resolver_uses_acting_member_and_never_falls_back_after_logout(
@@ -550,9 +589,18 @@ async def test_real_harness_registration_wires_company_factory_before_graph_comp
     manager = CompanyHarnessManager(
         services=remote.services, providers=[provider], file_logging=False
     )
+    retry = SafeModelFailoverMiddleware(
+        health=ModelHealthRegistry(),
+        candidates=lambda *_: [],
+        model_for_ref=manager.shared_factory.get_chat_model,
+        max_retries=0,
+        initial_delay=0,
+        max_delay=0,
+    )
     config = HarnessAgentConfig(
         workspace_dir=tmp_path / "company-agent",
         default_model=COMPANY_PROVIDER + "/one",
+        middleware=[retry],
         memory_enabled=False,
         team_enabled=False,
     )
@@ -569,9 +617,131 @@ async def test_real_harness_registration_wires_company_factory_before_graph_comp
             == COMPANY_CREDENTIAL_MARKER
         )
         assert manager.shared_factory is factory.parent
+        scoped_retry = next(
+            item
+            for item in entry.config.middleware
+            if isinstance(item, SafeModelFailoverMiddleware)
+        )
+        assert scoped_retry._model_for_ref.__self__ is factory
+        assert retry._model_for_ref.__self__ is manager.shared_factory
         assert not issued  # constructing the graph never spends tokens
     finally:
         await manager.aclose()
+
+
+def _publish_chat_catalog(models, version, default, ids, *, disabled=(), image_only=()):
+    catalog = CompanyCatalog(
+        version=version,
+        default_model=default,
+        models=[
+            {
+                "id": name,
+                "name": name,
+                "enabled": name not in disabled,
+                "input": ["image"] if name in image_only else ["text"],
+            }
+            for name in ids
+        ],
+    )
+    models.repo.publish(version, catalog.model_dump_json(), validated_at=int(time.time()))
+
+
+async def test_image_only_catalog_does_not_replace_last_text_default(connected_models):
+    remote, models, _ = connected_models
+    owner, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    settings = remote.services.settings_repo
+    previous = settings.get_active_model()
+    provider = remote.services.provider_repo.get_by_name(COMPANY_PROVIDER)
+    _publish_chat_catalog(
+        models,
+        "image-only",
+        "qwen4-max",
+        ["qwen4-max", "qwen3.7-plus"],
+        disabled=["qwen3.7-plus"],
+        image_only=["qwen4-max"],
+    )
+    with pytest.raises(OctopError) as exc:
+        await remote.models.bootstrap(owner.id)
+    from octop.infra.errors import ErrorCode
+
+    assert exc.value.code == ErrorCode.COMPANY_MODEL_UNAVAILABLE
+    assert settings.get_active_model() == previous
+    assert (
+        remote.services.provider_repo.get_by_name(COMPANY_PROVIDER).models_json
+        == provider.models_json
+    )
+
+
+async def test_company_auto_orders_flagships_before_plus_and_respects_same_tier_default(
+    connected_models,
+):
+    remote, models, _ = connected_models
+    flash = "qwen3.8-flash"
+    plus = "qwen3.7-plus"
+    flagships = ["qwen4-max", "qwen3.8-max", "qwen3.7-max", "qwen3-max"]
+    ids = [flash, "qwen3.6-plus", *reversed(flagships), plus]
+    _publish_chat_catalog(models, "v2", flash, ids)
+    owner, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    settings = remote.services.settings_repo
+
+    def order():
+        row = remote.services.provider_repo.get_by_name(COMPANY_PROVIDER)
+        return [model["id"] for model in row.get_models()]
+
+    assert settings.get_active_model() == (COMPANY_PROVIDER, "qwen4-max")
+    assert order() == [*flagships, plus, "qwen3.6-plus", flash]
+
+    _publish_chat_catalog(models, "v3", "qwen3.7-max", ids)
+    await remote.models.bootstrap(owner.id)
+    assert settings.get_active_model() == (COMPANY_PROVIDER, "qwen3.7-max")
+    assert order()[:4] == ["qwen3.7-max", "qwen4-max", "qwen3.8-max", "qwen3-max"]
+
+    _publish_chat_catalog(models, "v4", "qwen3.6-plus", ids)
+    await remote.models.bootstrap(owner.id)
+    assert settings.get_active_model() == (COMPANY_PROVIDER, "qwen4-max")
+    assert order() == [*flagships, "qwen3.6-plus", plus, flash]
+
+
+async def test_company_auto_skips_disabled_and_image_only_models_when_promoting_plus(
+    connected_models,
+):
+    remote, models, _ = connected_models
+    ids = ["qwen3.8-flash", "qwen3.6-plus", "qwen3.8-max", "qwen4-max", "qwen3.7-plus"]
+    _publish_chat_catalog(
+        models, "v2", ids[0], ids, disabled=["qwen4-max"], image_only=["qwen3.8-max"]
+    )
+    owner, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    settings = remote.services.settings_repo
+    assert settings.get_active_model() == (COMPANY_PROVIDER, "qwen3.7-plus")
+    row = remote.services.provider_repo.get_by_name(COMPANY_PROVIDER)
+    assert row.get_models()[0]["id"] == "qwen3.7-plus"
+
+    _publish_chat_catalog(
+        models, "v3", "qwen3.6-plus", ["qwen3.8-flash", "qwen3.7-plus", "qwen3.6-plus"]
+    )
+    await remote.models.bootstrap(owner.id)
+    assert settings.get_active_model() == (COMPANY_PROVIDER, "qwen3.6-plus")
+
+
+@pytest.mark.parametrize("pin", [None, COMPANY_PROVIDER, "personal"])
+async def test_company_catalog_upgrade_migrates_only_automatic_flash(connected_models, pin):
+    remote, models, _ = connected_models
+    flash = "qwen3.8-flash"
+    _publish_chat_catalog(models, "v2", flash, [flash])
+    owner, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    settings = remote.services.settings_repo
+    assert settings.get_active_model() == (COMPANY_PROVIDER, flash)
+    assert settings.get("active_model_automatic") == "1"
+    if pin:
+        settings.set_active_model(pin, flash)
+
+    _publish_chat_catalog(models, "v3", flash, [flash, "qwen3.7-plus", "qwen3.8-max"])
+    assert await remote.models.refresh(owner.id)
+    expected = (pin, flash) if pin else (COMPANY_PROVIDER, "qwen3.8-max")
+    assert settings.get_active_model() == expected
+    assert settings.get("active_model_automatic") == ("0" if pin else "1")
+    row = remote.services.provider_repo.get_by_name(COMPANY_PROVIDER)
+    assert [model["id"] for model in row.get_models()] == ["qwen3.8-max", "qwen3.7-plus", flash]
 
 
 async def test_catalog_refresh_tracks_automatic_default_but_preserves_explicit_choice(
@@ -659,3 +829,35 @@ async def test_client_status_exposes_only_public_configuration(connected_models)
     assert "api_key" not in json.dumps(payload)
     assert "st-issued" not in json.dumps(payload)
     assert "remote_token" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize(
+    "failure,attempts", [(httpx.ReadTimeout, 2), (httpx.ConnectError, 2), (ValueError, 1)]
+)
+async def test_activity_recovers_only_from_transient_transport_errors(
+    connected_models, monkeypatch, failure, attempts
+):
+    from octop.infra.errors import ErrorCode
+
+    remote, _, _ = connected_models
+    user, _ = await remote.login("fiction-owner", "FictionalSecure617!")
+    original = remote.request
+    seen = []
+
+    async def simulate(path, **kwargs):
+        if path == "activity":
+            seen.append(kwargs["body"])
+            if len(seen) == 1:
+                raise OctopError(ErrorCode.COMPANY_AUTH_UNAVAILABLE, "unavailable") from failure(
+                    "test"
+                )
+        return await original(path, **kwargs)
+
+    monkeypatch.setattr(remote, "request", simulate)
+    if attempts == 1:
+        with pytest.raises(OctopError):
+            await remote._report_activity(user.id, 1, require_full=True)
+    else:
+        await remote._report_activity(user.id, 1, require_full=True)
+        assert seen[0] == seen[1]
+    assert len(seen) == attempts

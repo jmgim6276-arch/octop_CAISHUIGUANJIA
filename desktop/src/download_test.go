@@ -70,7 +70,7 @@ func TestEnsurePortableReplacesOlderRuntime(t *testing.T) {
 
 	oldZip := filepath.Join(t.TempDir(), "old.zip")
 	writeTestGreenZip(t, oldZip, "0.9.31")
-	if err := unzipGreen(oldZip, root); err != nil {
+	if err := unzipGreen(oldZip, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(root, "stale.txt")
@@ -106,7 +106,7 @@ func TestEnsurePortableUpgradesBundledVersionAfterDatabaseBackup(t *testing.T) {
 
 	oldZip := filepath.Join(t.TempDir(), "old.zip")
 	writeTestGreenZip(t, oldZip, "0.9.29")
-	if err := unzipGreen(oldZip, root); err != nil {
+	if err := unzipGreen(oldZip, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	database := filepath.Join(home, "kxcz.db")
@@ -146,7 +146,7 @@ func TestEnsurePortableKeepsRuntimeWhenDatabaseBackupFails(t *testing.T) {
 
 	oldZip := filepath.Join(t.TempDir(), "old.zip")
 	writeTestGreenZip(t, oldZip, "0.9.29")
-	if err := unzipGreen(oldZip, root); err != nil {
+	if err := unzipGreen(oldZip, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, "kxcz.db"), []byte("database"), 0o600); err != nil {
@@ -182,7 +182,7 @@ func TestEnsurePortableKeepsNewerExistingRuntime(t *testing.T) {
 
 			newZip := filepath.Join(t.TempDir(), "new.zip")
 			writeTestGreenZip(t, newZip, test.installed)
-			if err := unzipGreen(newZip, root); err != nil {
+			if err := unzipGreen(newZip, root, nil); err != nil {
 				t.Fatal(err)
 			}
 			// An in-app package upgrade can leave the original VERSION.txt behind.
@@ -244,7 +244,7 @@ func TestPortableVersionPrefersNewerMetadataOverVersionTxt(t *testing.T) {
 	root := portableDir()
 	b4Zip := filepath.Join(t.TempDir(), "b4.zip")
 	writeTestGreenZip(t, b4Zip, "1.0.2b4")
-	if err := unzipGreen(b4Zip, root); err != nil {
+	if err := unzipGreen(b4Zip, root, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,7 +310,7 @@ func TestEnsurePortableKeepsCurrentRuntimeWhenReplacementIsInvalid(t *testing.T)
 
 	currentZip := filepath.Join(t.TempDir(), "current.zip")
 	writeTestGreenZip(t, currentZip, "0.9.31")
-	if err := unzipGreen(currentZip, root); err != nil {
+	if err := unzipGreen(currentZip, root, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -340,7 +340,7 @@ func TestEnsurePortableReplacesLegacyRuntimeWithoutVersionFiles(t *testing.T) {
 
 	oldZip := filepath.Join(t.TempDir(), "old.zip")
 	writeTestGreenZip(t, oldZip, "0.9.31")
-	if err := unzipGreen(oldZip, root); err != nil {
+	if err := unzipGreen(oldZip, root, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(root, "VERSION.txt")); err != nil {
@@ -425,7 +425,7 @@ func TestEnsurePortablePrereleaseUpgrade(t *testing.T) {
 			root := portableDir()
 			oldZip := filepath.Join(t.TempDir(), "old.zip")
 			writeTestGreenZip(t, oldZip, test.installed)
-			if err := unzipGreen(oldZip, root); err != nil {
+			if err := unzipGreen(oldZip, root, nil); err != nil {
 				t.Fatal(err)
 			}
 			marker := filepath.Join(root, "keep.txt")

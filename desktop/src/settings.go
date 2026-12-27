@@ -35,12 +35,12 @@ func defaultSettings() Settings {
 }
 
 func octopHome() string {
-	if v := os.Getenv("OCTOP_HOME"); v != "" {
+	if v := os.Getenv("OCTOP_HOME"); v != "" && !freshCompanyProfile() {
 		return v
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".kxcz"
+		return companyAccountHome(".")
 	}
 	return companyAccountHome(home)
 }
@@ -75,7 +75,7 @@ func loadSettings() Settings {
 	if s.Port == 0 {
 		s.Port = 8088
 	}
-	if s.Locale != LocaleZH && s.Locale != LocaleEN {
+	if freshCompanyProfile() || (s.Locale != LocaleZH && s.Locale != LocaleEN) {
 		s.Locale = LocaleZH
 	}
 	return s
@@ -90,6 +90,9 @@ func (st *settingsStore) get() Settings {
 func (st *settingsStore) save(next Settings) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	if freshCompanyProfile() {
+		next.Locale = LocaleZH
+	}
 	if next.Port == 0 {
 		next.Port = 8088
 	}

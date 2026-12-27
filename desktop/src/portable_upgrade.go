@@ -46,14 +46,18 @@ func desktopSQLitePath(home string) (string, bool, error) {
 		return "", false, fmt.Errorf("read database config: %w", err)
 	}
 
-	if os.Getenv("OCTOP_DATABASE_URL") != "" {
-		driver = "postgresql"
-	}
-	if value := strings.TrimSpace(os.Getenv("OCTOP_DATABASE_DRIVER")); value != "" {
-		driver = strings.ToLower(value)
-	}
-	if value := os.Getenv("OCTOP_DATABASE_SQLITE_PATH"); value != "" {
-		sqlitePath = value
+	// Match startOctopWithHome: a fresh company profile never inherits the
+	// launching process's database overrides, including during upgrade backup.
+	if !freshCompanyProfile() {
+		if os.Getenv("OCTOP_DATABASE_URL") != "" {
+			driver = "postgresql"
+		}
+		if value := strings.TrimSpace(os.Getenv("OCTOP_DATABASE_DRIVER")); value != "" {
+			driver = strings.ToLower(value)
+		}
+		if value := os.Getenv("OCTOP_DATABASE_SQLITE_PATH"); value != "" {
+			sqlitePath = value
+		}
 	}
 	if driver == "postgresql" {
 		return "", false, nil

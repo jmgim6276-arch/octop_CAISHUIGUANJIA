@@ -1,0 +1,11 @@
+[Unit]
+Description=Check company key recycling every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+Unit=kxcz-key-recycle.service
+
+[Install]
+WantedBy=timers.target

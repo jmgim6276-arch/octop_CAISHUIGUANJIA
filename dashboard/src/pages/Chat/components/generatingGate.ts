@@ -1,3 +1,5 @@
+import { ASK_USER_TOOL_NAME } from "../../../api/types/hitl";
+
 /**
  * Whether the chat footer should show the unified "generating" indicator.
  * One bottom status for the whole turn (no separate thinking / continuing).
@@ -41,8 +43,8 @@ export function isInvisibleAssistantPlaceholder(message: {
 
 /**
  * True until this turn has something to draw besides the footer status.
- * A decision-only placeholder must not count, or the elapsed label flips
- * and the avatar stays hidden until the first tool or token.
+ * A decision-only placeholder must not count, or the avatar stays hidden
+ * until the first tool or token.
  */
 export function awaitingVisibleAssistantReply(
   messages: Array<{
@@ -70,8 +72,8 @@ export function awaitingVisibleAssistantReply(
 }
 
 /**
- * Footer + elapsed timer phase for the unified generating indicator.
- * Elapsed only while we are still waiting for the first visible assistant row.
+ * Show the avatar only until the first visible assistant row. The turn clock
+ * remains mounted across thinking, tool calls and the final response.
  */
 export function chatGeneratingPhase(opts: {
   isStreaming: boolean;
@@ -82,7 +84,7 @@ export function chatGeneratingPhase(opts: {
   awaitingVisibleReply?: boolean;
 }): {
   showFooter: boolean;
-  showElapsed: boolean;
+  showAvatar: boolean;
   membersOnly: boolean;
 } {
   const showFooter = shouldShowGenerating(opts);
@@ -92,23 +94,58 @@ export function chatGeneratingPhase(opts: {
   const stillWaiting =
     opts.awaitingVisibleReply ??
     (!opts.lastMessageRole || opts.lastMessageRole === "user");
-  const showElapsed = Boolean(showFooter && !membersOnly && stillWaiting);
-  return { showFooter, showElapsed, membersOnly };
+  const showAvatar = Boolean(showFooter && !membersOnly && stillWaiting);
+  return { showFooter, showAvatar, membersOnly };
 }
 
-export type GenerationPhase = "preparing" | "model" | "tool" | "file";
+export type GenerationPhase =
+  | "preparing"
+  | "thinking"
+  | "model"
+  | "tool"
+  | "file"
+  | "read"
+  | "task"
+  | "approval";
 
-export function currentGenerationPhase(message?: {
+type ProgressMessage = {
   role: string;
   status?: string;
-  toolData?: { name?: string };
-}): GenerationPhase {
-  if (!message || message.role === "user") return "preparing";
-  const name = message.toolData?.name;
-  if (message.status !== "streaming" || !name) return "model";
-  return /(?:write_file|edit_file|run_tax_calculation|reconcile_invoice_ledger)$/.test(
-    name,
+  content?: string;
+  contentBlocks?: ReadonlyArray<{ type: string }>;
+  hitlData?: { status?: string };
+  toolData?: { name?: string; output?: unknown };
+};
+
+/** The newest tool may have finished before a sibling in the same turn. */
+export function currentGenerationPhase(
+  messages: readonly ProgressMessage[],
+): GenerationPhase {
+  const last = messages[messages.length - 1];
+  if (!last || last.role === "user") return "preparing";
+  if (last.hitlData && (last.hitlData.status ?? "pending") === "pending") {
+    return "approval";
+  }
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.role === "user") break;
+    const tool = msg.toolData;
+    if (msg.status !== "streaming" || !tool?.name || tool.output !== undefined)
+      continue;
+    if (tool.name === ASK_USER_TOOL_NAME) return "preparing";
+    if (tool.name === "task" || tool.name === "ask_agent") return "task";
+    if (tool.name === "read_file") return "read";
+    return /(?:write_file|edit_file|run_tax_calculation|reconcile_invoice_ledger)$/.test(
+      tool.name,
+    )
+      ? "file"
+      : "tool";
+  }
+  if (
+    last.status === "streaming" &&
+    !last.content?.trim() &&
+    last.contentBlocks?.[last.contentBlocks.length - 1]?.type === "thinking"
   )
-    ? "file"
-    : "tool";
+    return "thinking";
+  return "model";
 }

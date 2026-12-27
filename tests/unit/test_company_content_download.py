@@ -60,7 +60,16 @@ async def test_download_and_receipt_use_account_binding(downloader):
     assert download.cache.load("1.0.0").catalog == result.catalog
     await download.receipt(7, "local-binding", version="1.0.0", status="downloaded")
     assert len(requests) == 3
+    assert all(r.headers.get_list("X-KXCZ-App-Version") == ["1.0.2"] for r in requests)
     assert b"device-secret" not in canonical_json(result.catalog.model_dump())
+
+
+async def test_client_upgrade_is_not_reported_as_unavailable_storage(downloader):
+    download, *_ = downloader
+    download.accounts.transport = httpx.MockTransport(lambda _: httpx.Response(426))
+    with pytest.raises(OctopError) as exc:
+        await download.check(7, "local-binding")
+    assert exc.value.code == ErrorCode.COMPANY_CLIENT_UPGRADE_REQUIRED
 
 
 async def test_untrusted_metadata_is_rejected_before_archive_request(downloader):

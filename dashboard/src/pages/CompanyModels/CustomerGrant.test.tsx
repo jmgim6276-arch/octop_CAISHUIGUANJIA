@@ -46,6 +46,60 @@ async function select(id: string) {
   fireEvent.click(await screen.findByText(`${id} · ${id} · ${id}`));
 }
 
+it("shows per-member reports and warns when under ten percent remains", async () => {
+  state.account.mockResolvedValue({
+    ...status("a"),
+    reported_usage: {
+      issued: 1,
+      pending: 0,
+      untracked: 0,
+      tokens: 953000,
+      synced_at: 1800000000,
+      details: [
+        {
+          member_id: "m",
+          username: "member-x",
+          key_id: "key-a",
+          model: "m1",
+          expert: "alpha",
+          calls: 3,
+          input_tokens: 900000,
+          output_tokens: 53000,
+          last_call: 1800000000,
+        },
+      ],
+    },
+  });
+  render(<CustomerGrant onDirty={vi.fn()} onOpenKey={vi.fn()} />);
+  await select("a");
+  expect(
+    await screen.findByText("companyModels.lowAllowance"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("member-x")).toBeInTheDocument();
+  expect(screen.getByText((47000).toLocaleString())).toBeInTheDocument();
+});
+
+it("withholds a remaining estimate for missing offline reports", async () => {
+  state.account.mockResolvedValue({
+    ...status("a"),
+    reported_usage: {
+      issued: 1,
+      pending: 1,
+      overdue: 1,
+      untracked: 0,
+      tokens: 200000,
+      synced_at: null,
+      details: [],
+    },
+  });
+  render(<CustomerGrant onDirty={vi.fn()} onOpenKey={vi.fn()} />);
+  await select("a");
+  expect(
+    await screen.findByText("companyModels.usageOverdue"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText((800000).toLocaleString())).not.toBeInTheDocument();
+});
+
 it("assigns a missing key without saving or replacing the existing allowance", async () => {
   const existing = { ...status("a"), key_id: null };
   existing.grant.token_allowance = 2345678;

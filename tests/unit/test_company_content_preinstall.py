@@ -3,6 +3,7 @@
 from dataclasses import replace
 from unittest.mock import Mock
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from octop.infra.content import preinstall
@@ -119,6 +120,111 @@ def test_install_probe_reports_failed_import_without_retry(tmp_path):
     assert len(report) == 1
     assert report[0]["modules_started"] == ["json", "missing_kxcz_probe_fixture", "sys"]
     assert "ModuleNotFoundError" in report[0]["error"]
+
+
+def test_preinstall_decodes_signed_payload_once_and_rejects_inconsistent_profile(
+    tmp_path, source, monkeypatch
+):
+    from octop.infra.content import release
+    from octop.infra.content.catalog import ContentError
+
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    bundle = make_bundle(runtime, source, Ed25519PrivateKey.generate())
+    monkeypatch.setattr(preinstall, "capabilities", lambda **kw: {"python"})
+    read = Mock(wraps=release.inspect_archive)
+    monkeypatch.setattr(release, "inspect_archive", read)
+    preinstall.prepare_public_content(runtime)
+    assert read.call_count == 1
+    profile = bundle / "client.json"
+    original = profile.read_bytes()
+    profile.write_bytes(canonical_json({**parse_json(original), "content_version": "9.0.1"}))
+    with pytest.raises(ContentError, match="bundled content version mismatch"):
+        preinstall.prepare_public_content(runtime)
+    assert read.call_count == 1
+    profile.write_bytes(original)
+    archive = bundle / "content.zip"
+    archive.write_bytes(archive.read_bytes() + b"extra")
+    with pytest.raises(ContentError, match="incomplete or corrupted"):
+        preinstall.prepare_public_content(runtime)
+
+
+def test_unchanged_profile_not_rewritten_but_bundle_still_checked(tmp_path, source, monkeypatch):
+    from octop.infra.content import bundle as media
+    from octop.infra.content.catalog import ContentError
+
+    bundle = make_bundle(tmp_path, source, Ed25519PrivateKey.generate())
+    home = tmp_path / "user"
+    media.prepare_client_profile(bundle, home)
+    write = Mock(side_effect=AssertionError("unchanged profiles must not be rewritten"))
+    monkeypatch.setattr(media, "atomic_bytes", write)
+    monkeypatch.setattr(media, "atomic_json", write)
+    media.prepare_client_profile(bundle, home)
+    (bundle / "content.zip").write_bytes(b"bad")
+    with pytest.raises(ContentError):
+        media.prepare_client_profile(bundle, home)
+    write.assert_not_called()
+
+
+def test_unchanged_signed_content_prepared_once_per_install(tmp_path, source, monkeypatch):
+    import shutil
+
+    from octop.infra.content.catalog import ContentError
+
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    bundle = make_bundle(runtime, source, Ed25519PrivateKey.generate())
+    monkeypatch.setattr(preinstall, "capabilities", lambda **kw: {"python"})
+    previous = tmp_path / "old"
+    saved = previous / "public-content" / "cache" / "releases" / "1.0.0"
+    shutil.copytree(bundle, saved)
+    original = ReleaseCache.stage
+    staged = []
+
+    def record(cache, payload, envelope, **kwargs):
+        staged.append((payload, envelope))
+        return original(cache, payload, envelope, **kwargs)
+
+    monkeypatch.setattr(ReleaseCache, "stage", record)
+    preinstall.prepare_public_content(runtime, previous)
+    assert len(staged) == 1
+    preinstall.prepare_public_content(runtime, previous)
+    assert len(staged) == 2
+    # A damaged previous archive with the same advertised version is not equivalent.
+    (saved / "content.zip").write_bytes(staged[0][0] + b"invalid")
+    with pytest.raises(ContentError):
+        preinstall.prepare_public_content(runtime, previous)
+
+
+@pytest.mark.parametrize("node_ok", [True, False])
+def test_capability_checks_overlap_but_report_in_fixed_order(tmp_path, monkeypatch, node_ok):
+    from threading import Barrier
+
+    from octop.infra.content import runtime
+
+    barrier = Barrier(2, timeout=5)
+    monkeypatch.setenv("KXCZ_NODE_RUNTIME", str(tmp_path))
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: "node.exe")
+
+    def probe(command, cwd, timeout, report):
+        is_node = command[0] == "node.exe"
+        assert timeout == 37
+        barrier.wait()
+        ok = node_ok or not is_node
+        report.append(
+            {"executable": "node" if is_node else "python", "outcome": "passed" if ok else "failed"}
+        )
+        return ok
+
+    path = tmp_path / "diagnosis.json"
+    monkeypatch.setattr(runtime, "_probe", probe)
+    values = runtime.capabilities(probe_timeout=37, report_path=path)
+    assert "company-skills-python" in values
+    assert ("company-skills-node" in values) is node_ok
+    assert [entry["executable"] for entry in parse_json(path.read_bytes())["probes"]] == [
+        "python",
+        "node",
+    ]
 
 
 def test_install_probe_timeout_is_bounded(tmp_path, monkeypatch):

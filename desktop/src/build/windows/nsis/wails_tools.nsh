@@ -17,7 +17,7 @@
     !define INFO_PRODUCTNAME "财税管家"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "1.0.5"
+    !define INFO_PRODUCTVERSION "1.0.6"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "(c) 2026, 凯旋创智"
@@ -122,6 +122,18 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
     !endif
 !macroend
 
+; Windows customer builds know their final uncompressed payload. Embed only
+; the KiB estimate, never enumerate thousands of installed and backup files.
+!ifdef NSIS_WIN32_MAKENSIS & KXCZ_CUSTOMER_V2 & ARG_PORTABLE_ZIP
+    !if "${ARCH}" == "amd64"
+        !tempfile KXCZ_SIZE_FILE
+        !execute 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${__FILEDIR__}\estimated-size.ps1" -RuntimeZip "${ARG_PORTABLE_ZIP}" -Binary "${ARG_WAILS_AMD64_BINARY}" -OutputFile "${KXCZ_SIZE_FILE}"' = 0
+        !define /file KXCZ_PACKAGE_KIB "${KXCZ_SIZE_FILE}"
+        !delfile "${KXCZ_SIZE_FILE}"
+        !undef KXCZ_SIZE_FILE
+    !endif
+!endif
+
 !macro wails.writeUninstaller
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -134,7 +146,24 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
         WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
         WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
 
-        ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+        !ifdef KXCZ_PACKAGE_KIB
+            StrCpy $0 "${KXCZ_PACKAGE_KIB}"
+            ; A successful in-place upgrade retains the previous runtime.
+            ${If} $UpdateBackup != ""
+            ${AndIf} ${FileExists} "$INSTDIR\$UpdateBackup\${PRODUCT_EXECUTABLE}"
+            ${AndIf} ${FileExists} "$INSTDIR\$UpdateBackup\portable\*"
+                IntOp $2 0xFFFFFFFF - $0
+                ClearErrors
+                ReadRegDWORD $1 HKCU "${UNINST_KEY}" "EstimatedSize"
+                ${IfNot} ${Errors}
+                ${AndIf} $1 U<= $2
+                    IntOp $0 $0 + $1
+                ${EndIf}
+                ClearErrors
+            ${EndIf}
+        !else
+            ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+        !endif
         IntFmt $0 "0x%08X" $0
         WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
     !else

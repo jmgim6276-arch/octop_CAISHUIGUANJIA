@@ -1,5 +1,5 @@
 import type { CronTaskExamples } from "../../../api/modules/cronjob";
-import type { UiLocale } from "../../../utils/locale";
+import { CUSTOMER_ZH_ONLY, type UiLocale } from "../../../utils/localePrefs";
 
 /** Two columns only when there is a full six-card set (desktop). */
 export function taskExampleColumns(count: number): 1 | 2 {
@@ -20,6 +20,9 @@ export function resolveTaskExamples(
   defaults: string[],
 ): string[] {
   if (payload == null) return defaults;
+  if (CUSTOMER_ZH_ONLY) {
+    return normalizeTaskExampleCount(_nonEmpty(payload.zh) ?? []);
+  }
   const primary = locale === "zh" ? payload.zh : payload.en;
   const fallback = locale === "zh" ? payload.en : payload.zh;
   const picked = _nonEmpty(primary) ?? _nonEmpty(fallback) ?? [];
