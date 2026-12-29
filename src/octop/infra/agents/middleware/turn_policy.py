@@ -18,6 +18,7 @@ from octop.infra.agents.middleware.reasoning import CONFIG_KEY
 from octop.infra.company_accounts.model_client import COMPANY_PROVIDER
 
 _POLICY = "kxcz_turn_policy"
+_SOLO = "kxcz_no_delegation"
 _READER = "kxcz-evidence-reader"
 _QUICK = re.compile(
     r"简短|简要|一句话|一行|[一二三]句|摘要|简述|话术|润色|改写|微信回复|简报|概括|(?<!\d)(?:\d{1,2}|[12]\d\d|300)\s*字内"
@@ -139,9 +140,14 @@ def turn_policy(ref: str, text: Any) -> str:
 def configure_turn(req: dict[str, Any], ref: str, text: Any) -> None:
     config = dict(req.get("configurable") or {})
     config.pop(_POLICY, None)
+    config.pop(_SOLO, None)
     kind = turn_policy(ref, text)
     if kind:
         config[_POLICY] = kind
+        # Keep the user's explicit prohibition distinct from an inferred
+        # short-answer policy, including when the tool runs after a model call.
+        if kind == "direct" and _NO_DELEGATION.search(text):
+            config[_SOLO] = True
     if config or "configurable" in req:
         req["configurable"] = config
 
@@ -245,14 +251,18 @@ def short_report_model(request: ModelRequest[Any], config: dict[str, Any], text:
 
 
 class TurnPolicyMiddleware(AgentMiddleware[Any, Any]):
-    def __init__(self, reader_model: str = "") -> None:
+    def __init__(self, reader_model: str = "", *, adviser: bool = False) -> None:
         self.reader_model = reader_model
+        self.adviser = adviser
         self._slots = asyncio.Semaphore(2)
 
     def _mode(self, config: dict[str, Any]) -> str:
         mode = str(config.get(_POLICY, ""))
         if not str(config.get("model") or "").startswith(COMPANY_PROVIDER + "/"):
             return ""
+        if self.adviser and mode != "read":
+            # Presentation limits never choose a model budget or remove tools.
+            return "direct" if config.get(_SOLO) else ""
         if mode == "read" and (
             not self.reader_model
             or config.get("model") != self.reader_model
@@ -264,8 +274,10 @@ class TurnPolicyMiddleware(AgentMiddleware[Any, Any]):
 
     def prepare(self, request: ModelRequest[Any], config: dict[str, Any]) -> ModelRequest[Any]:
         mode = self._mode(config)
-        if not mode:
+        if not mode or (self.adviser and not request.tools):
             return request
+        if self.adviser and mode == "direct":
+            return request.override(tools=[t for t in request.tools if _tool_name(t) != "task"])
         blocks: list[Any] = (
             list(request.system_message.content_blocks) if request.system_message else []
         )

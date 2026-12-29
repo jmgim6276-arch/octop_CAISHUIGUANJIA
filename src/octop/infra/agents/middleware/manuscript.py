@@ -54,6 +54,14 @@ class ManuscriptMiddleware(AgentMiddleware[Any, Any]):
         ):
             return response
         reply = response.result[0]
+        review_state = reply.additional_kwargs.get("adviser_review")
+        if isinstance(review_state, dict) and review_state.get("status") in (
+            "incomplete",
+            "blocked",
+            "unverified",
+        ):
+            # A diagnostic is never the requested document.
+            return response
         if (
             reply.tool_calls
             or reply.invalid_tool_calls

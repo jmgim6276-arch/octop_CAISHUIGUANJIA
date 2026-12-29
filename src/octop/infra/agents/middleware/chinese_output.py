@@ -113,7 +113,7 @@ _DATA = re.compile(
 
 
 def _prepare_reply(
-    request: ModelRequest[Any], response: ModelResponse[Any]
+    request: ModelRequest[Any], response: ModelResponse[Any], *, adviser: bool = False
 ) -> tuple[ModelResponse[Any], AIMessage | None]:
     # Do not translate agent state, machine schemas or tool parameters.
     if request.response_format is not None or response.structured_response is not None:
@@ -127,7 +127,9 @@ def _prepare_reply(
             reply, visible or ("正在处理。" if reply.tool_calls else _UNAVAILABLE)
         )
         response = replace(response, result=[reply])
-    text = localize_comparisons(business_reply_text(request.messages, reply))
+    text = localize_comparisons(
+        reply.text if adviser else business_reply_text(request.messages, reply)
+    )
     if text != reply.text:
         reply = _replace_text(reply, text)
         response = replace(response, result=[reply])
@@ -187,6 +189,8 @@ def _finish(
     response: ModelResponse[Any],
     reply: AIMessage,
     rewrite: ModelResponse[Any] | None,
+    *,
+    adviser: bool = False,
 ) -> ModelResponse[Any]:
     text = "正在处理。" if reply.tool_calls else _UNAVAILABLE
     if rewrite and len(rewrite.result) == 1 and isinstance(rewrite.result[0], AIMessage):
@@ -201,7 +205,11 @@ def _finish(
             and _DATA.findall(reply.text) == _DATA.findall(revised)
             and _keeps_comparisons(reply.text, revised)
         ):
-            text = business_reply_text(request.messages, _replace_text(reply, revised))
+            text = (
+                revised
+                if adviser
+                else business_reply_text(request.messages, _replace_text(reply, revised))
+            )
         # The company queue keeps separate per-call receipts, including after
         # fallback. Keep both calls in local message totals as well.
         if other.usage_metadata:
@@ -216,11 +224,14 @@ def _can_rewrite(reply: AIMessage) -> bool:
 
 
 class ChineseOutputMiddleware(AgentMiddleware[Any, Any]):
+    def __init__(self, *, adviser: bool = False) -> None:
+        self.adviser = adviser
+
     def wrap_model_call(
         self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
     ) -> ModelResponse[Any]:
         request = _with_rule(request)
-        response, reply = _prepare_reply(request, handler(request))
+        response, reply = _prepare_reply(request, handler(request), adviser=self.adviser)
         if reply is None:
             return response
         rewrite = None
@@ -232,7 +243,7 @@ class ChineseOutputMiddleware(AgentMiddleware[Any, Any]):
             except Exception:
                 # Never replay the business turn on translation failure.
                 return _finish(request, response, reply, None)
-        return _finish(request, response, reply, rewrite)
+        return _finish(request, response, reply, rewrite, adviser=self.adviser)
 
     async def awrap_model_call(
         self,
@@ -240,7 +251,7 @@ class ChineseOutputMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
         request = _with_rule(request)
-        response, reply = _prepare_reply(request, await handler(request))
+        response, reply = _prepare_reply(request, await handler(request), adviser=self.adviser)
         if reply is None:
             return response
         rewrite = None
@@ -252,7 +263,7 @@ class ChineseOutputMiddleware(AgentMiddleware[Any, Any]):
             except Exception:
                 # Never replay the business turn on translation failure.
                 return _finish(request, response, reply, None)
-        return _finish(request, response, reply, rewrite)
+        return _finish(request, response, reply, rewrite, adviser=self.adviser)
 
     def wrap_tool_call(
         self,

@@ -212,22 +212,25 @@ def _requested_path(
     return replace(response, result=[updated])
 
 
-def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
+def select_task_tools(request: ModelRequest[Any], *, adviser: bool = False) -> ModelRequest[Any]:
     """Rank live tools after permission and knowledge filtering. Never add a tool."""
     latest = next((m for m in reversed(request.messages) if isinstance(m, HumanMessage)), None)
     if latest is None:
         return request
     text = user_request_text(latest, request)
-    if re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
+    if not adviser and re.search(r"是什么|怎么用|举例说明|功能介绍|what is|how to use", text, re.I):
         return request
     if not request.tools:
-        return _direct_check(request, latest, text)
+        return request if adviser else _direct_check(request, latest, text)
     mode = _inline_mode(request, latest, text)
     if mode:
         allowed = {"read_file", "ask_user_question", "calculator", "calculate"}
         if mode != "chat":
             allowed.update(("write_file", "edit_file"))
         tools = [t for t in request.tools if _name(t) in allowed]
+        if adviser:
+            # Preserve explicit source and delivery limits without adding canned advice.
+            return request.override(tools=tools)
         advice = (
             "只按本轮给出的事实和用户指定口径作答。首句直接说清用户最先要的结论和数字，不用标题开场。"
             "计算依据简列一次即可。不补造条件，不延伸到题目之外，不在结尾追加邀约。以下检查只适用于用户所问内容。"
@@ -243,11 +246,12 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
         advice += "".join(note for pattern, note in _DELIVERY_CHECKS if re.search(pattern, text))
         advice += _numeric_guidance(text)
         return _with_advice(request, tools, advice)
-    request = _direct_check(request, latest, text)
+    if not adviser:
+        request = _direct_check(request, latest, text)
     task = next(
         (i for i, (pattern, _) in enumerate(_TASKS) if re.search(pattern, text, re.I)), None
     )
-    if task is None:
+    if task is None and not adviser:
         return request
     tools = list(request.tools)
     selected = latest.additional_kwargs.get("octop_composer_context") or {}
@@ -267,6 +271,9 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
     )
     if offline or (local and not explicit_external):
         tools = [tool for tool in tools if _name(tool) not in _EXTERNAL_DISCOVERY]
+
+    if adviser or task is None:
+        return request.override(tools=tools)
 
     live = {_name(tool) for tool in tools}
     prior: list[str] = []
@@ -334,7 +341,9 @@ class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
         workspace: BackendWorkspace | None = None,
         security: SecurityPolicy | None = None,
         disabled_tools: Callable[[], Collection[str]] | None = None,
+        adviser: bool = False,
     ) -> None:
+        self.adviser = adviser
         self.workspace = workspace
         self.disabled_tools = disabled_tools
         self.security = security
@@ -400,7 +409,7 @@ class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
     def wrap_model_call(
         self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
     ) -> ModelResponse[Any]:
-        selected = select_task_tools(request)
+        selected = select_task_tools(request, adviser=self.adviser)
         return self._normalize_calls(request, selected, handler(selected))
 
     async def awrap_model_call(
@@ -408,5 +417,5 @@ class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
         request: ModelRequest[Any],
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
-        selected = select_task_tools(request)
+        selected = select_task_tools(request, adviser=self.adviser)
         return self._normalize_calls(request, selected, await handler(selected))

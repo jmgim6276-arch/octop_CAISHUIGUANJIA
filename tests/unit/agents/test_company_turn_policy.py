@@ -102,6 +102,57 @@ def test_automatic_reasoning_keeps_explicit_model_and_turn_preferences():
         assert mw.prepare(req, {**read, **conf}).tools == [{"name": "read_file"}]
 
 
+@pytest.mark.parametrize(
+    ("question", "legacy"),
+    [
+        ("请简要回答。", "quick"),
+        ("请简要判断风险。", "direct"),
+        ("列出借贷分录，金额300元，一句话。", "brief"),
+    ],
+)
+def test_adviser_output_length_cannot_remove_tools_or_override_depth(question, legacy):
+    model = ChatOpenAI(model=REF.split("/")[-1], api_key="dummy", extra_body={})
+    request = ModelRequest(
+        model=model,
+        messages=[HumanMessage(question)],
+        tools=[{"name": "write_todos"}, {"function": {"name": "task"}}, {"name": "read_file"}],
+    )
+    turn = {"configurable": {"model": REF}}
+    policy.configure_turn(turn, REF, question)
+    cfg = turn["configurable"]
+    assert cfg["kxcz_turn_policy"] == legacy
+    assert policy.TurnPolicyMiddleware(REF, adviser=True).prepare(request, cfg) is request
+    assert policy.TurnPolicyMiddleware(REF).prepare(request, cfg).tools == [{"name": "read_file"}]
+
+
+async def test_adviser_retains_explicit_no_delegation_for_one_turn_only(monkeypatch):
+    turn = {"configurable": {"model": REF}}
+    monkeypatch.setattr(policy, "get_config", lambda: turn)
+    mw = policy.TurnPolicyMiddleware(REF, adviser=True)
+    question = "仅由你独立判断，简要说明。"
+    policy.configure_turn(turn, REF, question)
+    req = ModelRequest(
+        model=ChatOpenAI(model=REF.split("/")[-1], api_key="dummy"),
+        messages=[HumanMessage(question)],
+        tools=[{"name": "write_todos"}, {"name": "task"}],
+    )
+    internal = req.override(tools=[])
+    assert mw.prepare(internal, turn["configurable"]) is internal
+    assert mw.prepare(req, turn["configurable"]).tools == [{"name": "write_todos"}]
+    task = SimpleNamespace(tool_call={"name": "task", "id": "t", "args": {}})
+
+    async def allowed(_):
+        return ToolMessage(content="ok", tool_call_id="t")
+
+    assert (await mw.awrap_tool_call(task, allowed)).status == "error"
+    policy.configure_turn(turn, REF, "简要说明。")
+    assert (await mw.awrap_tool_call(task, allowed)).text == "ok"
+    task.tool_call["args"] = {"subagent_type": policy.reader_spec()["name"]}
+    assert (await mw.awrap_tool_call(task, allowed)).status == "error"
+    policy.configure_turn(turn, REF, "并行核对两份文件")
+    assert (await mw.awrap_tool_call(task, allowed)).text == "ok"
+
+
 def test_short_evidence_budget_respects_provider_and_explicit_settings():
     text = "请简述租金12000元均摊的借贷分录。"
     chat = ChatOpenAI(model="qwen3.8-flash", api_key="dummy", extra_body={"preserved": True})

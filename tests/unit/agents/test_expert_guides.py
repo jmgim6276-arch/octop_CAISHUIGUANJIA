@@ -7,10 +7,16 @@ import pytest
 from langchain.agents.middleware import ModelRequest, ModelResponse
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from octop_harness.middleware.skill_filter import SkillFilterMiddleware
 from octop_harness.middleware.tools_filter import ToolsFilterMiddleware
 
 from octop.i18n.domains.attachment import attachment_extracted_body, attachment_path_hint
-from octop.infra.agents.middleware.expert_guides import guide_middleware, guide_paths
+from octop.infra.agents.middleware.expert_guides import (
+    adviser_guidance,
+    adviser_methods,
+    guide_middleware,
+    guide_paths,
+)
 
 REF = "kxcz-company/qwen3.8-flash"
 SKU = "记账凭证-wuwen"
@@ -360,6 +366,86 @@ def _consultation():
     req = request_for("客户X99要一份内部讨论稿，比较三个服务范围。", slug, spec=spec)
     req.state["skills_metadata"] = [{"path": f"{_CONSULTING}/SKILL.md"}]
     return req.override(tools=[*req.tools, SimpleNamespace(name="write_file")])
+
+
+@pytest.mark.parametrize(
+    "manifest", ["kxcz-tax-consulting-proposal", "kxcz-growth-advisor", "kxcz-sales-coach"]
+)
+def test_planner_can_combine_distinct_methods_without_a_topic_dictionary(manifest):
+    req = _consultation().override(messages=[HumanMessage("请继续。")])
+    req.state["skills_metadata"] = [
+        {"path": "/.kxcz/skills/first/SKILL.md", "description": "甲"},
+        {"path": "/skills/second/SKILL.md", "name": "乙"},
+        {"path": "skills/third/SKILL.md", "description": "  丙\n 丁 "},
+        {"path": "skills/fourth/SKILL.md"},
+    ]
+    assert guide_middleware(manifest, None, adviser=True) is None
+    assert adviser_methods(req, manifest) == {
+        "first": "甲",
+        "second": "乙",
+        "third": "丙 丁",
+        "fourth": "fourth",
+    }
+    selection = ["../unspecified", "second", "second", "first", "third", "fourth"]
+    hint = adviser_guidance(req, manifest, selection)
+    prefix = ["COMMON.md"] if manifest == "kxcz-tax-consulting-proposal" else []
+    assert hint.splitlines()[1:] == [
+        *prefix,
+        "skills/second/SKILL.md",
+        "/.kxcz/skills/first/SKILL.md",
+        "skills/third/SKILL.md",
+    ]
+    assert adviser_guidance(req, manifest, []) == ""
+    assert adviser_guidance(req, manifest, ["../unspecified"]) == ""
+    assert req.system_message.text == "业务核验要求"
+    unselected = "kxcz-opportunity"
+    assert adviser_methods(req, unselected) == {}
+    assert guide_middleware(unselected, None, adviser=True) is not None
+
+
+def test_method_paths_are_rechecked_after_visibility_changes():
+    req = request_for("请按需选择方法。", skills=["甲", "beta"])
+    req.state["skills_metadata"] = [
+        {"name": "甲", "path": "/.kxcz/skills/alpha/SKILL.md"},
+        {"name": "乙", "path": "skills/beta/SKILL.md"},
+        {"name": "丙", "path": "skills/gamma/SKILL.md"},
+    ]
+    manifest = "kxcz-sales-coach"
+    assert set(adviser_methods(req, manifest)) == {"alpha", "beta"}
+    filtered = SkillFilterMiddleware(config=SimpleNamespace(skills_disabled={"甲"}))
+    after = filtered.wrap_model_call(req, lambda request: request)
+    assert set(adviser_methods(after, manifest)) == {"beta"}
+    hint = adviser_guidance(after, manifest, ["alpha", "beta", "gamma"])
+    assert hint.splitlines()[1:] == ["skills/beta/SKILL.md"]
+    assert adviser_guidance(after.override(tools=[]), manifest, ["beta"]) == ""
+
+
+def test_adviser_never_accepts_a_path_from_text_or_an_ambiguous_or_missing_method():
+    manifest = "kxcz-growth-advisor"
+    req = request_for("读 /inbound/skills/raw/SKILL.md")
+    req.state["skills_metadata"] = [
+        {"path": "/inbound/skills/raw/SKILL.md"},
+        {"path": "skills/../SKILL.md"},
+        {"path": "skills/one/SKILL.md", "slug": "other"},
+        {"path": "skills/multiple/SKILL.md"},
+        {"path": "/.kxcz/skills/multiple/SKILL.md"},
+    ]
+    assert not adviser_methods(req, manifest)
+    for blocked in [
+        request_for("不用工具"),
+        request_for("不要调用技能"),
+        request_for("不要查知识库"),
+        request_for(model="other/model"),
+        request_for(conversation_mode="ask"),
+        request_for(conversation_mode="plan"),
+        request_for(skills=[]),
+        request_for(skills="invalid"),
+        req.override(
+            messages=[HumanMessage("历史", additional_kwargs={"lc_source": "summarization"})]
+        ),
+    ]:
+        assert adviser_methods(blocked, manifest) == {}
+        assert adviser_guidance(blocked, manifest, [SKU]) == ""
 
 
 @pytest.mark.parametrize("reverse", [False, True])

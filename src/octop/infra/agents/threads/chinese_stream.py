@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from octop.infra.agents.middleware.adviser import Turn
 
 from langchain_core.messages import HumanMessage
 
@@ -154,7 +157,7 @@ def _remaining(sent: str, final: str) -> str:
 
 
 async def chinese_reply_stream(
-    chunks: AsyncIterator[Any], *, messages: object = None
+    chunks: AsyncIterator[Any], *, messages: object = None, adviser: Turn | None = None
 ) -> AsyncIterator[Any]:
     """Stream Chinese immediately; hold a suspected draft until the graph commits.
 
@@ -221,10 +224,18 @@ async def chinese_reply_stream(
             yield chunk
             continue
         kind = chunk.get("type")
+        if adviser is not None and adviser.active:
+            # Planning, drafts, reviews and repairs share one model node. Publish
+            # only the authoritative graph update, never a speculative delta.
+            await_commit = True
+            if kind in ("reasoning", "thinking", "reasoning_token"):
+                continue
         if kind == "token":
             content = chunk.get("content")
             if isinstance(content, str) and content:
                 if await_commit:
+                    if adviser is not None and adviser.active:
+                        retry_needed = True
                     # An interrupted turn must not fall back to a speculative draft.
                     if first is None:
                         first = chunk

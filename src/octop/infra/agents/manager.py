@@ -1981,6 +1981,7 @@ class AgentManager:
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
 
+        from octop.infra.agents.middleware.adviser import adviser_session
         from octop.infra.agents.performance import TurnPerformance
         from octop.infra.agents.tax_calculation import tax_workflow_enabled
         from octop.infra.agents.threads.chinese_stream import chinese_reply_stream
@@ -2009,10 +2010,13 @@ class AgentManager:
             with (
                 hitl_thread_scope(thread_id_from_request(req)),
                 turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
+                adviser_session() as adviser,
             ):
                 try:
                     chunks = self._harness_manager.stream(agent_id, cast(Any, req))
-                    async for chunk in chinese_reply_stream(chunks, messages=req.get("messages")):
+                    async for chunk in chinese_reply_stream(
+                        chunks, messages=req.get("messages"), adviser=adviser
+                    ):
                         if isinstance(chunk, dict) and chunk.get("type") == "error":
                             status = "error"
                         if isinstance(chunk, dict) and chunk.get("type") == "hitl_required":
@@ -2051,6 +2055,7 @@ class AgentManager:
         decisions: list[dict[str, Any]],
     ) -> AsyncIterator[Any]:
         """Resume a paused HITL interrupt for *thread_id*."""
+        from octop.infra.agents.middleware.adviser import adviser_session
         from octop.infra.agents.threads.chinese_stream import chinese_reply_stream
 
         if self._harness_manager is None:
@@ -2067,9 +2072,10 @@ class AgentManager:
             with (
                 hitl_thread_scope(thread_id),
                 turn_model_scope(self._stream_model_label(agent_id, {}, thread_id)),
+                adviser_session() as adviser,
             ):
                 chunks = self._harness_manager.resume_hitl(agent_id, thread_id, decisions)
-                async for chunk in chinese_reply_stream(chunks):
+                async for chunk in chinese_reply_stream(chunks, adviser=adviser):
                     yield chunk
             self._apply_pending_bootstrap_graph_refresh(agent_id)
 
@@ -4227,6 +4233,10 @@ class AgentManager:
             and harness_workspace == workspace_dir
         ):
             journal = CitationJournal()
+        from octop.infra.agents.middleware.adviser import AdviserMiddleware
+        from octop.infra.agents.threads.adviser_case import ROLES
+
+        adviser = private_expert and manifest_id in ROLES
         action_confirmation = ActionConfirmationMiddleware(actions)
         agent_middleware: list[Any] = [
             *plugin_middleware,
@@ -4237,6 +4247,7 @@ class AgentManager:
             ReasoningRequestMiddleware(),
             KnowledgeSearchHintMiddleware(),
             TaskToolSelectionMiddleware(
+                adviser=adviser,
                 workspace=ws,
                 security=policy,
                 disabled_tools=lambda: self.get_agent(row.agent_id).config.tools_disabled,
@@ -4259,7 +4270,8 @@ class AgentManager:
                 if private_expert
                 else []
             ),
-            ChineseOutputMiddleware(),
+            ChineseOutputMiddleware(adviser=adviser),
+            *([AdviserMiddleware(manifest_id)] if adviser else []),
             ThreadArtifactsMiddleware(
                 typeset=private_expert,
                 thread_repo=self._repos.thread_repo,
@@ -4461,8 +4473,9 @@ class AgentManager:
             from octop.infra.agents.middleware.expert_guides import guide_middleware
             from octop.infra.agents.middleware.financial_report import FinancialReportMiddleware
 
-            agent_middleware.append(FinancialReportMiddleware(restrict_tools=financial_expert))
-            if guide := guide_middleware(manifest_id, system_prompt or ""):
+            if not adviser:
+                agent_middleware.append(FinancialReportMiddleware(restrict_tools=financial_expert))
+            if guide := guide_middleware(manifest_id, system_prompt or "", adviser=adviser):
                 agent_middleware.append(guide)
 
         mcp_server_configs: dict[str, Any] = {}
@@ -4633,7 +4646,10 @@ class AgentManager:
                 applied = replace(applied, subagents=[*(applied.subagents or []), reader_spec()])
             applied = replace(
                 applied,
-                middleware=[*(applied.middleware or []), TurnPolicyMiddleware(reader_model)],
+                middleware=[
+                    *(applied.middleware or []),
+                    TurnPolicyMiddleware(reader_model, adviser=adviser),
+                ],
             )
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None
