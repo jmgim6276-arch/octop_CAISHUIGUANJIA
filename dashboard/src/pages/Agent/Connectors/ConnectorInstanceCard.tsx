@@ -30,6 +30,7 @@ export function ConnectorInstanceCard({
   const user = useCurrentUser();
   const accent = catalogEntry ? connectorAccent(catalogEntry) : "#8c8c8c";
   const isOwner = user?.id === instance.owner_user_id;
+  if (catalogEntry?.mcp_mode === "private" && !isOwner) return null;
   const ownerLabel =
     instance.owner_display_name || instance.owner_username || "";
   const editable =

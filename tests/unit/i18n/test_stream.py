@@ -132,6 +132,14 @@ def test_unwrap_model_retry_wrapper() -> None:
     )
 
 
+def test_unsupported_pdf_is_actionable_without_provider_payload() -> None:
+    msg = "Error code: 400 - The current model does not support PDF file input. chatcmpl-xyz"
+    detail = format_stream_error(msg, "zh")
+    assert "PDF" in detail and "文字" in detail and "OCR" in detail
+    assert "chatcmpl" not in detail and "Error code" not in detail
+    assert "OCR" in format_stream_error(msg, "en")
+
+
 def test_classify_model_call_failed_fallback() -> None:
     assert (
         classify_stream_error_message("Model call failed after 3 attempts with RuntimeError: boom")

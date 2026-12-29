@@ -3,10 +3,13 @@ import type { ColumnsType } from "antd/es/table";
 import { Eye, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SkillSpec } from "../useSkills";
+import type { ContentChanges } from "../../../../api/modules/contentUpdates";
+import { WorkspaceUpdateBadge } from "../../../SkillPackages/ContentUpdateBadge";
 import { useSkillDisplayName } from "../skillDisplayNames";
 import styles from "../index.module.less";
 
 interface SkillsTableProps {
+  changes?: ContentChanges | null;
   skills: SkillSpec[];
   kind: "custom" | "builtin";
   onView: (skill: SkillSpec) => void;
@@ -17,6 +20,7 @@ interface SkillsTableProps {
 }
 
 export default function SkillsTable({
+  changes,
   skills,
   kind,
   onView,
@@ -32,9 +36,14 @@ export default function SkillsTable({
     {
       title: t("skills.nameLabel"),
       dataIndex: "name",
-      width: "18%",
+      width: 188,
       ellipsis: true,
-      render: (_name: string, row) => skillDisplayName(row),
+      render: (_name: string, row) => (
+        <div className={styles.tableSkillName}>
+          <span>{skillDisplayName(row)}</span>
+          <WorkspaceUpdateBadge skill={row} changes={changes} />
+        </div>
+      ),
     },
     {
       title: t("skills.skillDescription"),
@@ -45,7 +54,7 @@ export default function SkillsTable({
     {
       title: t("skills.source"),
       dataIndex: "kind",
-      width: "10%",
+      width: 110,
       align: "center",
       render: (k: SkillSpec["kind"]) => (
         <Tag
@@ -61,7 +70,7 @@ export default function SkillsTable({
     {
       title: t("skills.table.enabled", "启用"),
       dataIndex: "enabled",
-      width: "8%",
+      width: 76,
       align: "center",
       render: (enabled: boolean, row) => (
         <Switch

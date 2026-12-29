@@ -20,7 +20,9 @@ class CompanyKeyLifecycleRepo:
     def history(self, key_id: str) -> list[dict[str, Any]]:
         with self.db.connect() as c:
             rows = c.execute(
-                "SELECT * FROM company_key_bindings WHERE key_id=? ORDER BY bound_at,binding_id",
+                "SELECT b.*,(SELECT SUM(e.input_tokens+e.output_tokens) FROM company_usage_tickets t "
+                "JOIN company_usage_events e ON t.request_id=e.request_id WHERE t.binding_id=b.binding_id) AS reported_tokens "
+                "FROM company_key_bindings b WHERE key_id=? ORDER BY bound_at,binding_id",
                 (key_id,),
             ).fetchall()
         return [dict(row) for row in rows]

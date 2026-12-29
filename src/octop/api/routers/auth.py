@@ -349,6 +349,10 @@ async def logout(
 ) -> Response:
     """Record an audit event for the current session. JWTs are stateless and not revoked server-side."""
     server.services.audit_repo.write(actor=user.username, action="auth.logout")
+    from octop.infra.taxdesk import embedded
+
+    if embedded.Host.current():
+        await asyncio.to_thread(embedded.logout, user.id)
     from octop.api.deps import company_session_reference, extract_raw_token
     from octop.infra.company_accounts.client import client_for
 

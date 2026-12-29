@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 
 interface AgentMoreActionsProps {
   buttonClassName: string;
+  showLabel?: boolean;
   onSkills: () => void;
   onSubagents: () => void;
   onTools: () => void;
@@ -26,6 +27,7 @@ interface AgentMoreActionsProps {
 /** Overflow menu for expert catalog actions (skills / subagents / …). */
 export default function AgentMoreActions({
   buttonClassName,
+  showLabel,
   onSkills,
   onSubagents,
   onTools,
@@ -83,13 +85,16 @@ export default function AgentMoreActions({
 
   return (
     <Dropdown menu={{ items }} trigger={["click"]} placement="bottomRight">
-      <Tooltip title={t("common.more")} mouseEnterDelay={0.5}>
+      <Tooltip
+        title={t(showLabel ? "nav.personalization" : "common.more")}
+        mouseEnterDelay={0.5}
+      >
         <button
           type="button"
           className={buttonClassName}
-          aria-label={t("common.more")}
+          aria-label={t(showLabel ? "nav.personalization" : "common.more")}
         >
-          <MoreHorizontal size={13} />
+          {showLabel ? t("nav.personalization") : <MoreHorizontal size={13} />}
         </button>
       </Tooltip>
     </Dropdown>

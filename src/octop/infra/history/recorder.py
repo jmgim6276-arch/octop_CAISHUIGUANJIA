@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from octop.infra.gateway.process.message_keys import (
+from octop.infra.gateway.message_metadata import (
     CHECKPOINT_TS_KEY,
     STREAM_ERROR_CODE_KEY,
     STREAM_ERROR_FLAG,

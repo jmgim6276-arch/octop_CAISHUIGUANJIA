@@ -1,0 +1,36 @@
+# Opt in explicitly under http {}, then include server-gate only on the NEW authority.
+# This is a compatibility hint. Never use a client-supplied version as identity.
+# Minimum final desktop build 1.0.6. A blank value may be a web invitation.
+map $http_x_kxcz_app_version $kxcz_build {
+    default                                            invalid;
+    ""                                                 missing;
+    ~^1[.]0[.](?:[6-9]|[1-9][0-9]+)$                    current;
+    ~^1[.][1-9][0-9]*[.](?:0|[1-9][0-9]*)$              current;
+    ~^(?:[2-9]|[1-9][0-9]+)[.](?:0|[1-9][0-9]*)[.](?:0|[1-9][0-9]*)$ current;
+}
+
+# Modern browser flow at the same HTTPS origin as the invitation page.
+# Use an explicit server_name, reject unknown Host values, and preserve Host.
+map "$http_sec_fetch_site|$http_origin|$http_host" $kxcz_invite_web {
+    default 0;
+    ~^same-origin[|]https://(?P<kxcz_invite_site>[a-z0-9.-]+(?::[0-9]+)?)[|](?P=kxcz_invite_site)$ 1;
+}
+
+# Normalized URI without query. Narrow method-specific exclusions come first.
+# "pass" only skips this gate. It does not skip the authority's own checks.
+map "$request_method:$uri" $kxcz_route {
+    default pass;
+    ~^POST:/api/company-auth/(?:model-usage|invitation/installer)/?$ pass;
+    ~^POST:/api/company-content/receipt/?$ pass;
+    ~^GET:/api/auth/registration/?$ pass;
+    ~^POST:/api/(?:auth/phone-code|company-auth/invitation/(?:preview|register))/?$ invite;
+    ~^[^:]+:/api/(?:company-auth|company-members|company-content|company-models/client)(?:/|$) desktop;
+    ~^[^:]+:/api/auth/(?:register|registration|phone-code|company-password-reset|company-invitation)(?:/|$) desktop;
+}
+
+map "$kxcz_route:$kxcz_build:$kxcz_invite_web" $kxcz_require_upgrade {
+    default          1;
+    ~^pass:          0;
+    ~^[^:]+:current: 0;
+    invite:missing:1 0;
+}

@@ -10,6 +10,7 @@
 import { getApiUrl } from "../../../api/config";
 import { selectedCustomer } from "../../Customers/selection";
 import { getAuthToken } from "../../../api/request";
+import i18n from "../../../i18n";
 import type { TokenUsage } from "../../../api/types";
 import { buildDashboardChatWsUrl } from "../../../api/modules/wsChat";
 import { rewritePeerSpeakerId } from "../../../utils/remoteExpert";
@@ -31,7 +32,8 @@ import {
 import { isChatStreamError } from "../../../utils/chatStreamError";
 import { parseToolExecutionFeedback } from "../../../utils/toolMediaBlocks";
 import { buildUserMessageContent } from "../utils/chatAttachments";
-import { hasPendingHitl } from "../utils/pendingHitl";
+import { canSubmitHitl, hasPendingHitl } from "../utils/pendingHitl";
+import { deliveryEntries } from "../utils/deliveryEntries";
 import { sealPriorStreamingAssistants as sealPriorStreamingAssistantsMessages } from "./sealPriorStreamingAssistants";
 import {
   findSpeakerTextToContinue,
@@ -881,6 +883,7 @@ function closeLiveSocket(
 }
 
 /** Cancel any in-flight stream for a session (user stop). */
+const stopApprovals = new WeakMap<SessionStreamState, () => void>();
 export function cancelStream(sessionId: string) {
   const state = sessionStates.get(sessionId);
   if (!state) return;
@@ -890,6 +893,8 @@ export function cancelStream(sessionId: string) {
     live.userCancelled = true;
     sendCancelFrame(live.ws, live.threadId || sessionId);
   }
+  stopApprovals.get(state)?.();
+  stopApprovals.delete(state);
   const hadAbort = Boolean(state.abortController);
   const hadStreaming = state.isStreaming;
   const hadStreamingMsgs = state.messages.some((m) => m.status === "streaming");
@@ -905,6 +910,12 @@ export function cancelStream(sessionId: string) {
   if (hadStreamingMsgs) {
     state.messages = state.messages.map((m) =>
       m.status === "streaming" ? { ...m, status: "done" as const } : m,
+    );
+  }
+  if ((hadStreaming || hadStreamingMsgs) && state.messages.length) {
+    const index = state.messages.length - 1;
+    state.messages = state.messages.map((message, i) =>
+      i === index ? { ...message, taskInterrupted: true } : message,
     );
   }
   if (hadAbort || hadStreaming || hadStreamingMsgs || hadLive) {
@@ -1247,6 +1258,47 @@ function findLastToolMessageIndex(
   return -1;
 }
 
+/** Attach only to the active speaker's answer. Snapshots can include other turns. */
+function attachAnswerDeliverables(
+  state: SessionStreamState,
+  chunk: Extract<HarnessChunk, { type: "state_update" | "done" }>,
+  speaker?: string,
+): void {
+  let raw = chunk.kxcz_deliverables;
+  if (raw == null && chunk.type === "state_update") {
+    const data = chunk.data as { messages?: unknown[] } | null;
+    if (!Array.isArray(data?.messages) || data.messages.length !== 1) return;
+    const last = data.messages[0] as {
+      id?: string;
+      type?: string;
+      role?: string;
+      additional_kwargs?: { kxcz_deliverables?: unknown };
+    } | null;
+    if (!last?.id || !usageSamplesByState.get(state)?.has(last.id)) return;
+    const role = last.role ?? last.type;
+    if (role && role !== "assistant" && role !== "ai") return;
+    raw = last.additional_kwargs?.kxcz_deliverables;
+  }
+  const deliverables = deliveryEntries(raw);
+  if (!deliverables.length) return;
+  const host = sessionHostAgentId(state);
+  const index = chunk.team_wrapup
+    ? findWrapupTextToContinue(state.messages, speaker, host)
+    : findSpeakerTextToContinue(
+        state.messages,
+        speaker,
+        host,
+        continueTokenOpts(state),
+      );
+  const answer = state.messages[index];
+  if (answer?.status !== "streaming" || !answer.content.trim()) return;
+  state.messages = [
+    ...state.messages.slice(0, index),
+    { ...answer, deliverables },
+    ...state.messages.slice(index + 1),
+  ];
+}
+
 function handleHarnessChunk(
   state: SessionStreamState,
   chunk: HarnessChunk,
@@ -1291,6 +1343,7 @@ function handleHarnessChunk(
       closeToolCall(state, chunk.messages, sessionId, speaker);
       break;
     case "done":
+      if (!chunk.hitl_paused) attachAnswerDeliverables(state, chunk, speaker);
       if (!chunk.team_wrapup) {
         const pending =
           typeof chunk.pending_plan_path === "string"
@@ -1298,7 +1351,7 @@ function handleHarnessChunk(
             : "";
         state.pendingPlanPath = pending || null;
       }
-      if (Boolean(chunk.team_wrapup)) {
+      if (chunk.team_wrapup) {
         finalizeWrapupMessages(state, speaker);
         clearSpeakerLive(state, speaker);
         // Wrap-up means members already finished — drop stale live bits
@@ -1404,6 +1457,8 @@ function handleHarnessChunk(
     }
     case "state_update":
     case "state_snapshot":
+      if (chunk.type === "state_update")
+        attachAnswerDeliverables(state, chunk, speaker);
       updateContextUsageFromChunk(state, chunk);
       break;
     case "custom":
@@ -2299,6 +2354,9 @@ function parseHitlRequest(raw: Record<string, unknown>) {
       return {
         name: typeof row.name === "string" ? row.name : "tool",
         args: parseActionArgs(row.args),
+        ...(row.requires_confirmation === true
+          ? { requires_confirmation: true }
+          : {}),
         description:
           typeof row.description === "string" ? row.description : undefined,
       };
@@ -2333,21 +2391,26 @@ function resolveHitlPending(
   status: "approved" | "rejected",
   policy?: { mode: string; tools?: string[] },
   pendingId?: string,
+  partial = false,
 ): void {
-  const resolution =
-    status === "rejected"
-      ? undefined
-      : policy?.mode === "allow_all"
-      ? "allow_all"
-      : policy?.mode === "allow_tools"
-      ? "allow_tool"
-      : "approve";
+  const resolution = partial
+    ? "partial"
+    : status === "rejected"
+    ? undefined
+    : policy?.mode === "allow_all"
+    ? "allow_all"
+    : policy?.mode === "allow_tools"
+    ? "allow_tool"
+    : "approve";
   const targetId = pendingId?.trim();
   state.messages = state.messages.map((m) => {
     const hitl = m.hitlData;
     if (!hitl || (hitl.status ?? "pending") !== "pending") return m;
     if (targetId && hitl.pending_id !== targetId) return m;
-    return { ...m, hitlData: { ...hitl, status, resolution } };
+    return {
+      ...m,
+      hitlData: { ...hitl, status, resolution, submitting: false },
+    };
   });
 }
 
@@ -3190,6 +3253,43 @@ async function consumeSseResponse(
   finish(false, hasPendingHitl(state.messages));
 }
 
+// An account check can fail before the approval route claims the card.
+// The desktop caches this failure for 3 seconds. Never replay other 503s.
+async function resumeError(response: Response): Promise<string | undefined> {
+  if (response.ok) return;
+  const body = await response.json().catch(() => null);
+  const code = body?.error?.code;
+  if (response.status === 503 && code === "COMPANY_AUTH_UNAVAILABLE") {
+    return "chat.hitl.authUnavailable";
+  }
+  if (
+    code === "COMPANY_SESSION_REVOKED" ||
+    code === "COMPANY_LICENSE_INACTIVE" ||
+    code === "USER_DISABLED" ||
+    code === "COMPANY_CONTENT_BUSY"
+  )
+    return `apiErrors.${code}`;
+  if (response.status === 401) return "apiErrors.TOKEN_EXPIRED";
+  if (response.status === 403) return "apiErrors.FORBIDDEN";
+  if (response.status === 404) return "apiErrors.AGENT_NOT_FOUND";
+  if (response.status === 400 || response.status === 422)
+    return "chat.hitl.invalidDecision";
+  return "chat.hitl.resultUnknown";
+}
+
+function waitForAccountRetry(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, 3200);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+
 export async function resumeHitl(
   sessionId: string,
   agentId: string,
@@ -3201,6 +3301,25 @@ export async function resumeHitl(
   pendingId?: string,
 ): Promise<void> {
   const state = getOrCreate(sessionId);
+  if (!pendingId) {
+    const pending = state.messages.filter(
+      (m) =>
+        m.hitlData?.pending_id &&
+        (m.hitlData.status ?? "pending") === "pending",
+    );
+    if (pending.length === 1) pendingId = pending[0].hitlData?.pending_id;
+  }
+  if (
+    state.messages.some(
+      (m) =>
+        m.hitlData?.submitting ||
+        (m.hitlData &&
+          m.hitlData.pending_id === pendingId &&
+          (!canSubmitHitl(m.hitlData.submissionError) ||
+            (pendingId && (m.hitlData.status ?? "pending") !== "pending"))),
+    )
+  )
+    return;
   const live = liveSockets.get(sessionId);
   // The pause parks the dashboard socket as listen-only. Aborting it sends
   // cancel and streamEnd, which flushes messages the user queued during the
@@ -3218,7 +3337,43 @@ export async function resumeHitl(
   const continuedSpeaker = keepRoomListen
     ? pendingCardSpeaker(state, pendingId)
     : undefined;
-  resolveHitlPending(state, hitlStatus, hitlPolicy, pendingId);
+  const card = state.messages.find(
+    (m) =>
+      m.hitlData &&
+      m.hitlData.pending_id === pendingId &&
+      (m.hitlData.status ?? "pending") === "pending",
+  );
+  const isOriginalCard = (m: ChatMessage) =>
+    m.id === card?.id &&
+    m.hitlData?.pending_id === pendingId &&
+    (m.hitlData?.status ?? "pending") === "pending";
+  const markSubmission = (submitting: boolean, submissionError?: string) => {
+    state.messages = state.messages.map((m) =>
+      isOriginalCard(m) && m.hitlData
+        ? { ...m, hitlData: { ...m.hitlData, submitting, submissionError } }
+        : m,
+    );
+  };
+  markSubmission(true);
+  const controller = new AbortController();
+  state.abortController = controller;
+  let awaitingRetry = false;
+  controller.signal.addEventListener(
+    "abort",
+    () => {
+      if (
+        state.messages.some((m) => isOriginalCard(m) && m.hitlData?.submitting)
+      ) {
+        markSubmission(
+          false,
+          awaitingRetry
+            ? "chat.hitl.authUnavailable"
+            : "chat.hitl.resultUnknown",
+        );
+      }
+    },
+    { once: true },
+  );
   if (keepRoomListen) {
     // The member is still in this turn. Keep their bubble and the
     // "responding" indicator until their own done frame arrives.
@@ -3230,20 +3385,36 @@ export async function resumeHitl(
     emitStreamEvent({ kind: "streamStart", sessionId });
   }
 
-  const controller = new AbortController();
-  state.abortController = controller;
-
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
+    "Accept-Language": i18n.language?.startsWith("en") ? "en" : "zh",
   };
   const token = getAuthToken();
   if (token) {
     (headers as Record<string, string>).Authorization = `Bearer ${token}`;
   }
 
+  if (pendingId) {
+    stopApprovals.set(state, () => {
+      if (awaitingRetry) return;
+      const path = [agentId, threadId, pendingId].map(encodeURIComponent);
+      void fetch(
+        getApiUrl(
+          `/agents/${path[0]}/threads/${path[1]}/resume/${path[2]}/stop`,
+        ),
+        {
+          method: "POST",
+          headers,
+        },
+      ).catch(() => {
+        /* A lost connection will resync from server history. */
+      });
+    });
+  }
   let finished = false;
   const finish = (skipRefresh = false, keepPaused = false) => {
+    if (state.abortController === controller) stopApprovals.delete(state);
     if (finished) return;
     finished = true;
     pendingResumeBySession.delete(sessionId);
@@ -3278,8 +3449,21 @@ export async function resumeHitl(
     if (!skipRefresh) onStreamEnd?.();
   };
 
+  const fail = (reason: string) => {
+    if (
+      card &&
+      (state.messages.some(isOriginalCard) || hasPendingHitl(state.messages))
+    ) {
+      markSubmission(false, reason);
+      finish(true, true);
+    } else {
+      appendErrorBubble(state, i18n.t(reason));
+      finish();
+    }
+  };
   try {
-    const res = await fetch(getApiUrl(`/agents/${agentId}/chat/hitl/resume`), {
+    const url = getApiUrl(`/agents/${agentId}/chat/hitl/resume`);
+    const options = {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -3289,17 +3473,39 @@ export async function resumeHitl(
         ...(hitlPolicy ? { hitl_policy: hitlPolicy } : {}),
       }),
       signal: controller.signal,
-    });
-    if (!res.ok) {
-      appendErrorBubble(state, `HITL resume failed (${res.status})`);
-      finish();
-      return;
+    };
+    let res = await fetch(url, options);
+    let error = await resumeError(res);
+    if (pendingId && card && error === "chat.hitl.authUnavailable") {
+      awaitingRetry = true;
+      await waitForAccountRetry(controller.signal);
+      awaitingRetry = false;
+      if (controller.signal.aborted || state.abortController !== controller)
+        return;
+      if (
+        isSessionFocused(sessionId) &&
+        getAuthToken() === token &&
+        state.messages.some((m) => isOriginalCard(m) && m.hitlData?.submitting)
+      ) {
+        res = await fetch(url, options);
+        error = await resumeError(res);
+      }
     }
+    if (controller.signal.aborted || state.abortController !== controller)
+      return;
+    if (error) return fail(error);
+    resolveHitlPending(
+      state,
+      hitlStatus,
+      hitlPolicy,
+      pendingId,
+      hitlStatus === "rejected" && decisions.some((d) => d.type === "approve"),
+    );
     await consumeSseResponse(state, sessionId, res, controller, finish);
-  } catch (err: unknown) {
-    if ((err as Error).name === "AbortError") return;
-    appendErrorBubble(state, (err as Error).message || "HITL resume error");
-    finish();
+  } catch {
+    if (controller.signal.aborted || state.abortController !== controller)
+      return;
+    fail("chat.hitl.resultUnknown");
   }
 }
 

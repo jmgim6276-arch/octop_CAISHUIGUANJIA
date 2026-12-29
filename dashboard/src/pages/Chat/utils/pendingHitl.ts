@@ -14,6 +14,15 @@ export type PendingAsk = {
   questions: AskQuestion[];
 };
 
+/** Before another manual attempt, require proof that the card was never claimed. */
+export function canSubmitHitl(error?: string): boolean {
+  return (
+    !error ||
+    error === "chat.hitl.authUnavailable" ||
+    error === "apiErrors.COMPANY_CONTENT_BUSY"
+  );
+}
+
 /** True when a pending HITL can actually be resumed on the server. */
 export function isResumableHitl(
   hitl: ChatMessage["hitlData"] | undefined,
@@ -60,6 +69,8 @@ export function findPendingApproval(
     ) {
       continue;
     }
+    // Avoid an automatic approval loop when the previous request failed.
+    if (hitl.submitting || hitl.submissionError) return null;
     return {
       messageId: message.id,
       actions: hitl.action_requests,
@@ -75,7 +86,11 @@ export function findAutoResumableApproval(
   messages: ChatMessage[],
 ): PendingApproval | null {
   const pending = findPendingApproval(messages);
-  if (!pending) return null;
+  if (
+    !pending ||
+    pending.actions.some((action) => action.requires_confirmation)
+  )
+    return null;
   if (policy.mode === "allow_all") return pending;
   if (policy.mode === "allow_tools") {
     const allowed = new Set(policy.tools ?? []);
@@ -120,6 +135,7 @@ export function findPendingAsk(messages: ChatMessage[]): PendingAsk | null {
     if (
       !hitl ||
       (hitl.status ?? "pending") !== "pending" ||
+      !canSubmitHitl(hitl.submissionError) ||
       !isAskHitl(hitl.action_requests) ||
       !isResumableHitl(hitl)
     ) {

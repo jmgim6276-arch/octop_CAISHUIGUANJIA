@@ -380,6 +380,97 @@
       "remote_transport": "streamable_http"
     },
     {
+      "kind": "opencpai",
+      "name": { "en": "OpenCPAi Knowledge Base", "zh": "审小匠知识库" },
+      "description": {
+        "en": "Search accounting and auditing standards and regulatory documents. Read-only access for your own account.",
+        "zh": "用本人账号检索会计、审计准则和监管规定，按需阅读原文。"
+      },
+      "auth_kind": "oauth2",
+      "doc_url": "https://www.opencpai.com/knowledge/",
+      "guide_url": "https://www.opencpai.com/blog/audit-mcp-complete-guide/",
+      "icon": "opencpai",
+      "color": "#156354",
+      "phase": "available",
+      "mcp_mode": "private",
+      "category": "knowledge",
+      "auth_hint": {
+        "en": "Authorize read-only access in your browser. Only search terms or document IDs and offsets are sent. This connector cannot upload files or start audits.",
+        "zh": "在浏览器中授权只读访问。查询时仅发送检索词或文档编号和阅读位置，不上传文件、不启动审计任务。"
+      },
+      "oauth_issuer": "https://api.opencpai.com",
+      "mcp_url": "https://api.opencpai.com/mcp",
+      "oauth_resource": "https://api.opencpai.com/mcp",
+      "oauth_scopes": "audit:read",
+      "remote_transport": "streamable_http"
+    },
+    {
+      "kind": "qcc-open",
+      "name": { "en": "Qichacha Open Platform", "zh": "企查查开放平台" },
+      "description": {
+        "en": "An optional source for company search and registration changes in Opportunity Management. Each lookup requires your approval and may incur charges.",
+        "zh": "供商机管理专家按需补查企业简称和工商变更。仅在你指定并批准后使用，查询可能计费。"
+      },
+      "auth_kind": "custom_fields",
+      "doc_url": "https://openapi.qcc.com/",
+      "icon": "qcc",
+      "color": "#008CFF",
+      "phase": "available",
+      "mcp_mode": "private",
+      "category": "professional",
+      "auth_hint": {
+        "en": "Use a separate key pair from the Qichacha Open Platform, not your Qichacha MCP token. Testing checks the format locally only.",
+        "zh": "请使用企查查开放平台的密钥对，企查查 MCP 令牌不适用。测试仅在本地检查格式。"
+      },
+      "credential_fields": [
+        {
+          "key": "app_key",
+          "label": { "en": "App Key", "zh": "应用密钥（App Key）" },
+          "field_type": "password",
+          "secret": true
+        },
+        {
+          "key": "secret_key",
+          "label": { "en": "Secret Key", "zh": "签名密钥（Secret Key）" },
+          "field_type": "password",
+          "secret": true
+        }
+      ]
+    },
+    {
+      "kind": "qxy-open",
+      "name": { "en": "Qixiangyun Business Lookup", "zh": "企享云商事查询" },
+      "description": {
+        "en": "Company search (0046), due diligence and registration changes (0068), authorized monthly records (0050) and policy lookup (0052). Each product requires access and may incur charges.",
+        "zh": "支持企业搜索（0046）、尽调与工商变更（0068）、授权财税采集（0050）和法规查询（0052）。各项需开通，查询可能计费。"
+      },
+      "auth_kind": "custom_fields",
+      "doc_url": "https://www.qixiangyun.com/api/enterprise/multidimensional-data/",
+      "icon": "qxy-open",
+      "color": "#1268AC",
+      "phase": "available",
+      "mcp_mode": "private",
+      "category": "professional",
+      "auth_hint": {
+        "en": "Use your application credentials. For monthly records, also enable 0068 and subscribe to 0050 with parsed results. The company must authorize access and its tax operator must sign in at Qixiangyun. Keep tax login credentials out of this form. Local checks only validate the format.",
+        "zh": "填写本人应用凭据。采集单月财税资料还需 0068 核验主体、订购 0050 解析版、企业授权和办税人员在企享云登录。此处不填税局账号密码。本地检查仅验证格式。"
+      },
+      "credential_fields": [
+        {
+          "key": "app_key",
+          "label": { "en": "App Key", "zh": "应用密钥（App Key）" },
+          "field_type": "password",
+          "secret": true
+        },
+        {
+          "key": "secret_key",
+          "label": { "en": "Secret Key", "zh": "签名密钥（Secret Key）" },
+          "field_type": "password",
+          "secret": true
+        }
+      ]
+    },
+    {
       "kind": "tencent-ardot",
       "name": { "en": "Tencent Ardot", "zh": "腾讯设计 Ardot" },
       "description": {

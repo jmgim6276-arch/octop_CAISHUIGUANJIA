@@ -430,6 +430,18 @@ async def inspect(token: str = Depends(bearer), svc: CompanyAccounts = Depends(s
 
 
 @router.post(
+    "/company-auth/tax-advisor", summary="Exchange a verified device session for Tax Advisor"
+)
+async def advisor_session(
+    response: Response, token: str = Depends(bearer), svc: CompanyAccounts = Depends(service)
+) -> dict[str, Any]:
+    from octop.infra.taxdesk.cloud import exchange
+
+    response.headers["Cache-Control"] = "no-store"
+    return await exchange(svc, token)
+
+
+@router.post(
     "/company-auth/activity", status_code=204, summary="Report current device task activity"
 )
 async def activity(

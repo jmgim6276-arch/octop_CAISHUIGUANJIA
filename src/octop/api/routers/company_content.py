@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 
 from octop.api.deps import current_user, get_server
 from octop.infra.content.authority import ContentAuthority
-from octop.infra.content.catalog import ContentCatalog, ContentError, Version
+from octop.infra.content.catalog import OPPORTUNITY_PUBLIC, ContentCatalog, ContentError, Version
+from octop.infra.content.changes import ItemChange, SignedChanges
 from octop.infra.content.publisher import ContentPublisher
 from octop.infra.content.release import MAX_ARCHIVE_BYTES, SignedRelease
 from octop.infra.errors import ErrorCode, OctopError
@@ -37,6 +38,19 @@ def licensed_identity(
     if not authorization or not authorization.lower().startswith("bearer "):
         raise OctopError(ErrorCode.AUTH_FAILED, "company session required")
     return service.customer(authorization[7:].strip())
+
+
+def customer_target(
+    identity: dict[str, Any] = Depends(licensed_identity),
+    app_version: Version | None = Header(None, alias="X-KXCZ-App-Version", max_length=32),
+    features: str = Header("", alias="X-KXCZ-Content-Features", max_length=256),
+) -> dict[str, Any]:
+    """Device compatibility narrows distribution, never authenticates the account."""
+    return {
+        "account_id": identity["account_id"],
+        "app_version": app_version,
+        "public_lookup": OPPORTUNITY_PUBLIC in {feature.strip() for feature in features.split(",")},
+    }
 
 
 async def run[T](operation: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -106,6 +120,7 @@ class PreviewOut(BaseModel):
     skills: int
     packages: int
     experts: int
+    items: list[ItemChange]
     added: list[str]
     removed: list[str]
     changed: list[str]
@@ -319,11 +334,33 @@ async def transition(
 )
 async def latest(
     response: Response,
-    identity: dict[str, Any] = Depends(licensed_identity),
+    target: dict[str, Any] = Depends(customer_target),
     service: ContentAuthority = Depends(authority),
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    return await run(service.publisher.customer_latest, identity["account_id"])
+    return await run(service.publisher.customer_latest, **target)
+
+
+@router.get(
+    "/company-content/changes",
+    response_model=SignedChanges,
+    summary="Compare installed company content with this account's current release",
+    description="Requires an active company device session. Omit from_version only for a first install. Returns signed item labels and reasons, without resource contents or file paths.",
+)
+async def changes(
+    response: Response,
+    version: Version,
+    from_version: Version | None = None,
+    target: dict[str, Any] = Depends(customer_target),
+    service: ContentAuthority = Depends(authority),
+) -> SignedChanges:
+    response.headers["Cache-Control"] = "no-store"
+    return await run(
+        service.publisher.customer_changes,
+        from_version=from_version,
+        version=version,
+        **target,
+    )
 
 
 @router.get(
@@ -335,11 +372,11 @@ async def latest(
 async def release_history(
     response: Response,
     before: Version,
-    identity: dict[str, Any] = Depends(licensed_identity),
+    target: dict[str, Any] = Depends(customer_target),
     service: ContentAuthority = Depends(authority),
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    return await run(service.publisher.stable_releases, before)
+    return await run(service.publisher.stable_releases, before, **target)
 
 
 @router.get(
@@ -351,11 +388,11 @@ async def release_history(
 async def stable_release(
     version: Version,
     response: Response,
-    identity: dict[str, Any] = Depends(licensed_identity),
+    target: dict[str, Any] = Depends(customer_target),
     service: ContentAuthority = Depends(authority),
 ) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    return await run(service.publisher.stable_release, version, account_id=identity["account_id"])
+    return await run(service.publisher.stable_release, version, **target)
 
 
 @router.get(
@@ -365,10 +402,10 @@ async def stable_release(
 )
 async def download(
     version: str,
-    identity: dict[str, Any] = Depends(licensed_identity),
+    target: dict[str, Any] = Depends(customer_target),
     service: ContentAuthority = Depends(authority),
 ) -> Response:
-    data, _ = await run(service.publisher.download, version, account_id=identity["account_id"])
+    data, _ = await run(service.publisher.download, version, **target)
     return Response(data, media_type="application/zip", headers={"Cache-Control": "no-store"})
 
 

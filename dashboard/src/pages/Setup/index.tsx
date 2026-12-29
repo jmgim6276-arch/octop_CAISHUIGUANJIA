@@ -1,3 +1,4 @@
+import { CUSTOMER_ZH_ONLY } from "../../utils/localePrefs";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Segmented, Steps, Typography } from "antd";
@@ -243,16 +244,18 @@ export default function SetupPage() {
                 </Text>
               </div>
             </div>
-            <Segmented
-              className={styles.wizardHeaderLang}
-              size="small"
-              value={currentLang}
-              options={[
-                { label: t("account.langZh"), value: "zh" },
-                { label: t("account.langEn"), value: "en" },
-              ]}
-              onChange={handleLanguageChange}
-            />
+            {!CUSTOMER_ZH_ONLY && (
+              <Segmented
+                className={styles.wizardHeaderLang}
+                size="small"
+                value={currentLang}
+                options={[
+                  { label: t("account.langZh"), value: "zh" },
+                  { label: t("account.langEn"), value: "en" },
+                ]}
+                onChange={handleLanguageChange}
+              />
+            )}
           </div>
           <Steps
             className={styles.wizardHeaderSteps}

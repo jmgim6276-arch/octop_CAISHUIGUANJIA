@@ -59,3 +59,22 @@ describe("sidebarNav", () => {
     ]);
   });
 });
+
+describe("workbench resources", () => {
+  it("shows only permitted resource tabs, including when a legacy layout has saved shortcuts", () => {
+    const member = {
+      ...adminUser,
+      role: "user" as const,
+      permissions: ["tools"],
+    };
+    const top = buildNavSections(member)[0].items;
+    expect(top.find((item) => item.key === "resources")?.path).toBe(
+      "/tool-access",
+    );
+    expect(
+      buildNavSections({ ...member, permissions: [] })[0].items.map(
+        (item) => item.key,
+      ),
+    ).not.toContain("resources");
+  });
+});

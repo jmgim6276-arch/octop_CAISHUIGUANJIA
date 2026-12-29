@@ -87,6 +87,7 @@ async def register_dynamic_client(
     issuer: str,
     redirect_uri: str,
     client_name: str = "Octop Connector",
+    scope: str | None = None,
 ) -> dict[str, Any]:
     reg_url = metadata.get("registration_endpoint")
     if not reg_url:
@@ -103,6 +104,8 @@ async def register_dynamic_client(
         "response_types": ["code"],
         "token_endpoint_auth_method": auth_method,
     }
+    if scope:
+        payload["scope"] = scope
     r = await safe_request("POST", reg_url, json=payload, timeout=20.0)
     r.raise_for_status()
     data = r.json()
@@ -244,4 +247,6 @@ def _normalize_tokens(
     }
     if body.get("token_type"):
         out["token_type"] = str(body["token_type"])
+    if "scope" in body:
+        out["scope"] = str(body["scope"])
     return out

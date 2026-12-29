@@ -11,7 +11,9 @@ from fastapi.responses import StreamingResponse
 
 from octop.api.common.agent import assert_agent_access
 from octop.api.deps import current_user, get_server
+from octop.api.routers.chat.customer_progress import CustomerProgress
 from octop.api.routers.chat.models import HitlResumeBody, PolishBody
+from octop.api.routers.chat.resume_stream import start_resume, stop_resume
 from octop.api.routers.chat.sse import format_sse
 from octop.i18n.domains.stream import format_stream_error
 from octop.infra.agents.experts.catalog import (
@@ -158,6 +160,7 @@ async def iter_dashboard_hitl_resume_sse(
         session_key=session_key,
         channel_type=channel_type,
     )
+    progress = CustomerProgress(server)
     disconnected = False
     followup_pause = False
     # Clear the in-memory pause before the (possibly long) resume stream so
@@ -185,7 +188,9 @@ async def iter_dashboard_hitl_resume_sse(
                     request_payload["pending_id"] = record.pending_id
                     chunk["request"] = request_payload
             if not disconnected:
-                yield format_sse("chunk", chunk)
+                visible = progress(chunk)
+                if visible is not None:
+                    yield format_sse("chunk", visible)
         # A new approval card is still pending. Draining now would start a
         # turn that expires that card. Keep the queue until a resume finishes
         # without another pause. A plain ``done`` would also make the
@@ -258,7 +263,7 @@ async def resume_hitl(
         user_id=user.id,
         pending_id=requested_id or None,
     )
-    if requested_id and pending is None:
+    if pending is None:
         from octop.i18n.domains.slash import tr as slash_tr  # noqa: PLC0415
         from octop.infra.utils.locale import normalize_locale  # noqa: PLC0415
 
@@ -278,32 +283,69 @@ async def resume_hitl(
         user_id=user.id,
         pending=pending,
     )
-    if pending is not None:
-        reason = decision_rejection_reason(pending, body.decisions)
-        if reason is not None:
-            raise HTTPException(status_code=400, detail=reason)
+    reason = decision_rejection_reason(pending, body.decisions)
+    if reason is not None:
+        raise HTTPException(status_code=400, detail=reason)
+    protected = any(action.get("requires_confirmation") for action in pending.action_requests)
+    if protected and (
+        not requested_id
+        or body.hitl_policy is not None
+        or any(decision["type"] not in ("approve", "reject") for decision in body.decisions)
+    ):
+        raise HTTPException(
+            status_code=400, detail="Confirm this card once without a session policy."
+        )
 
     if body.hitl_policy is not None:
         hitl_coordinator.session_policies.set(body.thread_id, body.hitl_policy.model_dump())
 
-    async def gen() -> AsyncIterator[str]:
-        async for frame in iter_dashboard_hitl_resume_sse(
-            server=server,
-            processor=processor,
-            hitl_coordinator=hitl_coordinator,
-            agent_id=agent_id,
-            thread_id=body.thread_id,
-            user_id=user.id,
-            decisions=body.decisions,
-            pending=pending,
-            session_key=session_key,
-            channel_type=channel_type,
-            locale=resolve_request_locale(request),
-            is_disconnected=request.is_disconnected,
-        ):
-            yield frame
+    # Claim before returning an SSE body. Two tabs can otherwise resolve the
+    # same record before either response starts streaming.
+    hitl_coordinator.store.mark_resolved(
+        pending.pending_id,
+        "rejected" if any(d["type"] == "reject" for d in body.decisions) else "approved",
+    )
+    locale = resolve_request_locale(request)
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    async def keep_running() -> bool:
+        return False
+
+    stream = iter_dashboard_hitl_resume_sse(
+        server=server,
+        processor=processor,
+        hitl_coordinator=hitl_coordinator,
+        agent_id=agent_id,
+        thread_id=body.thread_id,
+        user_id=user.id,
+        decisions=body.decisions,
+        pending=pending,
+        session_key=session_key,
+        channel_type=channel_type,
+        locale=locale,
+        is_disconnected=keep_running,
+    )
+    return StreamingResponse(
+        start_resume(
+            hitl_coordinator.store, user.id, agent_id, body.thread_id, pending.pending_id, stream
+        ),
+        media_type="text/event-stream",
+    )
+
+
+@router.post(
+    "/agents/{agent_id}/threads/{thread_id}/resume/{pending_id}/stop",
+    summary="Stop a previously approved task for this thread",
+)
+async def stop_approved_task(
+    agent_id: str,
+    thread_id: str,
+    pending_id: str,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, bool]:
+    assert_agent_access(server, agent_id, user)
+    store = server.app_runtime.gateway.processor.hitl_coordinator.store
+    return {"stopped": stop_resume(store, user.id, agent_id, thread_id, pending_id)}
 
 
 @router.post("/agents/{agent_id}/chat/polish", summary="Polish prompt")

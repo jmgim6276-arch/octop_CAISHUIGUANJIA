@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Query, Request
 from pydantic import BaseModel, Field
 
+from octop import __version__
 from octop.api.deps import current_user, get_server, require_permission
 from octop.api.routers.update_store import (
     UpgradeTaskStatus,
@@ -62,6 +63,19 @@ class UpgradeBody(BaseModel):
         description="Pin a newer release. Same/older versions are rejected before installation. "
         "Defaults to the channel latest (stable when stable_only).",
     )
+
+
+def _company_client(server: Any) -> bool:
+    return (
+        getattr(getattr(server.services, "config", None), "company_auth_mode", "local") == "client"
+    )
+
+
+def _require_pypi_channel(server: Any) -> None:
+    if _company_client(server):
+        raise OctopError(
+            ErrorCode.FORBIDDEN, "company clients must use signed company installer updates"
+        )
 
 
 def _read_stable_only(server: Any | None) -> bool:
@@ -155,6 +169,9 @@ def _build_status(
             latest_stable = info.latest_stable
             source = info.source
             description = info.description
+        else:
+            error = "could not reach PyPI"
+            error_code = "pypi_unreachable"
     if latest_stable is None and latest_any and not is_prerelease(latest_any):
         latest_stable = latest_any
     payload = _present_status(
@@ -192,7 +209,13 @@ async def update_status(
     _: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
-    """Return last check result; re-probe PyPI when the server cache TTL expires."""
+    """Return the installed version. Company installers use their own signed update channel."""
+    if _company_client(server):
+        # The badge still needs a version. Do not probe an unrelated package, start
+        # another interpreter, or reuse any cached public release on this client.
+        return await asyncio.to_thread(
+            _auto_status, {"current_version": __version__}, stable_only=True
+        )
     stable_only = _read_stable_only(server)
     cached = get_cached_status()
     if cached is not None:
@@ -209,6 +232,7 @@ async def check_for_updates(
     _: Any = Depends(require_permission("update")),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
+    _require_pypi_channel(server)
     stable_only = _read_stable_only(server)
     pypi_info = await asyncio.to_thread(fetch_pypi_info)
     if pypi_info is None:
@@ -238,6 +262,7 @@ async def update_settings(
     _: Any = Depends(require_permission("update")),
 ) -> dict[str, Any]:
     """Persist whether automatic checks should ignore pre-release versions."""
+    _require_pypi_channel(server)
     server.services.settings_repo.set(_STABLE_ONLY_KEY, "true" if body.stable_only else "false")
     cached = get_cached_status()
     if cached is None:
@@ -333,10 +358,7 @@ async def trigger_upgrade(
             ErrorCode.FORBIDDEN,
             "editable installs must be upgraded manually (git pull / uv sync)",
         )
-    if getattr(getattr(server.services, "config", None), "company_auth_mode", "local") == "client":
-        raise OctopError(
-            ErrorCode.FORBIDDEN, "company clients must use signed company installer updates"
-        )
+    _require_pypi_channel(server)
     stable_only = _read_stable_only(server)
     info = await asyncio.to_thread(fetch_pypi_info)
     requested = body.version if body is not None else None

@@ -257,7 +257,12 @@ export function summarizeHitlAction(
     const formatted = formatArgValue(name, key, value, t);
     if (!formatted) continue;
     rows.push({
-      label: argLabel(key, t),
+      label: argLabel(
+        key === "amount" && !BROWSER_TOOLS.has(name)
+          ? "transactionAmount"
+          : key,
+        t,
+      ),
       value: formatted,
       ...(MONO_KEYS.has(key) ? { mono: true } : {}),
     });
