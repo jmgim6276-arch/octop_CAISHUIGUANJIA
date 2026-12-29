@@ -561,6 +561,21 @@ async def test_scoped_factory_keeps_personal_models_and_tracks_catalog_updates(c
         company = factory.get_chat_model(COMPANY_PROVIDER + "/one")
         assert type(company).__name__ == "CredentialModel"
         assert company._harness_supported_input == {"text"}
+        # Delegated reads do not run the main expert's binary read guard.
+        # Check the actual provider payload after the native filesystem filter.
+        from deepagents.middleware.filesystem import _scrub_unsupported_multimodal_content
+        from langchain_core.messages import ToolMessage
+
+        source = ToolMessage(
+            content=[{"type": "file", "mime_type": "application/pdf", "base64": "JVBERi0xLjQ="}],
+            name="read_file",
+            tool_call_id="pdf",
+        )
+        for chat in (company, factory.get_chat_model("personal/private")):
+            cleaned = _scrub_unsupported_multimodal_content([source], chat)
+            payload = chat._get_request_payload(cleaned)
+            assert "JVBERi0xLjQ=" not in str(payload)
+            assert "not attached" in str(payload)
         assert type(factory.get_chat_model("personal/private")).__name__ != "CredentialModel"
         parent._providers[COMPANY_PROVIDER] = ProviderConfig(
             id=COMPANY_PROVIDER,

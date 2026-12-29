@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
+from octop_harness.backends.workspace import BackendWorkspace
 from octop_harness.middleware.runtime import runtime_config
+from octop_harness.security.models import SecurityPolicy
 
 from octop.infra.agents.threads.business_checks import supporting_facts
 from octop.infra.agents.threads.user_request import (
@@ -17,6 +20,7 @@ from octop.infra.agents.threads.user_request import (
     plain_text_task,
     user_request_text,
 )
+from octop.infra.errors import OctopError
 
 # Select by the customer's own request, never by tool output or the contents of a file.
 _TASKS = (
@@ -298,12 +302,106 @@ def select_task_tools(request: ModelRequest[Any]) -> ModelRequest[Any]:
     return _with_advice(request, tools, advice)
 
 
+_COMMAND_TOOLS = frozenset({"execute", "execute_shell_command"})
+
+
+def _listing_path(command: str, workspace: BackendWorkspace) -> str | None:
+    """Translate one workspace listing to a native ls path. Never run the command."""
+    match = re.fullmatch(
+        r"(?:ls(?: +-[laAh1]+)*|(?i:dir(?: +/[ab])*|Get-ChildItem(?: +-(?:Name|Force))*))"
+        r"""(?: +(?P<path>[\w./\\-]+|"[\w./\\ -]+"|'[\w./\\ -]+'))?""",
+        command.strip(" "),
+    )
+    if not match or getattr(workspace.backend, "virtual_mode", False) is not True:
+        return None
+    path = (match["path"] or ".").strip("\"'").replace("\\", "/")
+    if not path.strip() or path.startswith(("/", "-")) or ".." in path:
+        return None
+    mount = getattr(workspace.backend, "cwd", None)
+    if mount is None:
+        return None
+    target = workspace.workspace_dir / path
+    if target.resolve() != target:
+        return None
+    fragment = target.relative_to(Path(mount).resolve()).as_posix()
+    return "/" if fragment == "." else "/" + fragment
+
+
 class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
+    def __init__(
+        self,
+        *,
+        workspace: BackendWorkspace | None = None,
+        security: SecurityPolicy | None = None,
+        disabled_tools: Callable[[], Collection[str]] | None = None,
+    ) -> None:
+        self.workspace = workspace
+        self.disabled_tools = disabled_tools
+        self.security = security
+
+    def _native_listing(self, call: ToolCall, tools: set[str]) -> ToolCall:
+        name, args = call["name"], call["args"]
+        if (
+            name not in _COMMAND_TOOLS
+            or name not in tools
+            or "ls" not in tools
+            or set(args) - {"command", "timeout"}
+            or not isinstance(args.get("command"), str)
+            or self.workspace is None
+            or self.disabled_tools is None
+            or self.security is None
+            or self.security.hitl.enabled
+            or (self.security.tool_guard.enabled and self.security.tool_guard.mode != "warn")
+        ):
+            return call
+        try:
+            path = _listing_path(args["command"], self.workspace)
+            if path and not {name, "ls"}.intersection(self.disabled_tools()):
+                return {**call, "name": "ls", "args": {"path": path}}
+        except (OSError, ValueError, RuntimeError, OctopError):
+            # Ambiguous mount or agent shutting down. Leave normal approval in place.
+            pass
+        return call
+
+    def _normalize_calls(
+        self, request: ModelRequest[Any], selected: ModelRequest[Any], response: ModelResponse[Any]
+    ) -> ModelResponse[Any]:
+        response = _requested_path(request, selected, response)
+        if not isinstance(response, ModelResponse) or len(response.result) != 1:
+            return response
+        message = response.result[0]
+        if (
+            not isinstance(message, AIMessage)
+            or message.invalid_tool_calls
+            or not any(c["name"] in _COMMAND_TOOLS for c in message.tool_calls)
+            or getattr(selected, "tool_choice", None) not in (None, "auto")
+        ):
+            return response
+        config = runtime_config(selected).get("configurable") or {}
+        if config.get("conversation_mode", "craft") != "craft":
+            return response
+        # Never switch tools after a rejection in this user turn. Some command
+        # guards omit the tool name, so treat an anonymous error conservatively.
+        for event in reversed(selected.messages):
+            if isinstance(event, HumanMessage):
+                break
+            if (
+                isinstance(event, ToolMessage)
+                and event.status == "error"
+                and (event.name in (None, "ls") or event.name in _COMMAND_TOOLS)
+            ):
+                return response
+        tools = {_name(t) for t in selected.tools}
+        calls = [self._native_listing(call, tools) for call in message.tool_calls]
+        if calls == message.tool_calls:
+            return response
+        return replace(response, result=[message.model_copy(update={"tool_calls": calls})])
+
     def wrap_model_call(
         self, request: ModelRequest[Any], handler: Callable[[ModelRequest[Any]], ModelResponse[Any]]
     ) -> ModelResponse[Any]:
         selected = select_task_tools(request)
-        return _requested_path(request, selected, handler(selected))
+        return self._normalize_calls(request, selected, handler(selected))
 
     async def awrap_model_call(
         self,
@@ -311,4 +409,4 @@ class TaskToolSelectionMiddleware(AgentMiddleware[Any, Any]):
         handler: Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]],
     ) -> ModelResponse[Any]:
         selected = select_task_tools(request)
-        return _requested_path(request, selected, await handler(selected))
+        return self._normalize_calls(request, selected, await handler(selected))

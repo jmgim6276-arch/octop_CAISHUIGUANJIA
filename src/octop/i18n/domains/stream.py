@@ -112,6 +112,8 @@ def classify_stream_error_message(message: str) -> str | None:
         return f"{_PREFIX}stream_errors.company_entitlement"
     if "http 429 company model busy" in lower:
         return f"{_PREFIX}stream_errors.company_busy"
+    if "does not support pdf file input" in lower:
+        return f"{_PREFIX}stream_errors.pdf_unsupported"
 
     # Tool / backend path jail — must not look like a model-provider outage.
     if "outside root directory" in lower or "path traversal not allowed" in lower:

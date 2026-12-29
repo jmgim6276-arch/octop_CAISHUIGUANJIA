@@ -3,6 +3,46 @@ import { describe, expect, it, vi } from "vitest";
 import HitlApprovalCard from "./HitlApprovalCard";
 
 describe("HitlApprovalCard", () => {
+  it("keeps protected approvals single-use and only offers retry for a known account outage", () => {
+    const onDecision = vi.fn();
+    const props = {
+      actions: [{ name: "execute", requires_confirmation: true }],
+      status: "pending" as const,
+      pendingId: "review-1",
+      onDecision,
+    };
+    const { rerender } = render(<HitlApprovalCard {...props} submitting />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("chat.hitl.submitting")).toBeInTheDocument();
+    rerender(
+      <HitlApprovalCard {...props} submissionError="chat.hitl.resultUnknown" />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "chat.hitl.resultUnknown",
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(
+      <HitlApprovalCard
+        {...props}
+        submissionError="chat.hitl.authUnavailable"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "chat.hitl.authUnavailable",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Allow" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm once and continue" }),
+    );
+    expect(onDecision).toHaveBeenCalledWith(
+      [{ type: "approve" }],
+      undefined,
+      "review-1",
+    );
+  });
+
   it("does not dump raw JSON arguments", () => {
     render(
       <HitlApprovalCard

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Dropdown } from "antd";
 import type { HitlActionRequest } from "../../../api/types/hitl";
 import { useToolDisplayNames } from "../hooks/toolDisplayNames";
+import { canSubmitHitl } from "../utils/pendingHitl";
 import type { HitlRequestResolution } from "../hooks/sseHelpers";
 import type { HitlDecisionHandler } from "../utils/hitlSessionPolicy";
 import {
@@ -15,6 +16,8 @@ import styles from "./HitlApprovalCard.module.less";
 export interface HitlApprovalCardProps {
   actions: HitlActionRequest[];
   status: "pending" | "approved" | "rejected";
+  submitting?: boolean;
+  submissionError?: string;
   resolution?: HitlRequestResolution;
   onDecision?: HitlDecisionHandler;
   pendingId?: string;
@@ -35,6 +38,8 @@ function uniqueToolNames(actions: HitlActionRequest[]): string[] {
 export default function HitlApprovalCard({
   actions,
   status,
+  submitting,
+  submissionError,
   resolution,
   onDecision,
   pendingId,
@@ -52,7 +57,11 @@ export default function HitlApprovalCard({
     type: "reject",
     message: t("chat.hitl.rejected", "Rejected by user"),
   });
-  const interactive = status === "pending" && Boolean(onDecision);
+  const interactive =
+    status === "pending" &&
+    Boolean(onDecision) &&
+    !submitting &&
+    canSubmitHitl(submissionError);
   const emit = (
     decisions: Array<{ type: string; message?: string }>,
     policy?: Parameters<NonNullable<HitlDecisionHandler>>[1],
@@ -148,6 +157,14 @@ export default function HitlApprovalCard({
           </div>
         );
       })}
+      {submitting && (
+        <p className={styles.summary}>{t("chat.hitl.submitting")}</p>
+      )}
+      {submissionError && (
+        <p role="alert" className={styles.summary}>
+          {t(submissionError)}
+        </p>
+      )}
       {interactive ? (
         <div className={styles.actions}>
           <button

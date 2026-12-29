@@ -1969,6 +1969,10 @@
       "emptyResult": "Model returned an empty result"
     },
     "hitl": {
+      "submitting": "Submitting your decision…",
+      "authUnavailable": "The account service is unavailable. Your decision was not submitted. Check your connection and try again here.",
+      "resultUnknown": "Could not confirm your decision. Reopen this chat to check progress before trying again.",
+      "invalidDecision": "This decision was not applied. Reopen this chat to review the latest request.",
       "partial": "Only selected actions were approved",
       "important": "Review before continuing",
       "selectOnce": "Allow this action once",

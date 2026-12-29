@@ -71,6 +71,7 @@ _EFFECTS = {
     },
 }
 _CORE = {
+    "delete",
     "edit_file",
     "write_file",
     "write_env_file",
@@ -116,7 +117,9 @@ _READS = {
     "查询",
     "搜索",
 }
-_SIMPLE_COMMAND = re.compile(r"(?:pwd|ls|dir|whoami|date /t|time /t|python(?:3)? --version)", re.I)
+# Workspace listings are converted to the native read tool before approval.
+# An unmatched ls/dir (including in nested tasks) must not fall through to a shell.
+_SIMPLE_COMMAND = re.compile(r"(?:pwd|whoami|date /t|time /t|python(?:3)? --version)", re.I)
 _AGENTLY_PREVIEW = re.compile(r"(?:^|_)agently_(?:send|forward|reply|trash|delete)$")
 _REVIEW_FIELDS = (
     "to",

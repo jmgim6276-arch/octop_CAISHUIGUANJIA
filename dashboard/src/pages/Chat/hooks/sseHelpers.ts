@@ -48,6 +48,9 @@ export interface HitlRequestData {
   action_requests: HitlActionRequest[];
   review_configs?: Array<{ action_name: string; allowed_decisions: string[] }>;
   status?: "pending" | "approved" | "rejected";
+  submitting?: boolean;
+  /** Localized in the card. A failed decision always needs explicit review. */
+  submissionError?: string;
   resolution?: HitlRequestResolution;
   pending_id?: string;
 }

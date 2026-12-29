@@ -10,6 +10,7 @@
 import { getApiUrl } from "../../../api/config";
 import { selectedCustomer } from "../../Customers/selection";
 import { getAuthToken } from "../../../api/request";
+import i18n from "../../../i18n";
 import type { TokenUsage } from "../../../api/types";
 import { buildDashboardChatWsUrl } from "../../../api/modules/wsChat";
 import { rewritePeerSpeakerId } from "../../../utils/remoteExpert";
@@ -31,7 +32,7 @@ import {
 import { isChatStreamError } from "../../../utils/chatStreamError";
 import { parseToolExecutionFeedback } from "../../../utils/toolMediaBlocks";
 import { buildUserMessageContent } from "../utils/chatAttachments";
-import { hasPendingHitl } from "../utils/pendingHitl";
+import { canSubmitHitl, hasPendingHitl } from "../utils/pendingHitl";
 import { deliveryEntries } from "../utils/deliveryEntries";
 import { sealPriorStreamingAssistants as sealPriorStreamingAssistantsMessages } from "./sealPriorStreamingAssistants";
 import {
@@ -2406,7 +2407,10 @@ function resolveHitlPending(
     const hitl = m.hitlData;
     if (!hitl || (hitl.status ?? "pending") !== "pending") return m;
     if (targetId && hitl.pending_id !== targetId) return m;
-    return { ...m, hitlData: { ...hitl, status, resolution } };
+    return {
+      ...m,
+      hitlData: { ...hitl, status, resolution, submitting: false },
+    };
   });
 }
 
@@ -3249,6 +3253,43 @@ async function consumeSseResponse(
   finish(false, hasPendingHitl(state.messages));
 }
 
+// An account check can fail before the approval route claims the card.
+// The desktop caches this failure for 3 seconds. Never replay other 503s.
+async function resumeError(response: Response): Promise<string | undefined> {
+  if (response.ok) return;
+  const body = await response.json().catch(() => null);
+  const code = body?.error?.code;
+  if (response.status === 503 && code === "COMPANY_AUTH_UNAVAILABLE") {
+    return "chat.hitl.authUnavailable";
+  }
+  if (
+    code === "COMPANY_SESSION_REVOKED" ||
+    code === "COMPANY_LICENSE_INACTIVE" ||
+    code === "USER_DISABLED" ||
+    code === "COMPANY_CONTENT_BUSY"
+  )
+    return `apiErrors.${code}`;
+  if (response.status === 401) return "apiErrors.TOKEN_EXPIRED";
+  if (response.status === 403) return "apiErrors.FORBIDDEN";
+  if (response.status === 404) return "apiErrors.AGENT_NOT_FOUND";
+  if (response.status === 400 || response.status === 422)
+    return "chat.hitl.invalidDecision";
+  return "chat.hitl.resultUnknown";
+}
+
+function waitForAccountRetry(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, 3200);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+
 export async function resumeHitl(
   sessionId: string,
   agentId: string,
@@ -3269,12 +3310,13 @@ export async function resumeHitl(
     if (pending.length === 1) pendingId = pending[0].hitlData?.pending_id;
   }
   if (
-    pendingId &&
     state.messages.some(
       (m) =>
-        m.hitlData?.pending_id === pendingId &&
-        m.hitlData?.status &&
-        m.hitlData.status !== "pending",
+        m.hitlData?.submitting ||
+        (m.hitlData &&
+          m.hitlData.pending_id === pendingId &&
+          (!canSubmitHitl(m.hitlData.submissionError) ||
+            (pendingId && (m.hitlData.status ?? "pending") !== "pending"))),
     )
   )
     return;
@@ -3295,12 +3337,42 @@ export async function resumeHitl(
   const continuedSpeaker = keepRoomListen
     ? pendingCardSpeaker(state, pendingId)
     : undefined;
-  resolveHitlPending(
-    state,
-    hitlStatus,
-    hitlPolicy,
-    pendingId,
-    hitlStatus === "rejected" && decisions.some((d) => d.type === "approve"),
+  const card = state.messages.find(
+    (m) =>
+      m.hitlData &&
+      m.hitlData.pending_id === pendingId &&
+      (m.hitlData.status ?? "pending") === "pending",
+  );
+  const isOriginalCard = (m: ChatMessage) =>
+    m.id === card?.id &&
+    m.hitlData?.pending_id === pendingId &&
+    (m.hitlData?.status ?? "pending") === "pending";
+  const markSubmission = (submitting: boolean, submissionError?: string) => {
+    state.messages = state.messages.map((m) =>
+      isOriginalCard(m) && m.hitlData
+        ? { ...m, hitlData: { ...m.hitlData, submitting, submissionError } }
+        : m,
+    );
+  };
+  markSubmission(true);
+  const controller = new AbortController();
+  state.abortController = controller;
+  let awaitingRetry = false;
+  controller.signal.addEventListener(
+    "abort",
+    () => {
+      if (
+        state.messages.some((m) => isOriginalCard(m) && m.hitlData?.submitting)
+      ) {
+        markSubmission(
+          false,
+          awaitingRetry
+            ? "chat.hitl.authUnavailable"
+            : "chat.hitl.resultUnknown",
+        );
+      }
+    },
+    { once: true },
   );
   if (keepRoomListen) {
     // The member is still in this turn. Keep their bubble and the
@@ -3313,12 +3385,10 @@ export async function resumeHitl(
     emitStreamEvent({ kind: "streamStart", sessionId });
   }
 
-  const controller = new AbortController();
-  state.abortController = controller;
-
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
+    "Accept-Language": i18n.language?.startsWith("en") ? "en" : "zh",
   };
   const token = getAuthToken();
   if (token) {
@@ -3327,6 +3397,7 @@ export async function resumeHitl(
 
   if (pendingId) {
     stopApprovals.set(state, () => {
+      if (awaitingRetry) return;
       const path = [agentId, threadId, pendingId].map(encodeURIComponent);
       void fetch(
         getApiUrl(
@@ -3378,8 +3449,21 @@ export async function resumeHitl(
     if (!skipRefresh) onStreamEnd?.();
   };
 
+  const fail = (reason: string) => {
+    if (
+      card &&
+      (state.messages.some(isOriginalCard) || hasPendingHitl(state.messages))
+    ) {
+      markSubmission(false, reason);
+      finish(true, true);
+    } else {
+      appendErrorBubble(state, i18n.t(reason));
+      finish();
+    }
+  };
   try {
-    const res = await fetch(getApiUrl(`/agents/${agentId}/chat/hitl/resume`), {
+    const url = getApiUrl(`/agents/${agentId}/chat/hitl/resume`);
+    const options = {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -3389,17 +3473,39 @@ export async function resumeHitl(
         ...(hitlPolicy ? { hitl_policy: hitlPolicy } : {}),
       }),
       signal: controller.signal,
-    });
-    if (!res.ok) {
-      appendErrorBubble(state, `HITL resume failed (${res.status})`);
-      finish();
-      return;
+    };
+    let res = await fetch(url, options);
+    let error = await resumeError(res);
+    if (pendingId && card && error === "chat.hitl.authUnavailable") {
+      awaitingRetry = true;
+      await waitForAccountRetry(controller.signal);
+      awaitingRetry = false;
+      if (controller.signal.aborted || state.abortController !== controller)
+        return;
+      if (
+        isSessionFocused(sessionId) &&
+        getAuthToken() === token &&
+        state.messages.some((m) => isOriginalCard(m) && m.hitlData?.submitting)
+      ) {
+        res = await fetch(url, options);
+        error = await resumeError(res);
+      }
     }
+    if (controller.signal.aborted || state.abortController !== controller)
+      return;
+    if (error) return fail(error);
+    resolveHitlPending(
+      state,
+      hitlStatus,
+      hitlPolicy,
+      pendingId,
+      hitlStatus === "rejected" && decisions.some((d) => d.type === "approve"),
+    );
     await consumeSseResponse(state, sessionId, res, controller, finish);
-  } catch (err: unknown) {
-    if ((err as Error).name === "AbortError") return;
-    appendErrorBubble(state, (err as Error).message || "HITL resume error");
-    finish();
+  } catch {
+    if (controller.signal.aborted || state.abortController !== controller)
+      return;
+    fail("chat.hitl.resultUnknown");
   }
 }
 

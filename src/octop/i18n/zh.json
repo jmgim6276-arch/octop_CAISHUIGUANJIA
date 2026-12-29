@@ -125,9 +125,9 @@
       "set": "此话题模式 → {mode}。",
       "usage": "用法：/mode ask | plan | craft（别名：/ask /plan /craft）",
       "labels": {
-        "ask": "Ask模式（只读）",
-        "plan": "Plan模式",
-        "craft": "Craft模式"
+        "ask": "只读问答",
+        "plan": "规划模式",
+        "craft": "执行模式"
       }
     },
     "compact": {
@@ -235,7 +235,7 @@
       },
       "mode": {
         "label": "对话模式",
-        "description": "切换 Ask模式（只读）、Plan模式（写入 plans/*.md）或 Craft模式"
+        "description": "切换只读问答、规划模式或执行模式"
       },
       "new": {
         "label": "新对话",
@@ -788,6 +788,7 @@
     "invalid_request": "模型接口拒绝了本次请求参数。华为 MindIE 等严格的 OpenAI 兼容服务通常不接受 stream_options 等扩展字段。自定义供应商现已默认关闭流式用量；若仍失败，请确认该模型是否支持工具调用。完整错误已写入服务端日志。",
     "model_call_failed": "模型调用多次重试后仍失败。请稍后重试；若持续失败，请检查模型配置或更换模型。",
     "model_call_failed_detail": "模型调用失败：{detail}",
+    "pdf_unsupported": "当前模型无法直接读取 PDF 原件。请新建对话，上传可复制文字的版本或原始表格。扫描件请先用 OCR 识别并核对金额。",
     "model_retry_prompt": "模型接口调用失败，不要假装任务已经完成。\n\n原因：{guidance}\n\n请用用户的语言说明情况并给出下一步建议。不要用同样的请求再试一次。\n\n技术细节：{detail}",
     "path_outside_root": "文件路径超出当前专家的存储根目录，无法读写。请改用存储根目录内的路径，或在专家设置中扩大存储根目录（Windows 上请显式指定盘符路径，例如 D:/octop-data）。"
   },

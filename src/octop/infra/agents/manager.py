@@ -4161,7 +4161,7 @@ class AgentManager:
         from octop.infra.agents.workspace.file_policy import WorkspaceFilePolicy
 
         document_policy = WorkspaceFilePolicy(ws, policy.resolve_permissions())
-        from octop.infra.agents.middleware.binary_read_guard import BinaryReadGuardMiddleware
+        from octop.infra.agents.middleware.attachment_excerpt import document_middleware
         from octop.infra.agents.middleware.browser_profile import BrowserProfileMiddleware
         from octop.infra.agents.middleware.chinese_output import ChineseOutputMiddleware
         from octop.infra.agents.middleware.octop_ui_offload import OctopUiOffloadMiddleware
@@ -4236,14 +4236,17 @@ class AgentManager:
             ),
             ReasoningRequestMiddleware(),
             KnowledgeSearchHintMiddleware(),
-            TaskToolSelectionMiddleware(),
+            TaskToolSelectionMiddleware(
+                workspace=ws,
+                security=policy,
+                disabled_tools=lambda: self.get_agent(row.agent_id).config.tools_disabled,
+            ),
             # LangChain runs after_model hooks in reverse order. Checkpoint the
             # concrete plan before pausing, then review exactly that plan on resume.
             action_confirmation,
             ActionPlanMiddleware(actions),
             CustomerArchiveMiddleware(customer_services, ws, row.agent_id),
             BrowserProfileMiddleware(),
-            BinaryReadGuardMiddleware(),
             WorkspaceImageMaterializeMiddleware(workspace=ws),
             # The team and bootstrap paths can replace system_prompt. Keep the
             # delivery rule on every call, independent of expert and model IDs.
@@ -4606,6 +4609,18 @@ class AgentManager:
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
         applied = self._apply_team_host_config(applied, row)
+        local_documents = (
+            not team_host
+            and isinstance(backend, dict)
+            and backend.get("type") in {"local_shell", "filesystem"}
+        )
+        applied = replace(
+            applied,
+            middleware=[
+                *(applied.middleware or []),
+                *document_middleware(document_policy, applied, local=local_documents),
+            ],
+        )
         if not team_host:
             from octop.infra.agents.middleware.turn_policy import TurnPolicyMiddleware, reader_spec
             from octop.infra.company_accounts.model_client import COMPANY_PROVIDER

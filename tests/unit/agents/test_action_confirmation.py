@@ -214,6 +214,22 @@ def test_subagent_native_interrupt_requires_a_person(tmp_path: Path) -> None:
     assert action["requires_confirmation"] and "not-for-review" not in json.dumps(action)
 
 
+@pytest.mark.parametrize(
+    "name, args",
+    [
+        ("execute", {"command": "ls -la && python run.py"}),
+        ("execute_shell_command", {"command": "dir & del ledger.xlsx"}),
+        ("delete", {"file_path": "ledger.xlsx"}),
+        ("edit_file", {"file_path": "ledger.xlsx"}),
+        ("send_file_to_user", {"file_path": "ledger.xlsx"}),
+    ],
+)
+def test_subagent_review_covers_effectful_file_actions(tmp_path: Path, name, args):
+    rules = _policy(tmp_path).merge_interrupts(None)
+    call = {"name": name, "args": args}
+    assert rules[name]["when"](SimpleNamespace(state={}, tool_call=call))
+
+
 def test_changed_target_requires_new_review(tmp_path: Path) -> None:
     policy = _policy(tmp_path)
     call = {"name": "write_file", "id": "one", "args": {"file_path": "new.csv"}}

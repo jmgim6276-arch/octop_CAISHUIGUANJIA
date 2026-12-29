@@ -316,6 +316,10 @@ class CompanyChatModelFactory(ChatModelFactory):
 
     def _build(self, provider: Any, model: Any, *, max_retries: int | None = None) -> Any:
         original = super()._build(provider, model, max_retries=max_retries)
+        # The desktop handles documents locally. Delegated filesystem tools
+        # inherit the model profile, not the main expert's document middleware.
+        # Unknown capabilities otherwise default to accepting raw PDF bytes.
+        original.profile = {**(original.profile or {}), "pdf_inputs": False}
         key = getattr(original, "openai_api_key", None)
         if isinstance(key, SecretStr):
             key = key.get_secret_value()
