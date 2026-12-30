@@ -12,6 +12,107 @@ function msg(
 }
 
 describe("mergeHistoryWithLocalTail", () => {
+  const user = msg("u1", "user", "请核对报告", 1_000);
+  const card: ChatMessage = {
+    ...msg("review", "assistant", "", 1_200),
+    status: "done",
+    hitlData: {
+      pending_id: "review-001",
+      action_requests: [{ name: "write_file" }],
+      status: "approved",
+    },
+  };
+  const streamed: ChatMessage = {
+    ...msg("stream", "assistant", "本次核对已完成。", 2_000),
+    status: "done",
+  };
+  const persisted = { ...streamed, id: "saved", timestamp: 2_100 };
+  const loaded = [user, persisted];
+
+  it.each(["approved", "rejected"] as const)(
+    "keeps the %s review card before one copy of the persisted resume reply",
+    (status) => {
+      const review = { ...card, hitlData: { ...card.hitlData!, status } };
+      const merged = mergeHistoryWithLocalTail(loaded, [
+        user,
+        review,
+        streamed,
+      ]);
+      expect(merged).toEqual([user, review, persisted]);
+      expect(mergeHistoryWithLocalTail(loaded, merged)).toEqual(merged);
+    },
+  );
+
+  it("keeps the card and the next in-flight turn when a refresh arrives late", () => {
+    const nextUser = { ...user, id: "u2", timestamp: 3_000 };
+    const nextReply: ChatMessage = {
+      ...streamed,
+      id: "stream2",
+      status: "streaming",
+    };
+    const current = [user, card, streamed, nextUser, nextReply];
+    expect(mergeHistoryWithLocalTail(loaded, current)).toEqual([
+      user,
+      card,
+      persisted,
+      nextUser,
+      nextReply,
+    ]);
+  });
+
+  it("keeps completed tool output between the review and the reply", () => {
+    const tool: ChatMessage = {
+      ...msg("result", "assistant", "", 1_900),
+      status: "done",
+      toolData: { name: "write_file", output: "ok" },
+    };
+    const current = [user, card, tool, streamed];
+    const expected = [user, card, tool, persisted];
+    expect(mergeHistoryWithLocalTail(loaded, current)).toEqual(expected);
+    expect(mergeHistoryWithLocalTail([user, tool, persisted], current)).toEqual(
+      expected,
+    );
+  });
+
+  it("does not coalesce uncertain approvals or replies from another turn", () => {
+    const uncertain = {
+      ...card,
+      hitlData: {
+        ...card.hitlData!,
+        status: "pending" as const,
+        submissionError: "chat.hitl.resultUnknown",
+      },
+    };
+    const nextUser = { ...user, id: "u2", timestamp: 3_000 };
+    for (const tail of [
+      [uncertain, streamed],
+      [nextUser, card, streamed],
+      [streamed],
+    ]) {
+      expect(mergeHistoryWithLocalTail(loaded, [user, ...tail])).toEqual([
+        ...loaded,
+        ...tail,
+      ]);
+    }
+  });
+
+  it.each<[string, Partial<ChatMessage>]>([
+    ["streaming", { status: "streaming" }],
+    ["tool", { toolData: { name: "write_file" } }],
+    ["attachments", { attachments: [{ kind: "file", url: "report.pdf" }] }],
+    ["edited files", { editedFiles: ["report.md"] }],
+    ["different text", { content: "核对失败。" }],
+    ["different speaker", { speakerAgentId: "finance" }],
+    ["team wrap-up", { teamWrapup: true }],
+  ])("keeps distinct local content (%s)", (_, fields) => {
+    const local = { ...streamed, ...fields };
+    expect(mergeHistoryWithLocalTail(loaded, [user, card, local])).toEqual([
+      ...loaded,
+      card,
+      local,
+    ]);
+  });
+
   it("keeps a user message sent while the server page was in flight", () => {
     const loaded = [msg("old-a", "assistant", "之前的回复", 1_000)];
     const current = [msg("local-user", "user", "继续做", 5_000)];
