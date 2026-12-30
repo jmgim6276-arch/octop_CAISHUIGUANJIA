@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import zlib
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -21,7 +22,9 @@ from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.utils.ulid import new_ulid
 
 from .index import PART, Source, W, read_source
+from .reports import html_report
 from .revisions import Revision, revise_docx
+from .rule_library import RuleLibrary
 from .scan import scan
 from .tax_content import load_tax_rules
 
@@ -212,6 +215,16 @@ class ContractService:
             "updated_at": record.get("updated_at", record["created_at"]),
             "revision": record.get("revision", 1),
             "tax_rules": record.get("tax_rules", False),
+            "scanned": record.get("scanned", True),
+            "scan_ms": record.get("scan_ms"),
+            "top_level": min(
+                (
+                    f["level"]
+                    for f in findings
+                    if f["source"] != "manual" and f["status"] == "pending"
+                ),
+                default=None,
+            ),
             "count": len(findings),
             "accepted": sum(item["status"] == "accepted" for item in findings),
             "manual": sum(
@@ -243,7 +256,14 @@ class ContractService:
         return sorted(summaries, key=lambda row: (row["updated_at"], row["id"]), reverse=True)
 
     def create(
-        self, filename: str, data: bytes, stance: str, mode: str, customer_id: str
+        self,
+        filename: str,
+        data: bytes,
+        stance: str,
+        mode: str,
+        customer_id: str,
+        *,
+        stage_only: bool = False,
     ) -> Record:
         filename = Path(filename.replace("\\", "/")).name.strip()
         if (
@@ -254,19 +274,12 @@ class ContractService:
             raise _error("unsupported_type")
         customer_name = self._customer(customer_id)
         source = _validate(data)
-        tax_rules = load_tax_rules(self.services, self.uid) if mode != "general" else {}
-        try:
-            findings = scan(source.index, mode, stance, tax_rules=tax_rules)
-        except ValueError as exc:
-            raise _error(str(exc)) from exc
-        for item in findings:
-            item.update(status="pending", replacement=item["suggestion"], issue=None)
         now = datetime.now(UTC).isoformat()
         record: Record = {
             "id": new_ulid(),
             "version": new_ulid(),
             "revision": 1,
-            "tax_rules": bool(tax_rules),
+            "scanned": False,
             "owner": self.uid,
             "digest": source.index.version,
             "filename": filename,
@@ -276,12 +289,89 @@ class ContractService:
             "customer_name": customer_name,
             "created_at": now,
             "updated_at": now,
-            "findings": findings,
+            "findings": [],
         }
+        if not stage_only:
+            self._scan(record, source, stance, mode)
         atomic_new_tree(
             self.root / record["id"], {"source.docx": data, "record.json": canonical_json(record)}
         )
         return self._detail(record, source)
+
+    def _scan(self, record: Record, source: Source, stance: str, mode: str) -> None:
+        started = time.perf_counter()
+        tax_rules = load_tax_rules(self.services, self.uid) if mode != "general" else {}
+        try:
+            findings = scan(source.index, mode, stance, tax_rules=tax_rules)
+            RuleLibrary(self).apply(source.index, mode, stance, findings)
+        except ValueError as exc:
+            raise _error(
+                "too_many_findings" if str(exc) == "too_many_findings" else "invalid_change"
+            ) from exc
+        for item in findings:
+            item.update(status="pending", replacement=item["suggestion"], issue=None)
+        record.update(
+            stance=stance,
+            mode=mode,
+            tax_rules=bool(tax_rules),
+            findings=findings,
+            scanned=True,
+            scan_ms=max(1, round((time.perf_counter() - started) * 1000)),
+        )
+
+    def scan_uploaded(self, key: str, version: str, stance: str, mode: str) -> Record:
+        record = self._record(key, version)
+        if record.get("scanned", True):
+            raise _error("stale_version", 409)
+        source = read_source(self._original(record))
+        self._scan(record, source, stance, mode)
+        return self._commit(record, source)
+
+    def manual(self, key: str, version: str, edit: Record) -> Record:
+        record = self._record(key, version)
+        if not record.get("scanned", True):
+            raise _error("invalid_change")
+        data = self._original(record)
+        source = read_source(data)
+        p, a, b = edit["paragraph"], edit["start"], edit["end"]
+        if p >= len(source.index.paragraphs):
+            raise _error("invalid_change")
+        text = source.index.paragraphs[p].text
+        if not 0 <= a < b <= len(text) or text[a:b] != edit["quote"]:
+            raise _error("stale_version", 409)
+        if not edit["replacement"].strip() or text[a:b] == edit["replacement"]:
+            raise _error("invalid_change")
+        findings = record["findings"]
+        if len(findings) >= 500:
+            raise _error("too_many_findings")
+        if any(f["paragraph"] == p and a < f["end"] and f["start"] < b for f in findings):
+            raise _error("manual_overlap", 409)
+        findings.append(
+            {
+                **edit,
+                "id": new_ulid(),
+                "source": "manual",
+                "level": "C",
+                "title": "手工修订",
+                "reason": "由审查人选中原文并编辑。",
+                "suggestion": edit["replacement"],
+                "issue": None,
+                "status": "accepted",
+            }
+        )
+        findings.sort(key=lambda f: (f["paragraph"], f["start"]))
+        _revise(data, source, findings)
+        return self._commit(record, source)
+
+    def report(self, key: str, version: str, *, internal: bool) -> bytes:
+        record = self._record(key, version)
+        if not record.get("scanned", True):
+            raise _error("invalid_change")
+        data = self._original(record)
+        result = _revise(data, read_source(data), record["findings"])
+        if not internal and not result:
+            raise _error("no_revisions")
+        return html_report(record, internal=internal)
 
     def detail(self, key: str) -> Record:
         record = self._record(key)
@@ -300,6 +390,10 @@ class ContractService:
         data = self._original(record)
         source = read_source(data)
         _revise(data, source, record["findings"])
+        return self._commit(record, source)
+
+    def _commit(self, record: Record, source: Source) -> Record:
+        key, version = record["id"], record["version"]
         # Keep the cross-process lock only for the final compare-and-swap.
         try:
             with content_lock(self.root):

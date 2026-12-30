@@ -59,12 +59,20 @@ def history(svc: ContractService = Depends(service)) -> list[Record]:
 @router.post("")
 def upload(
     file: UploadFile = File(...),
+    stage_only: bool = Form(False),
     stance: Stance = Form("中立"),
     mode: Mode = Form("all"),
     customer_id: str = Form("", max_length=100),
     svc: ContractService = Depends(service),
 ) -> Record:
-    return svc.create(file.filename or "", file.file.read(MAX_BYTES + 1), stance, mode, customer_id)
+    return svc.create(
+        file.filename or "",
+        file.file.read(MAX_BYTES + 1),
+        stance,
+        mode,
+        customer_id,
+        stage_only=stage_only,
+    )
 
 
 @router.post("/sample")
@@ -81,6 +89,7 @@ class DialogTurn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=5000)
     reply: Literal["confirm", "needFile", "guide", "otherTask"]
+    template_id: str | None = Field(default=None, pattern=r"^[0-9A-HJKMNP-TV-Z]{26}$")
     file: str | None = Field(default=None, max_length=255, pattern=r"^[^/\\\x00-\x1f]*$")
     customer_id: str = Field(max_length=100)
     stance: Stance
@@ -120,6 +129,65 @@ def bind_record(key: str, body: DialogRecord, svc: DialogService = Depends(dialo
 def delete_dialog(key: str, svc: DialogService = Depends(dialogs)) -> dict[str, bool]:
     svc.delete(key)
     return {"ok": True}
+
+
+class StartScan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: str = Field(min_length=1, max_length=100)
+    stance: Stance
+    mode: Mode
+
+
+class ManualEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: str = Field(min_length=1, max_length=100)
+    paragraph: int = Field(ge=0)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    quote: str = Field(min_length=1, max_length=4000)
+    replacement: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/{key}/scan")
+def scan_uploaded(key: str, body: StartScan, svc: ContractService = Depends(service)) -> Record:
+    return svc.scan_uploaded(key, body.version, body.stance, body.mode)
+
+
+@router.post("/{key}/manual")
+def add_manual_revision(
+    key: str, body: ManualEdit, svc: ContractService = Depends(service)
+) -> Record:
+    return svc.manual(key, body.version, body.model_dump(exclude={"version"}))
+
+
+def _html(data: bytes) -> Response:
+    return Response(
+        data,
+        media_type="text/html",
+        headers={
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline';base-uri 'none';form-action 'none'; sandbox",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{key}/report", response_class=Response)
+def internal_report(
+    key: str,
+    version: str = Query(min_length=1, max_length=100),
+    svc: ContractService = Depends(service),
+) -> Response:
+    return _html(svc.report(key, version, internal=True))
+
+
+@router.get("/{key}/counterparty", response_class=Response)
+def discussion_copy(
+    key: str,
+    version: str = Query(min_length=1, max_length=100),
+    svc: ContractService = Depends(service),
+) -> Response:
+    return _html(svc.report(key, version, internal=False))
 
 
 @router.get("/{key}")

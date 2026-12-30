@@ -20,6 +20,9 @@ import {
 } from "../../api/modules/contracts";
 import { customersApi, type Customer } from "../../api/modules/customers";
 import { parseApiError } from "../../utils/apiError";
+import Library from "./Library";
+import Settings, { type SettingsTab } from "./Settings";
+import { when } from "./when";
 import Review from "./Review";
 import Entry from "./Entry";
 import Directory from "./Directory";
@@ -36,6 +39,12 @@ export default function ContractsPage() {
   const { t } = useTranslation(undefined, { keyPrefix: "contracts" });
   const [params, setParams] = useSearchParams();
   const id = params.get("id") || "";
+  const templates = !id && params.get("view") === "templates";
+  const [initialFile, setInitialFile] = useState<File>();
+  const clearFile = useCallback(() => setInitialFile(undefined), []);
+  const [prompt, setPrompt] = useState("");
+  const [draftTemplate, setDraftTemplate] = useState<string>();
+  const [settings, setSettings] = useState<SettingsTab>();
   const customer = params.get("customer") || "";
   const [dialogs, setDialogs] = useState<ContractDialog[]>();
   const [dialogError, setDialogError] = useState(false);
@@ -57,8 +66,27 @@ export default function ContractsPage() {
   const [busy, setBusy] = useState(false);
   const [loadKey, setLoadKey] = useState(0);
   const latest = useRef(0);
+  function showTemplates(file?: File) {
+    const query = new URLSearchParams(params);
+    query.delete("id");
+    query.delete("tab");
+    query.delete("template");
+    query.set("view", "templates");
+    if (file) query.set("template", "new");
+    setError("");
+    setInitialFile(file);
+    setPrompt("");
+    setDraftTemplate(undefined);
+    setParams(query);
+  }
   const open = (next: string, owner?: string) => {
     const query = new URLSearchParams(params);
+    query.delete("tab");
+    query.delete("template");
+    query.delete("view");
+    clearFile();
+    setPrompt("");
+    setDraftTemplate(undefined);
     if (owner !== undefined && customer) {
       if (owner) query.set("customer", owner);
       else query.delete("customer");
@@ -70,10 +98,15 @@ export default function ContractsPage() {
     }
     setParams(query);
   };
-  function switchDialog(key: string) {
+  function switchDialog(key: string, draft = "", templateId?: string) {
     const query = new URLSearchParams(params);
     query.delete("id");
     query.delete("view");
+    query.delete("tab");
+    query.delete("template");
+    clearFile();
+    setPrompt(draft);
+    setDraftTemplate(templateId);
     setSelected(key);
     setEntryKey((n) => n + 1);
     setError("");
@@ -85,6 +118,8 @@ export default function ContractsPage() {
       ...(prev || []).filter((d) => d.id !== dialog.id),
     ]);
     setSelected(dialog.id);
+    setPrompt("");
+    setDraftTemplate(undefined);
   }
   useEffect(() => {
     let active = true;
@@ -108,7 +143,8 @@ export default function ContractsPage() {
     setBusy(false);
     setError("");
     setDetail(undefined);
-    setRows(undefined);
+    if (!id && !templates) setRows(undefined);
+    if (templates) return;
     const load = async () => {
       try {
         if (id) {
@@ -126,7 +162,7 @@ export default function ContractsPage() {
     return () => {
       latest.current = epoch + 1;
     };
-  }, [id, loadKey, showError]);
+  }, [id, loadKey, showError, templates]);
 
   async function run(action: () => Promise<void>) {
     const epoch = latest.current;
@@ -141,10 +177,12 @@ export default function ContractsPage() {
       if (epoch === latest.current) setBusy(false);
     }
   }
-  const create = (options: ContractOptions, file?: File) => {
+  const create = (options: ContractOptions, file?: File, stageOnly = false) => {
     const epoch = latest.current;
     return run(async () => {
-      const created = await contractsApi.create(options, file);
+      const created = stageOnly
+        ? await contractsApi.create(options, file, true)
+        : await contractsApi.create(options, file);
       if (file && current && !current.record_id) {
         try {
           const linked = await contractsApi.linkRecord(current.id, created.id);
@@ -165,6 +203,7 @@ export default function ContractsPage() {
   const ready = id ? detail?.id === id : !!rows;
   return (
     <ConfigProvider
+      button={{ autoInsertSpace: false }}
       theme={{
         token: {
           colorPrimary: "#4c6c93",
@@ -176,9 +215,11 @@ export default function ContractsPage() {
       <div className={styles.shell}>
         <Directory
           dialogs={directory}
+          records={rows}
+          detail={detail}
           failed={dialogError}
           retry={() => setRefresh((n) => n + 1)}
-          selected={current?.id || ""}
+          selected={id || params.get("view") ? "" : current?.id || ""}
           list={!!id || params.get("view") === "records"}
           busy={busy}
           open={switchDialog}
@@ -186,9 +227,9 @@ export default function ContractsPage() {
             setError("");
             open("");
           }}
-          defaults={defaults}
-          setDefaults={setDefaults}
-          sample={() => create({ ...defaults, customer_id: customer })}
+          templates={templates}
+          showTemplates={() => showTemplates()}
+          onSettings={() => setSettings("model")}
           remove={(key) =>
             run(async () => {
               await contractsApi.removeDialog(key);
@@ -200,6 +241,14 @@ export default function ContractsPage() {
             })
           }
         />
+        {settings && (
+          <Settings
+            initial={settings}
+            defaults={defaults}
+            save={setDefaults}
+            close={() => setSettings(undefined)}
+          />
+        )}
         <div className={styles.root}>
           {error && (
             <Alert
@@ -222,7 +271,15 @@ export default function ContractsPage() {
               }
             />
           )}
-          {!ready ? (
+          {templates ? (
+            <Library
+              initialFile={initialFile}
+              onFileUsed={clearFile}
+              onDraft={(title, key) =>
+                switchDialog("", t("fromTemplate", { title }), key)
+              }
+            />
+          ) : !ready ? (
             !error && (
               <div className={styles.center}>
                 <Spin />
@@ -230,7 +287,7 @@ export default function ContractsPage() {
             )
           ) : id && detail ? (
             <Review
-              key={id}
+              key={id + String(detail.scanned)}
               doc={detail}
               error={error ? t(error, { defaultValue: t("failed") }) : ""}
               onBack={() => open("")}
@@ -240,6 +297,11 @@ export default function ContractsPage() {
               onRescan={(options) =>
                 run(async () => {
                   const epoch = latest.current;
+                  if (detail.scanned === false) {
+                    const scanned = await contractsApi.scan(detail, options);
+                    if (epoch === latest.current) setDetail(scanned);
+                    return;
+                  }
                   const file = new File(
                     [await contractsApi.original(detail.id)],
                     detail.filename,
@@ -256,6 +318,11 @@ export default function ContractsPage() {
           ) : (
             <Records
               key={customer + "-" + entryKey}
+              initialPrompt={prompt}
+              draftTemplate={draftTemplate}
+              showTemplates={showTemplates}
+              onSettings={() => setSettings("model")}
+              newDialog={() => switchDialog("")}
               dialog={current}
               defaults={defaults}
               remember={remember}
@@ -288,6 +355,11 @@ export default function ContractsPage() {
 }
 
 function Records({
+  initialPrompt,
+  draftTemplate,
+  showTemplates,
+  onSettings,
+  newDialog,
   dialog,
   defaults,
   remember,
@@ -301,6 +373,11 @@ function Records({
   open,
   remove,
 }: {
+  initialPrompt: string;
+  draftTemplate?: string;
+  showTemplates: (file?: File) => void;
+  onSettings: () => void;
+  newDialog: () => void;
   dialog?: ContractDialog;
   defaults: ContractOptions;
   remember: (dialog: ContractDialog) => void;
@@ -310,7 +387,11 @@ function Records({
   rows: ContractRecord[];
   busy: boolean;
   onError: (reason: string) => void;
-  create: (options: ContractOptions, file?: File) => Promise<void>;
+  create: (
+    options: ContractOptions,
+    file?: File,
+    stageOnly?: boolean,
+  ) => Promise<void>;
   open: (row: ContractRecord) => void;
   remove: (row: ContractRecord) => Promise<void>;
 }) {
@@ -354,6 +435,10 @@ function Records({
   if (!showRecords)
     return (
       <Entry
+        initialPrompt={initialPrompt}
+        draftTemplate={draftTemplate}
+        showTemplates={showTemplates}
+        onSettings={onSettings}
         options={options}
         setOptions={setOptions}
         clients={choices}
@@ -392,61 +477,89 @@ function Records({
         {!visible.length && (
           <p className={styles.empty}>
             {t(rows.length ? "emptySearch" : "empty")}
+            {!rows.length && (
+              <Button type="link" onClick={newDialog}>
+                {t("uploadFromChat")}
+              </Button>
+            )}
           </p>
         )}
-        {visible.map((row) => (
-          <div key={row.id} className={styles.record}>
-            <button
-              className={styles.recordOpen}
-              onClick={() => open(row)}
-              disabled={busy}
-            >
-              <FileText size={19} />
-              <span>
-                <strong>{row.filename}</strong>
-                <small>
-                  {row.customer_name || t("unassigned")} · {t(row.mode)} ·{" "}
-                  {t(row.stance)} · {t("saveNumber", { n: row.revision })}
-                </small>
-              </span>
-              <span className={styles.time}>
-                <span>
-                  {row.manual
-                    ? t("manualCount", { n: row.manual })
-                    : row.count
-                    ? t("pendingCount", {
-                        n: row.count - row.accepted - row.ignored,
-                      })
-                    : t("noFindings")}
-                </span>
-                <small>
-                  {new Date(row.updated_at).toLocaleString(i18n.language, {
-                    month: "numeric",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </small>
-              </span>
-            </button>
-            <Popconfirm
-              title={t("removeTitle")}
-              description={t("removeHint")}
-              okText={t("remove")}
-              cancelText={t("cancel")}
-              okButtonProps={{ danger: true }}
-              onConfirm={() => remove(row)}
-            >
-              <Button
-                type="text"
-                danger
-                aria-label={t("remove") + " " + row.filename}
-                disabled={busy}
-                icon={<Trash2 size={15} />}
-              />
-            </Popconfirm>
-          </div>
-        ))}
+        {[true, false].map((scanned) => {
+          const group = visible.filter(
+            (row) => (row.scanned !== false) === scanned,
+          );
+          return group.length ? (
+            <section key={String(scanned)} className={styles.recordGroup}>
+              <h3>
+                {t(scanned ? "reviewedGroup" : "stagedGroup")} · {group.length}
+              </h3>
+              {group.map((row) => (
+                <div key={row.id} className={styles.record}>
+                  <button
+                    className={styles.recordOpen}
+                    onClick={() => open(row)}
+                    disabled={busy}
+                  >
+                    <FileText size={19} />
+                    <span>
+                      <strong>{row.filename}</strong>
+                      <small>
+                        {row.customer_name || t("unassigned")} · {t(row.mode)} ·{" "}
+                        {t(row.stance)}{" "}
+                        {scanned && (
+                          <>
+                            · {t("saveNumber", { n: row.revision })}{" "}
+                            {row.scan_ms != null && (
+                              <>· {t("durationMs", { n: row.scan_ms })}</>
+                            )}
+                          </>
+                        )}
+                      </small>
+                    </span>
+                    <span className={styles.time}>
+                      <span>
+                        {scanned && row.top_level && (
+                          <b
+                            className={styles.topLevel}
+                            data-level={row.top_level}
+                          >
+                            {t("highest", { level: row.top_level })}
+                          </b>
+                        )}
+                        {!scanned
+                          ? t("openStaged")
+                          : row.manual
+                          ? t("manualCount", { n: row.manual })
+                          : row.count
+                          ? t("pendingCount", {
+                              n: row.count - row.accepted - row.ignored,
+                            })
+                          : t("noFindings")}
+                      </span>
+                      <small>{when(row.updated_at, i18n.language)}</small>
+                    </span>
+                  </button>
+                  <Popconfirm
+                    title={t("removeTitle")}
+                    description={t("removeHint")}
+                    okText={t("remove")}
+                    cancelText={t("cancel")}
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => remove(row)}
+                  >
+                    <Button
+                      type="text"
+                      danger
+                      aria-label={t("remove") + " " + row.filename}
+                      disabled={busy}
+                      icon={<Trash2 size={15} />}
+                    />
+                  </Popconfirm>
+                </div>
+              ))}
+            </section>
+          ) : null;
+        })}
       </div>
     </main>
   );

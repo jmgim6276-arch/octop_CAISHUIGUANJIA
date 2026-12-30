@@ -1,5 +1,10 @@
+import { useNavigate } from "react-router-dom";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { authApi } from "../../api/modules/auth";
+import { clearAuthToken } from "../../api/request";
+import { applyGuestLocale } from "../../utils/locale";
 import { useState } from "react";
-import { Button, Modal, Popconfirm, Spin, Tooltip } from "antd";
+import { Button, Popconfirm, Spin, Tooltip } from "antd";
 import {
   BookOpen,
   FileText,
@@ -8,17 +13,20 @@ import {
   PanelLeftOpen,
   Plus,
   Settings2,
+  LogOut,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ContractDialog,
-  ContractOptions,
+  ContractRecord,
 } from "../../api/modules/contracts";
-import ScanOptions from "./ScanOptions";
+import { when } from "./when";
 import s from "./index.module.less";
 
 interface Props {
+  records?: ContractRecord[];
+  detail?: ContractRecord;
   dialogs?: ContractDialog[];
   failed: boolean;
   retry: () => void;
@@ -28,12 +36,14 @@ interface Props {
   open: (id: string) => void;
   showRecords: () => void;
   remove: (id: string) => Promise<void>;
-  sample: () => Promise<void>;
-  defaults: ContractOptions;
-  setDefaults: (next: ContractOptions) => void;
+  templates: boolean;
+  showTemplates: () => void;
+  onSettings: () => void;
 }
 export default function Directory({
   dialogs,
+  records,
+  detail,
   failed,
   retry,
   selected,
@@ -42,15 +52,24 @@ export default function Directory({
   open,
   showRecords,
   remove,
-  sample,
-  defaults,
-  setDefaults,
+  templates,
+  showTemplates,
+  onSettings,
 }: Props) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "contracts" });
+  const user = useCurrentUser();
+  const levels = new Map(records?.map((row) => [row.id, row.top_level]));
+  if (detail) levels.set(detail.id, detail.top_level);
+  const name = user?.display_name || user?.username;
+  const navigate = useNavigate();
+  async function logout() {
+    await authApi.logout();
+    clearAuthToken();
+    await applyGuestLocale();
+    navigate("/login", { replace: true });
+  }
   const [rail, setRail] = useState(false);
   const [overlay, setOverlay] = useState(false);
-  const [settings, setSettings] = useState<ContractOptions>();
-  const [templates, setTemplates] = useState(false);
   const close = () => setOverlay(false);
   const start = () => {
     open("");
@@ -84,6 +103,9 @@ export default function Directory({
         aria-label={t("directory")}
         data-rail={rail}
         data-open={overlay}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && overlay) close();
+        }}
       >
         <div className={s.brand}>
           {!rail && (
@@ -102,6 +124,11 @@ export default function Directory({
             }}
           />
         </div>
+        {!rail && name && (
+          <div className={s.identity} title={name}>
+            {name}
+          </div>
+        )}
         <Button
           type="primary"
           className={s.newChat}
@@ -133,7 +160,12 @@ export default function Directory({
           className={s.navItem}
           title={t("templates")}
           aria-label={t("templates")}
-          onClick={() => setTemplates(true)}
+          aria-current={templates ? "page" : undefined}
+          disabled={busy}
+          onClick={() => {
+            showTemplates();
+            close();
+          }}
         >
           <BookOpen size={16} />
           {!rail && t("templates")}
@@ -164,6 +196,33 @@ export default function Directory({
                   <button
                     type="button"
                     className={s.dialogTitle}
+                    onKeyDown={(e) => {
+                      if (
+                        !["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)
+                      )
+                        return;
+                      const buttons = Array.from(
+                        e.currentTarget
+                          .closest("nav")
+                          ?.querySelectorAll<HTMLButtonElement>(
+                            "[data-session]",
+                          ) ?? [],
+                      );
+                      const count = buttons.length;
+                      const i = buttons.indexOf(e.currentTarget);
+                      if (i < 0) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const next =
+                        e.key === "Home"
+                          ? 0
+                          : e.key === "End"
+                          ? count - 1
+                          : (i + (e.key === "ArrowUp" ? -1 : 1) + count) %
+                            count;
+                      buttons[next].focus();
+                    }}
+                    data-session={d.id}
                     disabled={busy}
                     onClick={() => {
                       open(d.id);
@@ -172,14 +231,21 @@ export default function Directory({
                     title={d.title}
                   >
                     <span>{d.title}</span>
-                    {d.record_id && (
-                      <FileText size={13} aria-label={t("linked")} />
+                    {d.record_id && levels.get(d.record_id) ? (
+                      <b
+                        title={t("rvRiskHint")}
+                        className={s.badge}
+                        data-level={levels.get(d.record_id)}
+                      >
+                        {levels.get(d.record_id)}
+                      </b>
+                    ) : (
+                      d.record_id && (
+                        <FileText size={13} aria-label={t("linked")} />
+                      )
                     )}
                     <time dateTime={d.updated_at}>
-                      {new Date(d.updated_at).toLocaleDateString(
-                        i18n.language,
-                        { month: "numeric", day: "numeric" },
-                      )}
+                      {when(d.updated_at, i18n.language)}
                     </time>
                   </button>
                   <Popconfirm
@@ -209,54 +275,35 @@ export default function Directory({
             type="button"
             className={s.navItem}
             aria-label={t("settings")}
-            onClick={() => setSettings(defaults)}
+            onClick={() => {
+              close();
+              onSettings();
+            }}
           >
             <Settings2 size={16} />
             {!rail && t("settings")}
           </button>
         </Tooltip>
-      </nav>
-      <Modal
-        open={!!settings}
-        title={t("settings")}
-        onCancel={() => setSettings(undefined)}
-        onOk={() => {
-          if (settings) setDefaults(settings);
-          setSettings(undefined);
-          close();
-        }}
-        okText={t("saveSettings")}
-        cancelText={t("cancel")}
-      >
-        <p>{t("settingsHint")}</p>
-        {settings && (
-          <div className={s.fields}>
-            <ScanOptions
-              value={settings}
-              setValue={setSettings}
+        {user && (
+          <Popconfirm
+            title={t("signOutPrompt")}
+            okText={t("logout")}
+            cancelText={t("cancel")}
+            onConfirm={logout}
+          >
+            <button
+              type="button"
+              className={s.navItem}
               disabled={busy}
-            />
-          </div>
+              aria-label={t("logout")}
+              title={t("logout")}
+            >
+              <LogOut size={16} />
+              {!rail && t("exit")}
+            </button>
+          </Popconfirm>
         )}
-      </Modal>
-      <Modal
-        title={t("templates")}
-        open={templates}
-        onCancel={() => setTemplates(false)}
-        footer={null}
-      >
-        <p>{t("templateScope")}</p>
-        <Button
-          icon={<FileText size={15} />}
-          onClick={() => {
-            setTemplates(false);
-            close();
-            void sample();
-          }}
-        >
-          {t("exampleTemplate")}
-        </Button>
-      </Modal>
+      </nav>
     </>
   );
 }

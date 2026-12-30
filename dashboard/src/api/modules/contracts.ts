@@ -17,6 +17,9 @@ export interface ContractRecord extends ContractOptions {
   revision: number;
   manual: number;
   tax_rules: boolean;
+  scanned?: boolean;
+  top_level?: Level | null;
+  scan_ms?: number;
   count: number;
   accepted: number;
   ignored: number;
@@ -32,7 +35,8 @@ export interface Decision {
   replacement: string;
 }
 export interface Finding extends Decision {
-  source: "general" | "tax";
+  source: "general" | "tax" | "manual";
+  suggestions?: Partial<Record<"strong" | "balanced" | "soft", string>>;
   level: Level;
   title: string;
   reason: string;
@@ -50,6 +54,7 @@ export interface Contract extends ContractRecord {
 }
 
 export interface ContractTurn {
+  template_id?: string;
   text: string;
   reply: "confirm" | "needFile" | "guide" | "otherTask";
   file?: string;
@@ -84,8 +89,9 @@ export const contractsApi = {
   removeDialog: (id: string) => request(dialogUrl(id), { method: "DELETE" }),
   list: () => request<ContractRecord[]>("/contracts"),
   get: (id: string) => request<Contract>(url(id)),
-  create: (values: ContractOptions, file?: File) => {
+  create: (values: ContractOptions, file?: File, stageOnly = false) => {
     const body = new FormData();
+    if (stageOnly) body.set("stage_only", "true");
     body.set("mode", values.mode);
     body.set("stance", values.stance);
     if (values.customer_id) body.set("customer_id", values.customer_id);
@@ -102,6 +108,26 @@ export const contractsApi = {
       body: JSON.stringify({ version, changes }),
     }),
   original: (id: string) => requestBlob(url(id) + "/original"),
+  scan: ({ id, version }: Contract, { mode, stance }: ContractOptions) =>
+    request<Contract>(url(id) + "/scan", {
+      method: "POST",
+      body: JSON.stringify({ version, mode, stance }),
+    }),
+  manual: (
+    { id, version }: Contract,
+    edit: Pick<
+      Finding,
+      "paragraph" | "start" | "end" | "quote" | "replacement"
+    >,
+  ) =>
+    request<Contract>(url(id) + "/manual", {
+      method: "POST",
+      body: JSON.stringify({ version, ...edit }),
+    }),
+  report: ({ id, version }: Contract, audience: "report" | "counterparty") =>
+    requestBlob(
+      url(id) + "/" + audience + "?version=" + encodeURIComponent(version),
+    ),
   revised: ({ id, version }: Contract) =>
     requestBlob(url(id) + "/revised?version=" + encodeURIComponent(version)),
 };

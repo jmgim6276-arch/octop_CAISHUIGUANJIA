@@ -350,3 +350,177 @@ async def test_upload_rejections_leave_no_reviews(client):
         response = await client.post(API, files={"file": (name, data)})
         _error(response, 413 if reason == "file_too_large" else 422, reason)
     assert (await client.get(API)).json() == []
+
+
+def _manual(row, paragraph, quote, replacement, *, start=0):
+    return {
+        "version": row["version"],
+        "paragraph": paragraph,
+        "start": start,
+        "end": start + len(quote),
+        "quote": quote,
+        "replacement": replacement,
+    }
+
+
+async def test_staged_document_scans_in_place_once_for_its_owner(client, services, monkeypatch):
+    calls = []
+
+    def load_rules(_services, uid):
+        calls.append(uid)
+        return {}
+
+    monkeypatch.setattr("octop.infra.contracts.service.load_tax_rules", load_rules)
+    customer = CustomerArchive(services).create_customer(1, {"name": "虚构委托人"})
+    doc = Document()
+    doc.add_paragraph(TERM)
+    original = _save(doc)
+    staged = (
+        await client.post(
+            API,
+            data={"stage_only": "true", "customer_id": customer["id"]},
+            files={"file": ("待审合同.docx", original)},
+        )
+    ).json()
+    assert not calls and not staged["scanned"] and staged["findings"] == []
+    assert staged["scan_ms"] is None and staged["top_level"] is None
+    assert staged["paragraphs"][0]["text"] == TERM
+    assert not (await client.get(API)).json()[0]["scanned"]
+    url = API + "/" + staged["id"]
+    assert (await client.get(url)).json() == staged
+    _error(
+        await client.post(url + "/manual", json=_manual(staged, 0, TERM, "改写")),
+        422,
+        "invalid_change",
+    )
+    for path in ("/report", "/counterparty"):
+        _error(
+            await client.get(url + path, params={"version": staged["version"]}),
+            422,
+            "invalid_change",
+        )
+    options = {"version": staged["version"], "stance": "乙方", "mode": "tax"}
+    _error(
+        await client.post(url + "/scan", json=options, headers=_auth(services, 2)), 404, "not_found"
+    )
+    assert calls == []
+    scanned = (await client.post(url + "/scan", json=options)).json()
+    assert scanned["id"] == staged["id"] and scanned["customer_id"] == customer["id"]
+    assert scanned["scanned"] and scanned["scan_ms"] >= 1
+    assert scanned["version"] != staged["version"] and scanned["revision"] == 2
+    assert scanned["top_level"] == "A" and scanned["findings"][0]["quote"] == TERM
+    assert scanned["mode"] == "tax" and scanned["stance"] == "乙方"
+    for version in (staged["version"], scanned["version"]):
+        _error(
+            await client.post(url + "/scan", json={**options, "version": version}),
+            409,
+            "stale_version",
+        )
+    assert calls == [1]
+    [summary] = (await client.get(API)).json()
+    assert summary["id"] == staged["id"] and summary["scanned"]
+    assert (await client.get(url)).json() == scanned
+    assert (await client.get(url + "/original")).content == original
+
+
+async def test_manual_edits_use_codepoints_and_refuse_stale_or_overlapping_selection(
+    client, services
+):
+    doc = Document()
+    text = "📋南京，南京，" + TERM
+    doc.add_paragraph(text)
+    original = _save(doc)
+    row = (await client.post(API, files={"file": ("同文.docx", original)})).json()
+    url = API + "/" + row["id"]
+    target = _manual(row, 0, "南京", "苏州", start=text.rindex("南京"))
+    _error(
+        await client.post(url + "/manual", json=target, headers=_auth(services, 2)),
+        404,
+        "not_found",
+    )
+    for bad in ({"paragraph": 1}, {"replacement": "南京"}, {"replacement": " "}):
+        _error(await client.post(url + "/manual", json={**target, **bad}), 422, "invalid_change")
+    _error(
+        await client.post(url + "/manual", json={**target, "quote": "杭州"}), 409, "stale_version"
+    )
+    overlap = _manual(row, 0, "税费", "税款", start=text.index("税费"))
+    _error(await client.post(url + "/manual", json=overlap), 409, "manual_overlap")
+    assert (await client.get(url)).json() == row
+    updated = (await client.post(url + "/manual", json=target)).json()
+    manual = updated["findings"][0]
+    assert manual["source"] == "manual" and manual["status"] == "accepted" and not manual["issue"]
+    assert manual["start"] == 4 and updated["top_level"] == row["top_level"]
+    assert updated["accepted"] == 1 and updated["revision"] == row["revision"] + 1
+    _error(await client.post(url + "/manual", json=target), 409, "stale_version")
+    again = _manual(updated, 0, "京，", "京市，", start=5)
+    _error(await client.post(url + "/manual", json=again), 409, "manual_overlap")
+    result = await client.get(url + "/revised", params={"version": updated["version"]})
+    assert index_docx(result.content).text == "📋南京，苏州，" + TERM
+    assert (await client.get(url)).json() == updated
+    assert (await client.get(url + "/original")).content == original
+
+
+async def test_report_escapes_input_and_discussion_only_shares_verified_changes(client, services):
+    doc = Document()
+    label, replacement = "<地点> & 原址", "<b>新址</b> & 交付"
+    doc.add_paragraph(label)
+    doc.add_paragraph(TERM)
+    doc.add_paragraph("货款支付至第三方账户。")
+    doc.add_paragraph()._p.append(
+        parse_xml(
+            f'<w:ins {nsdecls("w")} w:id="1" w:author="Test"><w:r><w:t>原有修订</w:t></w:r></w:ins>'
+        )
+    )
+    original = _save(doc)
+    row = (await client.post(API, files={"file": ("仅内部<甲>&.docx", original)})).json()
+    url = API + "/" + row["id"]
+    pending, ignored = row["findings"]
+    decisions = {"version": row["version"], "changes": [_change(ignored, "", "ignored")]}
+    before = (await client.put(url + "/decisions", json=decisions)).json()
+    blocked = (
+        await client.post(url + "/manual", json=_manual(before, 3, "原有修订", "未写入文字"))
+    ).json()
+    stale = {"version": blocked["version"]}
+    _error(await client.get(url + "/counterparty", params=stale), 422, "no_revisions")
+    latest = (
+        await client.post(url + "/manual", json=_manual(blocked, 0, label, replacement))
+    ).json()
+    params = {"version": latest["version"]}
+    reports = {}
+    for path in ("/report", "/counterparty"):
+        _error(
+            await client.get(url + path, params=params, headers=_auth(services, 2)),
+            404,
+            "not_found",
+        )
+        _error(await client.get(url + path, params=stale), 409, "stale_version")
+        result = await client.get(url + path, params=params)
+        assert result.status_code == 200 and result.headers["content-type"].startswith("text/html")
+        assert "no-store" in result.headers["cache-control"]
+        assert "default-src 'none'" in result.headers["content-security-policy"]
+        assert "sandbox" in result.headers["content-security-policy"]
+        assert "&lt;地点&gt; &amp; 原址" in result.text and label not in result.text
+        assert (
+            "&lt;b&gt;新址&lt;/b&gt; &amp; 交付" in result.text and replacement not in result.text
+        )
+        reports[path] = result.text
+    internal, external = reports["/report"], reports["/counterparty"]
+    assert "仅内部&lt;甲&gt;&amp;.docx" in internal and row["filename"] not in internal
+    for private in (
+        "仅内部",
+        "我方立场",
+        "待处理",
+        "已忽略",
+        "原有修订",
+        "未写入文字",
+        "existing_revision",
+        pending["quote"],
+        ignored["quote"],
+        pending["title"],
+        pending["reason"],
+        pending["suggestion"],
+    ):
+        assert private in internal and private not in external
+    assert external.count("<section>") == 1
+    assert (await client.get(url)).json() == latest
+    assert (await client.get(url + "/original")).content == original

@@ -22,6 +22,7 @@ vi.mock("../../api/modules/customers", () => ({
 }));
 vi.mock("../../api/modules/contracts", () => ({
   contractsApi: {
+    scan: vi.fn(),
     list: vi.fn(),
     create: vi.fn(),
     remove: vi.fn(),
@@ -194,6 +195,59 @@ describe("contract workbench", () => {
     expect(contractsApi.create).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "start" }));
     expect(contractsApi.create).toHaveBeenCalledWith(options, file);
+  });
+
+  it("opens the uploaded contract in place and starts a scan without creating a duplicate", async () => {
+    const staged = { ...doc, scanned: false, count: 0, findings: [] };
+    vi.mocked(contractsApi.get).mockResolvedValue(staged);
+    vi.mocked(contractsApi.scan).mockResolvedValue({
+      ...doc,
+      scanned: true,
+      version: "v2",
+    });
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: "rvReview" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "rvReview",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "rescan" }),
+    ).toBeInTheDocument();
+    expect(contractsApi.create).not.toHaveBeenCalled();
+    expect(contractsApi.scan).toHaveBeenCalledWith(
+      staged,
+      expect.objectContaining(options),
+    );
+  });
+  it("navigates the original session list with arrows, Home and End", async () => {
+    vi.mocked(contractsApi.dialogs).mockResolvedValue([saved, linked]);
+    const user = open("/contracts");
+    const first = await screen.findByTitle(saved.title);
+    const last = screen.getByTitle(linked.title);
+    first.focus();
+    await user.keyboard("{ArrowUp}");
+    expect(last).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(first).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(last).toHaveFocus();
+  });
+  it("keeps the existing attachment until a replacement has been confirmed", async () => {
+    const user = open("/contracts");
+    const input = await screen.findByRole("textbox", { name: "entryHint" });
+    for (const name of ["old.docx", "next.docx"]) {
+      fireEvent.drop(input, {
+        dataTransfer: { files: [new File(["x"], name)] },
+      });
+    }
+    const modal = await screen.findByRole("dialog");
+    await user.click(within(modal).getByRole("button", { name: "cancel" }));
+    await user.click(screen.getByRole("button", { name: "send" }));
+    expect(contractsApi.createDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ file: "old.docx" }),
+    );
   });
 
   it("infers party and tax mode locally and waits for confirmation before uploading", async () => {

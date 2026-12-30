@@ -178,6 +178,26 @@ _RULES = {
 }
 
 
+_ALTERNATIVES = {
+    "levy": (
+        "双方分别承担各自应缴税费，未经书面同意，任何一方不得要求对方另行代付",
+        "双方分别承担各自应缴税费，如需代付，可另行协商",
+    ),
+    "invoice": (
+        "按约定期限开具与实际交易相符的发票，票面信息有误的，应在收到通知后按约定及时更正",
+        "按双方确认的开票信息提供与实际交易相符的发票",
+    ),
+    "acceptance": (
+        "在约定期限内按双方确认的标准完成验收，对不符合项逐条书面说明",
+        "按双方确认的安排进行验收并反馈结果",
+    ),
+    "reply": (
+        "在约定期限内逐项书面答复并保留送达凭证",
+        "按双方商定的时间予以答复",
+    ),
+}
+
+
 def _matcher(mode: str) -> re.Pattern[str]:
     return re.compile(
         "|".join(
@@ -269,6 +289,17 @@ def scan(
                     "reason": reason,
                     "quote": quote,
                     "suggestion": rule.suggestion,
+                    **(
+                        {
+                            "suggestions": {
+                                "strong": _ALTERNATIVES[key][0],
+                                "balanced": rule.suggestion,
+                                "soft": _ALTERNATIVES[key][1],
+                            }
+                        }
+                        if key in _ALTERNATIVES
+                        else {}
+                    ),
                     "paragraph": i,
                     "start": hit.start(),
                     "end": hit.end(),

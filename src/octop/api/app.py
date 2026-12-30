@@ -223,6 +223,8 @@ def build_app(server: OctopServer) -> FastAPI:
         voice,
         workspace,
     )
+    from octop.api.routers.contract_rules import router as contract_rules_router
+    from octop.api.routers.contract_templates import router as contract_templates_router
     from octop.api.routers.contracts import router as contracts_router
     from octop.api.routers.customers import router as customers_router
     from octop.api.routers.decision import router as decision_router
@@ -265,6 +267,8 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(preferences.router, "/api", ["auth"]),
             _RouterMount(i18n.router, "/api", ["i18n"]),
             _RouterMount(health.router, "/api/health", ["health"]),
+            _RouterMount(contract_rules_router, "/api/contracts/rules", ["customers"]),
+            _RouterMount(contract_templates_router, "/api/contracts/templates", ["customers"]),
             _RouterMount(contracts_router, "/api/contracts", ["customers"]),
             _RouterMount(customers_router, "/api", ["customers"]),
             _RouterMount(company_accounts.router, "/api", ["company-accounts"]),

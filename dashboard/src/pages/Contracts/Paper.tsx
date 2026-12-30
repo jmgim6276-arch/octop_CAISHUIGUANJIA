@@ -7,6 +7,7 @@ import type {
   Finding,
 } from "../../api/modules/contracts";
 import s from "./index.module.less";
+import r from "./Review.module.less";
 
 interface Props {
   doc: Contract;
@@ -72,7 +73,7 @@ function Paper({ doc, active, preview, onPick }: Props) {
     const cls = title ? s.docTitle : heading ? s.heading : undefined;
     if (!findings?.length)
       return (
-        <p className={cls} key={i}>
+        <p className={cls} key={i} data-paragraph={i}>
           {text || "\u00a0"}
         </p>
       );
@@ -86,15 +87,24 @@ function Paper({ doc, active, preview, onPick }: Props) {
       content.push(chars.slice(pos, f.start).join(""));
       const changed = preview && f.status === "accepted" && !f.issue;
       content.push(
-        <button
-          type="button"
+        <span
+          role="button"
+          tabIndex={0}
           key={f.id}
           data-mark={f.id}
           data-level={f.level}
           data-status={f.status}
           className={s.mark}
           aria-pressed={f.id === active}
-          onClick={() => onPick(f.id)}
+          onClick={() => {
+            if (document.getSelection()?.isCollapsed !== false) onPick(f.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onPick(f.id);
+            }
+          }}
           title={f.title}
         >
           {changed ? (
@@ -105,24 +115,24 @@ function Paper({ doc, active, preview, onPick }: Props) {
           ) : (
             f.quote
           )}
-        </button>,
+        </span>,
       );
       pos = f.end;
     }
     content.push(chars.slice(pos).join(""));
     return (
-      <p className={cls} key={i}>
+      <p className={cls} key={i} data-paragraph={i}>
         {content}
       </p>
     );
   }
   return (
-    <article className={s.paper} aria-label={t("paper")}>
+    <article className={s.paper + " " + r.selectable} aria-label={t("paper")}>
       {groups.map((g, i) =>
         typeof g === "number" ? (
           paragraph(g)
         ) : (
-          <div key={"table" + i} className={s.table}>
+          <div key={"table" + i} className={s.table} data-grid>
             <table>
               <tbody>
                 {Array.from(g.entries(), ([r, cells]) => (

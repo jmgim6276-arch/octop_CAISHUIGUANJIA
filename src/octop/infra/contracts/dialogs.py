@@ -96,6 +96,8 @@ class DialogService:
             dialog["stance"] = turn["stance"]
             dialog["mode"] = turn["mode"]
             message = {"text": text, "reply": turn["reply"]}
+            if turn.get("template_id") and turn["reply"] == "otherTask" and not file:
+                message["template_id"] = turn["template_id"]
             if file:
                 message["file"] = file
             dialog["turns"].append(message)

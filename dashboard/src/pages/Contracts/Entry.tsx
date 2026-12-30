@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Select, Tooltip } from "antd";
+import { Button, Dropdown, Input, Modal, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ArrowUp, FileText, Paperclip, X } from "lucide-react";
+import {
+  ArrowDown,
+  ChevronDown,
+  ArrowUp,
+  FileText,
+  Paperclip,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { setPendingPrefillText } from "../Chat/hooks/chatStore";
@@ -11,9 +18,11 @@ import {
   type ContractDialog,
   type ContractOptions,
 } from "../../api/modules/contracts";
+import { lazy, Suspense } from "react";
 import ScanOptions from "./ScanOptions";
 import s from "./index.module.less";
 
+const DraftFields = lazy(() => import("./DraftFields"));
 const shortcuts = [
   ["draftChip", "draftPrompt"],
   ["reviewChip", "reviewPrompt"],
@@ -29,13 +38,21 @@ function greeting() {
 }
 
 interface Props {
+  initialPrompt: string;
+  draftTemplate?: string;
+  showTemplates: (file?: File) => void;
+  onSettings: () => void;
   options: ContractOptions;
   setOptions: (options: ContractOptions) => void;
   clients: { value: string; label: string }[];
   clientError: boolean;
   busy: boolean;
   onError: (reason: string) => void;
-  create: (options: ContractOptions, file?: File) => Promise<void>;
+  create: (
+    options: ContractOptions,
+    file?: File,
+    stageOnly?: boolean,
+  ) => Promise<void>;
   dialog?: ContractDialog;
   remember: (dialog: ContractDialog) => void;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -44,6 +61,10 @@ interface Props {
 
 // This is a local intake flow. Never queue a model request or forward an attachment to chat.
 export default function Entry({
+  initialPrompt,
+  draftTemplate,
+  showTemplates,
+  onSettings,
   options,
   setOptions,
   clients,
@@ -58,7 +79,11 @@ export default function Entry({
 }: Props) {
   const { t } = useTranslation(undefined, { keyPrefix: "contracts" });
   const navigate = useNavigate();
-  const [draft, setDraft] = useState("");
+  const [template, setTemplate] = useState(draftTemplate);
+  const [draft, setDraft] = useState(initialPrompt);
+  const [picking, setPicking] = useState(false);
+  const [replacement, setReplacement] = useState<File>();
+  const [aboveBottom, setAboveBottom] = useState(false);
   const [chosen, setChosen] = useState<File>();
   const turns = dialog?.turns ?? [];
   const [dragging, setDragging] = useState(false);
@@ -69,25 +94,51 @@ export default function Entry({
   const client = clients.find((c) => c.value === options.customer_id);
   useEffect(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+    setAboveBottom(false);
   }, [dialog, chosen]);
+  useEffect(() => {
+    const el = thread.current;
+    if (
+      !el ||
+      !last?.template_id ||
+      !el.lastElementChild ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    const observer = new ResizeObserver(() => {
+      setAboveBottom(el.scrollHeight - el.clientHeight - el.scrollTop > 80);
+    });
+    observer.observe(el.lastElementChild);
+    return () => observer.disconnect();
+  }, [last]);
+  useEffect(() => {
+    if (initialPrompt) composer.current?.focus({ cursor: "end" });
+  }, [initialPrompt]);
+  function select(file: File) {
+    setTemplate(undefined);
+    setChosen(file);
+    setPicking(true);
+    setReplacement(undefined);
+    composer.current?.focus();
+  }
 
   function pick(files: FileList | null) {
     setDragging(false);
     if (!files?.length || busy) return;
     if (dialog?.record_id) return onError("newFileDialog");
-    setChosen(undefined);
     const file = files[0];
     if (files.length !== 1 || !file.name.toLowerCase().endsWith(".docx"))
       return onError("unsupported_type");
     if (file.size > 20 * 1024 * 1024) return onError("file_too_large");
     if (!file.size) return onError("invalid_docx");
     onError("");
-    setChosen(file);
-    composer.current?.focus();
+    if (chosen) setReplacement(file);
+    else select(file);
   }
 
   function send() {
     if (busy || (!draft.trim() && !chosen)) return;
+    setPicking(false);
     const text = draft.trim() || t("reviewPrompt");
     const other = /起草|拟写|草拟|范本|模板|draft|template/i.test(text);
     const review =
@@ -95,7 +146,7 @@ export default function Entry({
         text,
       );
     const reply: ContractTurn["reply"] =
-      other && !review
+      template || (other && !review)
         ? "otherTask"
         : chosen
         ? "confirm"
@@ -120,7 +171,13 @@ export default function Entry({
         : options.mode;
       next = { ...options, stance, mode };
     }
-    const turn = { ...next, text, reply, file: chosen?.name };
+    const turn = {
+      ...next,
+      text,
+      reply,
+      file: chosen?.name,
+      ...(template ? { template_id: template } : {}),
+    };
     void run(async () => {
       const result = dialog
         ? await contractsApi.appendTurn(dialog.id, turn)
@@ -128,6 +185,7 @@ export default function Entry({
       remember(result);
       setOptions(next);
       setDraft("");
+      setTemplate(undefined);
       requestAnimationFrame(() => composer.current?.focus());
     });
   }
@@ -158,6 +216,18 @@ export default function Entry({
         pick(e.dataTransfer.files);
       }}
     >
+      <Modal
+        open={!!replacement}
+        title={t("replaceAttachment")}
+        okText={t("replace")}
+        cancelText={t("cancel")}
+        onCancel={() => setReplacement(undefined)}
+        onOk={() => {
+          if (replacement) select(replacement);
+        }}
+      >
+        {chosen?.name} → {replacement?.name}
+      </Modal>
       <div className={s.entryTop}>
         {options.customer_id && client && (
           <span title={client.label}>{client.label}</span>
@@ -184,6 +254,7 @@ export default function Entry({
                   key={label}
                   disabled={busy}
                   onClick={() => {
+                    setTemplate(undefined);
                     setDraft(t(prompt));
                     requestAnimationFrame(
                       () => composer.current?.focus({ cursor: "end" }),
@@ -196,8 +267,17 @@ export default function Entry({
             </div>
           </div>
         ) : (
-          <div className={s.thread} role="log" ref={thread}>
-            {turns.map(({ text, file, reply }, i) => (
+          <div
+            className={s.thread}
+            role="log"
+            ref={thread}
+            onScroll={({ currentTarget: el }) =>
+              setAboveBottom(
+                el.scrollHeight - el.clientHeight - el.scrollTop > 80,
+              )
+            }
+          >
+            {turns.map(({ text, file, reply, template_id }, i) => (
               <div key={i}>
                 <div className={s.question}>
                   {text}
@@ -213,6 +293,8 @@ export default function Entry({
                     {t(
                       i === turns.length - 1 && dialog?.record_id && !chosen
                         ? "reviewReady"
+                        : template_id
+                        ? "draftHere"
                         : i === turns.length - 1 && reply !== "otherTask"
                         ? chosen
                           ? "confirm"
@@ -222,6 +304,14 @@ export default function Entry({
                         : reply,
                     )}
                   </p>
+                  {template_id &&
+                    i === turns.length - 1 &&
+                    !dialog?.record_id &&
+                    !chosen && (
+                      <Suspense fallback={null}>
+                        <DraftFields templateId={template_id} />
+                      </Suspense>
+                    )}
                   {i === turns.length - 1 &&
                     (dialog?.record_id && !chosen ? (
                       <Button
@@ -232,17 +322,25 @@ export default function Entry({
                         {t("viewReview")}
                       </Button>
                     ) : reply === "otherTask" ? (
-                      <Button
-                        size="small"
-                        onClick={() => {
-                          setPendingPrefillText(text);
-                          navigate("/chat", {
-                            state: { newChat: true, prefillInput: text },
-                          });
-                        }}
-                      >
-                        {t("toChat")}
-                      </Button>
+                      <div className={s.actions}>
+                        <Button
+                          size="small"
+                          onClick={() => showTemplates(chosen)}
+                        >
+                          {t(chosen ? "templateKind" : "openTemplates")}
+                        </Button>
+                        <Button
+                          size="small"
+                          onClick={() => {
+                            setPendingPrefillText(text);
+                            navigate("/chat", {
+                              state: { newChat: true, prefillInput: text },
+                            });
+                          }}
+                        >
+                          {t("toChat")}
+                        </Button>
+                      </div>
                     ) : !chosen ? (
                       <div className={s.actions}>
                         {attach}
@@ -277,13 +375,21 @@ export default function Entry({
                         <p>{t("privacy")}</p>
                         <div className={s.startRow}>
                           <span title={chosen.name}>{chosen.name}</span>
-                          <Button
-                            type="primary"
-                            loading={busy}
-                            onClick={() => create(options, chosen)}
-                          >
-                            {t("start")}
-                          </Button>
+                          <div className={s.actions}>
+                            <Button
+                              disabled={busy}
+                              onClick={() => create(options, chosen, true)}
+                            >
+                              {t("stageOnly")}
+                            </Button>
+                            <Button
+                              type="primary"
+                              loading={busy}
+                              onClick={() => create(options, chosen)}
+                            >
+                              {t("start")}
+                            </Button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -293,6 +399,35 @@ export default function Entry({
           </div>
         )}
         <div className={s.composer} data-drag={dragging}>
+          {aboveBottom && (
+            <Button
+              className={s.jump}
+              shape="circle"
+              size="small"
+              aria-label={t("bottom")}
+              icon={<ArrowDown size={14} />}
+              onClick={() =>
+                thread.current?.scrollTo({
+                  top: thread.current.scrollHeight,
+                  behavior: "smooth",
+                })
+              }
+            />
+          )}
+          {template && (
+            <div className={s.attachment}>
+              <FileText size={14} />
+              <span>{t("templatesTab")}</span>
+              <button
+                type="button"
+                aria-label={t("removeFile")}
+                disabled={busy}
+                onClick={() => setTemplate(undefined)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
           {chosen && (
             <div className={s.attachment}>
               <FileText size={14} />
@@ -313,6 +448,12 @@ export default function Entry({
             ref={composer}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
+            onPaste={(event) => {
+              if (event.clipboardData.files.length) {
+                event.preventDefault();
+                pick(event.clipboardData.files);
+              }
+            }}
             variant="borderless"
             maxLength={5000}
             autoSize={{ minRows: 2, maxRows: 7 }}
@@ -341,27 +482,55 @@ export default function Entry({
                 e.target.value = "";
               }}
             />
-            <Tooltip
-              title={
-                dialog?.record_id
-                  ? t("newFileDialog")
-                  : t("pick") + " · " + t("limits")
-              }
+            <Dropdown
+              open={!!chosen && picking}
+              onOpenChange={(open) => {
+                if (!open) setPicking(false);
+              }}
+              placement="topLeft"
+              menu={{
+                items: [
+                  { key: "contract", label: t("reviewKind") },
+                  { key: "template", label: t("templateKind") },
+                ],
+                onClick: ({ key }) => {
+                  setPicking(false);
+                  if (key === "template") showTemplates(chosen);
+                  else {
+                    if (!draft.trim()) setDraft(t("reviewPrompt"));
+                    requestAnimationFrame(
+                      () => composer.current?.focus({ cursor: "end" }),
+                    );
+                  }
+                },
+              }}
             >
-              <button
-                type="button"
-                aria-label={t("pick")}
-                disabled={busy}
-                onClick={() =>
-                  dialog?.record_id ? onError("newFileDialog") : choose()
-                }
-              >
-                <Paperclip size={17} />
-              </button>
-            </Tooltip>
+              <span>
+                <Tooltip
+                  title={
+                    dialog?.record_id
+                      ? t("newFileDialog")
+                      : t("pick") + " · " + t("limits")
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-label={t("pick")}
+                    disabled={busy}
+                    onClick={() =>
+                      dialog?.record_id ? onError("newFileDialog") : choose()
+                    }
+                  >
+                    <Paperclip size={17} />
+                  </button>
+                </Tooltip>
+              </span>
+            </Dropdown>
             <span className={s.spacer} />
             <Tooltip title={t("privacy")}>
-              <span>{t("local")}</span>
+              <button className={s.modePill} type="button" onClick={onSettings}>
+                {t("local")} <ChevronDown size={13} />
+              </button>
             </Tooltip>
             <button
               type="button"

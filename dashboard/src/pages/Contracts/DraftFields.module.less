@@ -1,0 +1,76 @@
+.card {
+  margin: 10px 0 4px;
+  padding: 16px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  strong {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  p {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px 16px;
+  margin: 12px 0;
+}
+.field {
+  min-width: 0;
+  > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    margin-bottom: 4px;
+  }
+  label {
+    font-weight: 500;
+  }
+  span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  em {
+    color: var(--amber);
+    font-style: normal;
+  }
+}
+.note,
+.error {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.note {
+  color: var(--amber);
+}
+.card .error {
+  color: var(--red);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  span[role="status"] {
+    font-size: 12px;
+    color: var(--green);
+  }
+}
+@container (max-width:540px) {
+  .card {
+    padding: 12px;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

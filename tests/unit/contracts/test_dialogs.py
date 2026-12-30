@@ -120,3 +120,16 @@ async def test_invalid_turns_and_busy_writer_do_not_overwrite_history(client, se
         url = DIALOGS + "/" + dialog["id"] + "/turns"
         assert (await client.post(url, json=TURN)).status_code == 409
     assert (await client.get(DIALOGS)).json() == [dialog]
+
+
+async def test_saved_draft_turn_refers_to_template_by_id_only(client):
+    template_id = "01J4N5THNK2F7Q831HDT956RMB"
+    payload = {**TURN, "text": "按范本起草", "reply": "otherTask", "template_id": template_id}
+    dialog = (await client.post(DIALOGS, json=payload)).json()
+    assert dialog["turns"] == [
+        {"text": payload["text"], "reply": "otherTask", "template_id": template_id}
+    ]
+    assert (await client.get(DIALOGS)).json() == [dialog]
+    assert (
+        await client.post(DIALOGS, json={**payload, "template_id": "../outside"})
+    ).status_code == 422
