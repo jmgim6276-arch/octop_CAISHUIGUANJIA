@@ -38,6 +38,7 @@ describe("sidebarNavLayout", () => {
       "chat",
       "experts",
       "customers",
+      "contracts",
       "tasks",
       "token-usage",
     ]);

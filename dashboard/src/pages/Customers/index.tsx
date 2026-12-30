@@ -480,6 +480,13 @@ export default function CustomersPage() {
         <Button onClick={() => setEditor(selected)}>
           {t("customers.edit")}
         </Button>
+        <Button
+          onClick={() =>
+            navigate(`/contracts?customer=${encodeURIComponent(selected.id)}`)
+          }
+        >
+          {t("nav.contracts")}
+        </Button>
         <Button onClick={() => setMergeOpen(true)}>
           {t("customers.merge")}
         </Button>

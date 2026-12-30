@@ -17,6 +17,7 @@ import {
   Package,
   HardDrive,
   GraduationCap,
+  FileCheck2,
   Shield,
   PanelsTopLeft,
 } from "lucide-react";
@@ -68,6 +69,7 @@ export const SIDEBAR_NAV_KEYS = [
   "chat",
   "experts",
   "customers",
+  "contracts",
   "tasks",
   "token-usage",
   "personalization",
@@ -184,12 +186,22 @@ export function buildNavSections(
       labelKey: "nav.tokenUsage",
     });
   }
-  topItems.splice(2, 0, {
-    key: "customers",
-    path: "/customers",
-    icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
-    labelKey: "nav.customers",
-  });
+  topItems.splice(
+    2,
+    0,
+    {
+      key: "customers",
+      path: "/customers",
+      icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.customers",
+    },
+    {
+      key: "contracts",
+      path: "/contracts",
+      icon: <FileCheck2 size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.contracts",
+    },
+  );
   const sections: NavSection[] = [{ items: topItems }];
 
   const settingsItems: NavItem[] = [];

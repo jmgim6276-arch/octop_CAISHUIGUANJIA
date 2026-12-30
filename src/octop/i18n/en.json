@@ -537,6 +537,7 @@
     "SKILL_PACKAGE_DOWNLOAD_DENIED": "Downloading this skill package is disabled.",
     "SKILL_PACKAGE_LOCKED": "This skill was copied from a locked skill package and cannot be edited in the workspace.",
     "CUSTOMER_INVALID": "Invalid customer operation. Check the input or refresh and retry.",
+    "CONTRACT_INVALID": "Could not process this contract. Check the document or refresh and retry.",
     "COMPANY_PHONE_INVALID": "Enter a valid mainland China mobile number.",
     "COMPANY_PHONE_CODE_INVALID": "The verification code is invalid or expired. Request a new code.",
     "COMPANY_PHONE_TRIAL_USED": "This phone number has already claimed a trial. Sign in to the existing account or contact the administrator.",
