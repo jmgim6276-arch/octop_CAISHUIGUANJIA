@@ -28,8 +28,8 @@
         "en": "Assess a niche"
       },
       "prompt": {
-        "zh": "我在【地区】服务【客户】，想做【行业专项】。请判断切入条件、缺少的证据和最小验证动作。",
-        "en": "Assess entry conditions, missing evidence and a small test for [segment] in [region]."
+        "zh": "我在【地区】服务【客户】，想做【行业专项】。请判断切入条件、缺少的证据和最小验证动作，再列第一次见老板要带的材料。",
+        "en": "Assess entry conditions, missing evidence and a small test for [segment] in [region]. Include what to bring to the first meeting."
       },
       "icon_name": "clipboard-list",
       "color": "#e8f4ff"

@@ -44,8 +44,8 @@
         "en": "Prepare my meeting card"
       },
       "prompt": {
-        "zh": "我准备向【客户】卖【服务】。请做一张六步面谈卡，缺少的数字留空，给我能直接开口的问句。",
-        "en": "Build a six-step meeting card for [client] buying [service]. Leave unknown numbers blank."
+        "zh": "我准备向【客户】卖【服务】。请做一张六步面谈卡，第三步演示，每步写我怎么说、看到什么反应再继续，缺少的数字留空。",
+        "en": "Build a six-step meeting card for [client] buying [service]. Demonstrate at step three. Give a line and a signal to proceed at each step. Leave unknown numbers blank."
       },
       "icon_name": "clipboard-list",
       "color": "#e8f4ff"

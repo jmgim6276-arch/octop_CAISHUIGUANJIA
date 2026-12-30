@@ -29,6 +29,20 @@ def test_catalog_localizes_name_description_and_fields() -> None:
     assert "appends /api/v1" in str(en_fields["base_url"]["help"])
 
 
+def test_business_connectors_distinguish_primary_access_and_supplementary_lookups() -> None:
+    primary = get_catalog_entry("qxy-open")
+    supplement = get_catalog_entry("qcc-open")
+    assert primary and supplement
+    assert primary.mcp_mode == supplement.mcp_mode == "private"
+    for locale in ("en", "zh"):
+        for product in ("0046", "0068", "0050", "0052"):
+            assert product in primary.description.resolve(locale)
+            assert product not in supplement.description.resolve(locale)
+    assert primary.auth_hint is not None
+    assert "企业授权" in primary.auth_hint.zh and "税局账号密码" in primary.auth_hint.zh
+    assert "补查" in supplement.description.zh and "批准" in supplement.description.zh
+
+
 def test_every_catalog_entry_has_en_and_zh_copy() -> None:
     for entry in list_catalog():
         assert entry.name.en.strip()

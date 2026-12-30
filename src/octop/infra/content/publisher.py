@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -12,7 +13,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from octop.infra.utils.frontmatter import _find_frontmatter, parse_frontmatter
 
+from .bundle import read_bounded
 from .catalog import (
+    OPPORTUNITY_PUBLIC,
     ContentCatalog,
     ContentError,
     canonical_json,
@@ -22,10 +25,31 @@ from .catalog import (
     validate_skill_document,
     validate_source,
 )
-from .release import build_release, inspect_archive, version_tuple
+from .changes import ContentChanges, SignedChanges, catalog_changes
+from .release import (
+    MAX_MANIFEST_BYTES,
+    build_release,
+    inspect_archive,
+    key_id,
+    verify_descriptor,
+    version_tuple,
+)
 from .storage import atomic_json, atomic_new_tree, content_lock, store_path, write_new_tree
 
 Channel = Literal["test", "stable"]
+
+
+@lru_cache(maxsize=3)
+def _validated_catalog(raw: bytes, version: str, digest: str) -> ContentCatalog:
+    """Reuse parsing for the active pilot, stable and previous signed manifests.
+
+    Only immutable inputs are cache keys. Re-read the bytes and re-check account
+    access and the signature on every call. Callers treat this catalog as read-only.
+    """
+    catalog = ContentCatalog.model_validate(parse_json(raw))
+    if catalog.version != version or sha256(canonical_json(catalog.model_dump())) != digest:
+        raise ContentError("released catalog identity changed")
+    return catalog
 
 
 class ContentPublisher:
@@ -206,6 +230,7 @@ class ContentPublisher:
             "skills": len(catalog.skills),
             "packages": len(catalog.packages),
             "experts": len(catalog.experts),
+            "items": catalog_changes(previous, catalog),
             "added": sorted(set(catalog.files) - set(old)),
             "removed": sorted(set(old) - set(catalog.files)),
             "changed": sorted(
@@ -335,13 +360,54 @@ class ContentPublisher:
             and version_tuple(version) > version_tuple(stable)
         )
 
-    def customer_latest(self, account_id: str) -> dict[str, Any]:
-        state = self._state()
-        version = next(
-            (v for v in state.get("pilots", {}) if self._pilot(state, v, account_id)),
-            state["channels"]["stable"],
+    @staticmethod
+    def _compatible(catalog: ContentCatalog, client: tuple[int, ...], public_lookup: bool) -> bool:
+        # Early 1.0.6 builds have the original opportunity tool but no public lookups.
+        # Never infer support for a new tool action from the app version alone.
+        return version_tuple(catalog.min_app_version) <= client and (
+            public_lookup
+            or not any(OPPORTUNITY_PUBLIC in e.required_capabilities for e in catalog.experts)
         )
-        row = state["releases"].get(version)
+
+    def _customer_head(
+        self, state: dict[str, Any], account_id: str, app_version: str | None, public_lookup: bool
+    ) -> ContentCatalog | None:
+        # 1.0.5 clients do not send a version. This hint can only narrow the
+        # requesting account's already authorized releases, never extend access.
+        client = version_tuple("1.0.5" if app_version is None else app_version)
+        stable = state["channels"]["stable"]
+        if not stable:
+            # Withdrawing the channel head intentionally suspends distribution.
+            return None
+        for version in state.get("pilots", {}):
+            if self._pilot(state, version, account_id):
+                candidate = self._release_catalog(state, version, account_id)
+                if self._compatible(candidate, client, public_lookup):
+                    return candidate
+                break
+        current = self._release_catalog(state, stable, account_id)
+        if self._compatible(current, client, public_lookup):
+            return current
+        # Consult history only for incompatible devices. Retired pilots, tests,
+        # withdrawn releases and anything above the stable pointer are ineligible.
+        boundary = version_tuple(stable)
+        earlier = (
+            version
+            for version, row in state["releases"].items()
+            if row["status"] == "stable" and version_tuple(version) < boundary
+        )
+        for version in sorted(earlier, key=version_tuple, reverse=True):
+            candidate = self._release_catalog(state, version, account_id)
+            if self._compatible(candidate, client, public_lookup):
+                return candidate
+        return None
+
+    def customer_latest(
+        self, account_id: str, *, app_version: str | None = None, public_lookup: bool = False
+    ) -> dict[str, Any]:
+        state = self._state()
+        current = self._customer_head(state, account_id, app_version, public_lookup)
+        row = state["releases"][current.version] if current else None
         # Installed clients accept only stable on the wire; never alter the global channel.
         return {
             "sequence": state["sequence"],
@@ -349,28 +415,116 @@ class ContentPublisher:
             "release": {**row, "status": "stable"} if row else None,
         }
 
-    def stable_releases(self, before: str, *, limit: int = 50) -> dict[str, Any]:
+    def _release_catalog(
+        self, state: dict[str, Any], version: str, account_id: str
+    ) -> ContentCatalog:
+        # Read only the manifest. A signed descriptor authenticates its file inventory,
+        # without opening hundreds of megabytes of archive content on every check.
+        row = self._accessible_release(state, version, account_id)
+        public_key = self.signing_key.public_key()
+        descriptor = verify_descriptor(
+            canonical_json(row["signature"]), {key_id(public_key): public_key}
+        ).release
+        if descriptor.version != version:
+            raise ContentError("released catalog identity changed")
+        path = self.root / "releases" / version / "source" / "catalog.json"
+        return _validated_catalog(
+            read_bounded(path, MAX_MANIFEST_BYTES), version, descriptor.catalog_sha256
+        )
+
+    def customer_changes(
+        self,
+        account_id: str,
+        from_version: str | None,
+        version: str,
+        *,
+        app_version: str | None = None,
+        public_lookup: bool = False,
+    ) -> SignedChanges:
+        """Compare the requesting device's baseline directly to its current eligible head."""
+        state = self._state()
+        current = self._customer_head(state, account_id, app_version, public_lookup)
+        if current is None or version != current.version:
+            raise ContentError("release changed; check again")
+        if from_version is not None and version_tuple(from_version) >= version_tuple(version):
+            raise ContentError("comparison requires a newer version")
+        previous = self._release_catalog(state, from_version, account_id) if from_version else None
+        if previous and not self._compatible(
+            previous, version_tuple(app_version or "1.0.5"), public_lookup
+        ):
+            raise ContentError("release unavailable")
+        changes = ContentChanges(
+            from_version=from_version, to_version=version, items=catalog_changes(previous, current)
+        )
+        return SignedChanges.sign(changes, self.signing_key)
+
+    def stable_releases(
+        self,
+        before: str,
+        *,
+        limit: int = 50,
+        account_id: str | None = None,
+        app_version: str | None = None,
+        public_lookup: bool = False,
+    ) -> dict[str, Any]:
         """Bounded customer history; never include drafts, receipts or test releases."""
         boundary = version_tuple(before)
         if not 1 <= limit <= 50:
             raise ContentError("invalid release history limit")
-        rows = sorted(
+        state = self._state()
+        candidates = sorted(
             (
                 row
-                for row in self._state()["releases"].values()
+                for row in state["releases"].values()
                 if row["status"] == "stable" and version_tuple(row["version"]) < boundary
             ),
             key=lambda row: version_tuple(row["version"]),
             reverse=True,
         )
+        rows = []
+        client = version_tuple(app_version or "1.0.5")
+        for row in candidates:
+            if account_id is not None and not self._compatible(
+                self._release_catalog(state, row["version"], account_id), client, public_lookup
+            ):
+                continue
+            rows.append(row)
+            if len(rows) > limit:
+                break
         return {
             "releases": rows[:limit],
             "next_before": rows[limit - 1]["version"] if len(rows) > limit else None,
         }
 
-    def stable_release(self, version: str, *, account_id: str | None = None) -> dict[str, Any]:
-        version_tuple(version)
+    def stable_release(
+        self,
+        version: str,
+        *,
+        account_id: str | None = None,
+        app_version: str | None = None,
+        public_lookup: bool = False,
+    ) -> dict[str, Any]:
         state = self._state()
+        if account_id is not None:
+            self._require_compatible(state, version, account_id, app_version, public_lookup)
+        return self._accessible_release(state, version, account_id)
+
+    def _require_compatible(
+        self,
+        state: dict[str, Any],
+        version: str,
+        account_id: str,
+        app_version: str | None,
+        public_lookup: bool,
+    ) -> None:
+        catalog = self._release_catalog(state, version, account_id)
+        if not self._compatible(catalog, version_tuple(app_version or "1.0.5"), public_lookup):
+            raise ContentError("release unavailable")
+
+    def _accessible_release(
+        self, state: dict[str, Any], version: str, account_id: str | None
+    ) -> dict[str, Any]:
+        version_tuple(version)
         row = state["releases"].get(version)
         if row and self._pilot(state, version, account_id):
             return {**row, "status": "stable"}
@@ -379,7 +533,13 @@ class ContentPublisher:
         return dict(row)
 
     def download(
-        self, version: str, *, test_access: bool = False, account_id: str | None = None
+        self,
+        version: str,
+        *,
+        test_access: bool = False,
+        account_id: str | None = None,
+        app_version: str | None = None,
+        public_lookup: bool = False,
     ) -> tuple[bytes, bytes]:
         with content_lock(self.root):
             state = self._state()
@@ -394,6 +554,8 @@ class ContentPublisher:
                 )
             ):
                 raise ContentError("release unavailable")
+            if account_id is not None:
+                self._require_compatible(state, version, account_id, app_version, public_lookup)
             root = self.root / "releases" / row["version"]
             return (root / "content.zip").read_bytes(), (root / "release.json").read_bytes()
 

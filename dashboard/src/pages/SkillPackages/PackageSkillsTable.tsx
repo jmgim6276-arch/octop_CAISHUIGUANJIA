@@ -8,6 +8,7 @@ import skillStyles from "../Agent/Skills/index.module.less";
 
 interface PackageSkillsTableProps {
   skills: SkillPackageSkill[];
+  skillBadge: (slug: string) => React.ReactNode;
   canMutate: boolean;
   onView: (skill: SkillPackageSkill) => void;
   onDelete?: (skill: SkillPackageSkill) => void;
@@ -15,6 +16,7 @@ interface PackageSkillsTableProps {
 
 export default function PackageSkillsTable({
   skills,
+  skillBadge,
   canMutate,
   onView,
   onDelete,
@@ -25,8 +27,14 @@ export default function PackageSkillsTable({
     {
       title: t("skills.nameLabel"),
       dataIndex: "name",
-      width: "20%",
+      width: 188,
       ellipsis: true,
+      render: (name: string, skill) => (
+        <div className={skillStyles.tableSkillName}>
+          <span>{name}</span>
+          {skillBadge(skill.slug)}
+        </div>
+      ),
     },
     {
       title: t("skills.skillDescription"),

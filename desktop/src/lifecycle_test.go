@@ -134,6 +134,10 @@ func lifecycleRuntime(t *testing.T) (string, int) {
 			t.Fatal(err)
 		}
 	}
+	if runtime.GOOS == "windows" && python == filepath.Join(home, "portable", "runtime", "python.exe") {
+		// Cleanup is LIFO: release the job and reap both fixtures first.
+		t.Cleanup(func() { removeFixtureImage(t, python) })
+	}
 	t.Cleanup(func() {
 		for _, name := range []string{"fixture.pid", "fixture-child.pid"} {
 			data, err := os.ReadFile(filepath.Join(home, name))
@@ -153,6 +157,34 @@ func lifecycleRuntime(t *testing.T) (string, int) {
 		}
 	})
 	return home, port
+}
+
+// A Windows volume can still report a non-empty directory just after
+// unlinking the fixture executable. Retry only this private image and its
+// immediate directory. TempDir still checks and removes the rest of the tree.
+func removeFixtureImage(t *testing.T, python string) {
+	t.Helper()
+	start := time.Now()
+	for _, path := range []string{python, filepath.Dir(python)} {
+		for attempt := 0; ; attempt++ {
+			err := os.Remove(path)
+			if err == nil || os.IsNotExist(err) {
+				if attempt > 0 {
+					t.Logf("fixture %s released after %d retries in %s", filepath.Base(path), attempt, time.Since(start))
+				}
+				break
+			}
+			if attempt == 0 {
+				entries, readErr := os.ReadDir(filepath.Dir(python))
+				t.Logf("fixture unlink: %v; runtime entries=%d read=%v", err, len(entries), readErr)
+			}
+			if time.Since(start) >= 5*time.Second {
+				t.Errorf("fixture cleanup: %v", err)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 }
 
 func TestBootAfterShutdownDoesNotStartBackend(t *testing.T) {

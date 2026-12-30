@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { findAutoResumableApproval } from "../utils/pendingHitl";
 import {
   attachThread,
+  cancelStream,
   getActiveTurnId,
   getSnapshot,
   onSteerRestore,
   removeSession,
   resumeHitl,
   sendSteerWhileBusy,
+  setFocusedChatSession,
   setMessages,
   setSessionTeamRoom,
   withdrawCommittedSteer,
@@ -18,10 +21,236 @@ vi.mock("../../../api/config", () => ({
 
 const SESSION = "test-hitl-resume";
 
+function pendingCard(protectedAction = true) {
+  setMessages(SESSION, [
+    {
+      id: "review",
+      role: "assistant",
+      content: "",
+      timestamp: 0,
+      hitlData: {
+        action_requests: [
+          { name: "execute", requires_confirmation: protectedAction },
+        ],
+        pending_id: "card-1",
+        status: "pending",
+      },
+    },
+  ]);
+}
+
+const unavailable = () =>
+  Response.json(
+    { error: { code: "COMPANY_AUTH_UNAVAILABLE" } },
+    { status: 503 },
+  );
+const done = () =>
+  new Response('event: chunk\ndata: {"type":"done"}\n\n', {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+
 describe("resumeHitl", () => {
   afterEach(() => {
+    setFocusedChatSession(null);
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     removeSession(SESSION);
+  });
+
+  it("retries one pre-execution account outage with the original card and decision", async () => {
+    vi.useFakeTimers();
+    pendingCard();
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(unavailable())
+      .mockResolvedValueOnce(done());
+    vi.stubGlobal("fetch", post);
+    const onEnd = vi.fn();
+    const submit = () =>
+      resumeHitl(SESSION, "agent", "thread", [{ type: "approve" }], onEnd);
+    const running = submit();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(getSnapshot(SESSION).messages[0].hitlData?.status).toBe("pending");
+    await submit();
+    expect(post).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    await running;
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
+    expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
+      pending_id: "card-1",
+      thread_id: "thread",
+      decisions: [{ type: "approve" }],
+    });
+    expect(getSnapshot(SESSION).messages[0].hitlData?.status).toBe("approved");
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("keeps one actionable card after the retry fails, without auto-approving it again", async () => {
+    vi.useFakeTimers();
+    pendingCard(false);
+    const post = vi.fn().mockImplementation(async () => unavailable());
+    vi.stubGlobal("fetch", post);
+    const onEnd = vi.fn();
+    const running = resumeHitl(
+      SESSION,
+      "agent",
+      "thread",
+      [{ type: "approve" }],
+      onEnd,
+      false,
+      { mode: "allow_all" },
+    );
+    await vi.advanceTimersByTimeAsync(30000);
+    await running;
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(onEnd).not.toHaveBeenCalled();
+    const { messages, isStreaming } = getSnapshot(SESSION);
+    expect(isStreaming).toBe(false);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].hitlData).toMatchObject({
+      status: "pending",
+      submitting: false,
+      submissionError: "chat.hitl.authUnavailable",
+    });
+    expect(
+      findAutoResumableApproval({ mode: "allow_all" }, messages),
+    ).toBeNull();
+    post.mockResolvedValueOnce(done());
+    await resumeHitl(SESSION, "agent", "thread", [{ type: "reject" }], onEnd);
+    expect(getSnapshot(SESSION).messages[0].hitlData?.status).toBe("rejected");
+    expect(
+      getSnapshot(SESSION).messages[0].hitlData?.submissionError,
+    ).toBeUndefined();
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      () => new Response("service unavailable", { status: 503 }),
+      "chat.hitl.resultUnknown",
+    ],
+    [
+      () =>
+        Response.json({ error: { code: "TOKEN_EXPIRED" } }, { status: 401 }),
+      "apiErrors.TOKEN_EXPIRED",
+    ],
+    [
+      () => new Response("invalid decision", { status: 400 }),
+      "chat.hitl.invalidDecision",
+    ],
+    [
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      "chat.hitl.resultUnknown",
+    ],
+  ] as const)(
+    "does not replay an ambiguous or rejected decision (%s)",
+    async (reply, error) => {
+      vi.useFakeTimers();
+      pendingCard();
+      const post = vi.fn().mockImplementation(async () => reply());
+      vi.stubGlobal("fetch", post);
+      const running = resumeHitl(SESSION, "agent", "thread", [
+        { type: "approve" },
+      ]);
+      await vi.advanceTimersByTimeAsync(30000);
+      await running;
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(getSnapshot(SESSION).messages).toHaveLength(1);
+      expect(getSnapshot(SESSION).messages[0].hitlData).toMatchObject({
+        status: "pending",
+        submitting: false,
+        submissionError: error,
+      });
+    },
+  );
+
+  it.each(["cancel", "switch", "remove", "replace"])(
+    "does not replay an old decision after %s",
+    async (change) => {
+      vi.useFakeTimers();
+      pendingCard();
+      const post = vi.fn().mockImplementation(async () => unavailable());
+      vi.stubGlobal("fetch", post);
+      const running = resumeHitl(SESSION, "agent", "thread", [
+        { type: "approve" },
+      ]);
+      await vi.advanceTimersByTimeAsync(500);
+      if (change === "cancel") cancelStream(SESSION);
+      if (change === "switch") setFocusedChatSession("other-thread");
+      if (change === "remove") removeSession(SESSION);
+      if (change === "replace") {
+        setMessages(SESSION, [
+          {
+            id: "other",
+            role: "assistant",
+            content: "",
+            timestamp: 1,
+            hitlData: {
+              pending_id: "other",
+              action_requests: [{ name: "execute" }],
+              status: "pending",
+            },
+          },
+        ]);
+      }
+      await vi.advanceTimersByTimeAsync(5000);
+      await running;
+      expect(
+        post.mock.calls.filter(([path]) => path.endsWith("/hitl/resume")),
+      ).toHaveLength(1);
+      const { messages, isStreaming } = getSnapshot(SESSION);
+      expect(isStreaming).toBe(false);
+      expect(messages.some((m) => m.hitlData?.submitting)).toBe(false);
+      if (change === "replace") {
+        expect(messages).toHaveLength(1);
+        expect(messages[0].hitlData?.pending_id).toBe("other");
+        expect(messages[0].hitlData?.submissionError).toBeUndefined();
+      }
+    },
+  );
+
+  it("ignores stale clicks after a lost response until history confirms a fresh request", async () => {
+    pendingCard();
+    const post = vi.fn().mockRejectedValue(new TypeError("network error"));
+    vi.stubGlobal("fetch", post);
+    const submit = () =>
+      resumeHitl(SESSION, "agent", "thread", [{ type: "approve" }]);
+    await submit();
+    await submit();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the approved job explicitly and retains the interrupted thread", async () => {
+    const post = vi.fn().mockImplementation((_url, options) => {
+      if (!options.signal) return Promise.resolve(new Response("{}"));
+      return new Promise((_resolve, reject) =>
+        options.signal.addEventListener("abort", () =>
+          reject(new DOMException("cancel", "AbortError")),
+        ),
+      );
+    });
+    vi.stubGlobal("fetch", post);
+    setMessages(SESSION, [
+      { id: "sent", role: "user", content: "monthly report", timestamp: 0 },
+    ]);
+    const running = resumeHitl(
+      SESSION,
+      "agent",
+      "thread",
+      [{ type: "approve" }],
+      undefined,
+      false,
+      undefined,
+      "p1",
+    );
+    cancelStream(SESSION);
+    await running;
+    expect(post.mock.calls[1][0]).toContain("/threads/thread/resume/p1/stop");
+    expect(getSnapshot(SESSION).messages.at(-1)?.taskInterrupted).toBe(true);
+    expect(getSnapshot(SESSION).isStreaming).toBe(false);
   });
 
   it("renders resumed tokens and notifies after the completed stream", async () => {

@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, convert_to_messages, message_to_d
 
 from octop.infra.db.repos._base import now_ts
 from octop.infra.db.repos.thread_messages import ThreadMessageInput
-from octop.infra.gateway.process.message_keys import (
+from octop.infra.gateway.message_metadata import (
     CHECKPOINT_TS_KEY,
     STREAM_ERROR_CODE_KEY,
     STREAM_ERROR_FLAG,

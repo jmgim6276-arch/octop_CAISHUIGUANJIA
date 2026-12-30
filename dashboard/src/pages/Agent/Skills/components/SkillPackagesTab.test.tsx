@@ -47,6 +47,7 @@ import type {
   SkillPackageDetail,
 } from "../../../../api/types/skillPackage";
 import SkillPackagesTab from "./SkillPackagesTab";
+import type { ContentChanges } from "../../../../api/modules/contentUpdates";
 
 const listMock = vi.mocked(skillPackagesApi.list);
 const listMountedMock = vi.mocked(skillPackagesApi.listMounted);
@@ -87,10 +88,11 @@ function makeDetail(
   };
 }
 
-function renderTab() {
+function renderTab(changes?: ContentChanges) {
   return render(
     <SkillPackagesTab
       agentId="a1"
+      changes={changes}
       skills={[]}
       fetchSkills={vi.fn().mockResolvedValue(undefined)}
       toggleEnabled={vi.fn().mockResolvedValue(true)}
@@ -155,6 +157,67 @@ describe("<SkillPackagesTab /> detail request gate", () => {
     const drawer = screen.getByRole("dialog");
     expect(within(drawer).getByText("Beta Package")).toBeInTheDocument();
     expect(within(drawer).queryByText("Alpha Package")).not.toBeInTheDocument();
+  });
+
+  it("matches only company packages and their installed skills by projection ID", async () => {
+    const official = { ...alphaDetail(), created_by: "company-content" };
+    listMock.mockResolvedValue([
+      official,
+      makePackage(BETA, "Personal package"),
+    ]);
+    getMock.mockResolvedValue(official);
+    renderTab({
+      from_version: "1.0.3",
+      to_version: "1.0.4",
+      items: [
+        {
+          kind: "package",
+          id: "alpha",
+          ui_id: ALPHA,
+          name: "Alpha Package",
+          change: "updated",
+          reasons: ["members"],
+          package_ids: [],
+        },
+        {
+          kind: "package",
+          id: "beta",
+          ui_id: BETA,
+          name: "Personal package",
+          change: "updated",
+          reasons: ["metadata"],
+          package_ids: [],
+        },
+        {
+          kind: "skill",
+          id: "new",
+          ui_id: "alpha-skill",
+          name: "New skill",
+          change: "added",
+          reasons: [],
+          package_ids: ["alpha"],
+        },
+        {
+          kind: "skill",
+          id: "alpha",
+          ui_id: "alpha-skill",
+          name: "Old skill",
+          change: "removed",
+          reasons: [],
+          package_ids: ["alpha"],
+        },
+      ],
+    });
+    await screen.findByText("Alpha Package");
+    expect(screen.getAllByText("contentUpdates.hasUpdate")).toHaveLength(1);
+    await userEvent.setup().click(screen.getByText("Alpha Package"));
+    const drawer = within(await screen.findByRole("dialog"));
+    expect(
+      await drawer.findByText("contentUpdates.willRemove"),
+    ).toBeInTheDocument();
+    expect(
+      drawer.queryByText("contentUpdates.hasUpdate"),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the newest copy modal when an earlier request resolves later", async () => {

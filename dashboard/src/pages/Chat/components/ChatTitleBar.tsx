@@ -2,14 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dropdown, Switch } from "antd";
 import type { MenuProps } from "antd";
 import { useTranslation } from "react-i18next";
-import {
-  MoreVertical,
-  Pin,
-  PinOff,
-  Pencil,
-  Trash2,
-  GitFork,
-} from "lucide-react";
+import { Ellipsis, Pin, PinOff, Pencil, Trash2, GitFork } from "lucide-react";
 import { confirmDeleteConversation } from "../utils/deleteConversation";
 import type { Session } from "../hooks/useSessions";
 import SessionChannelIcon from "./SessionChannelIcon";
@@ -22,6 +15,7 @@ import { useCollapseThinking } from "../hooks/useCollapseThinking";
 
 interface ChatTitleBarProps {
   session: Session;
+  taskDetails?: React.ReactNode;
   title: string;
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
@@ -39,6 +33,7 @@ interface ChatTitleBarProps {
 
 export default function ChatTitleBar({
   session,
+  taskDetails,
   title,
   onRename,
   onPin,
@@ -185,23 +180,26 @@ export default function ChatTitleBar({
             >
               <Pencil size={14} strokeWidth={2} aria-hidden />
             </button>
-            <Dropdown
-              menu={{ items: menuItems }}
-              trigger={["click"]}
-              placement="bottomLeft"
-              onOpenChange={setMoreOpen}
-            >
-              <button
-                type="button"
-                className={`${styles.chatTitleEditBtn} ${
-                  moreOpen ? styles.chatTitleHoverShown : ""
-                }`}
-                aria-label={t("common.more", "更多")}
-              >
-                <MoreVertical size={14} strokeWidth={2} aria-hidden />
-              </button>
-            </Dropdown>
           </div>
+        )}
+        {taskDetails}
+        {!isEditing && (
+          <Dropdown
+            menu={{ items: menuItems }}
+            trigger={["click"]}
+            placement="bottomLeft"
+            onOpenChange={setMoreOpen}
+          >
+            <button
+              type="button"
+              className={`${styles.chatTitleEditBtn} ${
+                moreOpen ? styles.chatTitleHoverShown : ""
+              }`}
+              aria-label={t("common.more", "更多")}
+            >
+              <Ellipsis size={17} strokeWidth={2} aria-hidden />
+            </button>
+          </Dropdown>
         )}
       </div>
     </div>

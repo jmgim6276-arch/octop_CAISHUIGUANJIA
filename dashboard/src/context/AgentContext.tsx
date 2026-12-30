@@ -3,10 +3,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { useMatch } from "react-router-dom";
 import { setActiveAgentId } from "../api/request";
 import { agentApi as legacyAgentApi } from "../api/modules/agent";
 import {
@@ -37,6 +39,8 @@ export interface OctopAgent {
   is_shared?: boolean;
   /** Whether the current user owns this expert. */
   is_owner?: boolean;
+  /** Previously supplied by the company, absent from the installed signed roster. */
+  company_archived?: boolean;
   name: string;
   description: string | null;
   persona_mbti: string | null;
@@ -84,6 +88,8 @@ export interface OctopAgent {
 interface AgentContextValue {
   /** Latest agents fetched from ``GET /api/agents``. */
   agents: OctopAgent[];
+  /** Available for explicit history navigation only, never for default selection. */
+  archivedAgents: OctopAgent[];
   /** Active agent id, or ``null`` when no agent is selected. */
   activeAgentId: string | null;
   /** Convenience: the full record for ``activeAgentId``. */
@@ -131,12 +137,14 @@ export function selectEnabledExperts(
 ): OctopAgent[] {
   const { pinActive = false } = options;
   const enabled = agents.filter(
-    (a) => a.state === "running" || Boolean(a.bridge_disconnected),
+    (a) =>
+      !a.company_archived &&
+      (a.state === "running" || Boolean(a.bridge_disconnected)),
   );
   if (!pinActive || !resolvedAgentId) return enabled;
   if (enabled.some((a) => a.agent_id === resolvedAgentId)) return enabled;
   const pinnedActive = agents.find((a) => a.agent_id === resolvedAgentId);
-  if (!pinnedActive) return enabled;
+  if (!pinnedActive || pinnedActive.company_archived) return enabled;
   return [pinnedActive, ...enabled];
 }
 
@@ -157,6 +165,7 @@ export function agentsSnapshotEqual(
       const b = next[i];
       return (
         a.agent_id === b.agent_id &&
+        a.company_archived === b.company_archived &&
         a.state === b.state &&
         a.unread_count === b.unread_count &&
         a.bootstrap_pending === b.bootstrap_pending &&
@@ -223,6 +232,7 @@ export function projectChatAgentOption(agent: OctopAgent): {
 
 const defaultValue: AgentContextValue = {
   agents: [],
+  archivedAgents: [],
   activeAgentId: null,
   activeAgent: null,
   loading: false,
@@ -237,7 +247,7 @@ interface ListAgentsResponse {
   // Server returns OctopAgent[]; typed loosely so legacy agent.ts module
   // (which has a different ``agentApi`` shape for finnie endpoints) stays
   // untouched.
-  list: () => Promise<OctopAgent[]>;
+  list: (options: { include_archived: boolean }) => Promise<OctopAgent[]>;
 }
 
 interface FetchAgentsResult {
@@ -255,11 +265,11 @@ async function fetchAgents(): Promise<FetchAgentsResult> {
     Record<string, unknown>;
   let local: OctopAgent[] = [];
   if (typeof candidate.list === "function") {
-    local = await candidate.list();
+    local = await candidate.list({ include_archived: true });
   } else {
     // Direct fallback so 14.3 doesn't depend on 14.6's API module rewrite.
     const { request } = await import("../api/request");
-    local = await request<OctopAgent[]>("/agents");
+    local = await request<OctopAgent[]>("/agents?include_archived=true");
   }
   const { remote, liveConnectionIds } = await fetchBridgeShadowAgents();
   if (remote.length === 0) {
@@ -401,8 +411,26 @@ export function mapBridgeAgent(
 }
 
 export function AgentProvider({ children }: { children: ReactNode }) {
-  const [agents, setAgents] = useState<OctopAgent[]>([]);
-  const [activeAgentId, setActiveAgentIdState] = useState<string | null>(null);
+  const [allAgents, setAgents] = useState<OctopAgent[]>([]);
+  const agents = useMemo(
+    () => allAgents.filter((a) => !a.company_archived),
+    [allAgents],
+  );
+  const archivedAgents = useMemo(
+    () => allAgents.filter((a) => a.company_archived),
+    [allAgents],
+  );
+  const [defaultAgentId, setActiveAgentIdState] = useState<string | null>(null);
+  // Reopening a conversation must address its original agent without making that
+  // retired agent the default for the next workbench or a different screen.
+  const route = useMatch("/chat/:agentId/*");
+  const archivedRoute = archivedAgents.find(
+    (a) => a.agent_id === route?.params.agentId,
+  );
+  const activeAgentId = archivedRoute?.agent_id ?? defaultAgentId;
+  useLayoutEffect(() => {
+    setActiveAgentId(activeAgentId);
+  }, [activeAgentId]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -448,11 +476,13 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         // Reconcile selection with what the server reports. Keep a
         // disconnected remote pin instead of jumping to the first local expert.
         const stored = localStorage.getItem(STORAGE_KEY);
-        const haveStored = stored && merged.some((a) => a.agent_id === stored);
+        const available = merged.filter((a) => !a.company_archived);
+        const haveStored =
+          stored && available.some((a) => a.agent_id === stored);
         if (haveStored) {
           persistAndApply(stored);
-        } else if (merged.length > 0) {
-          persistAndApply(merged[0].agent_id);
+        } else if (available.length > 0) {
+          persistAndApply(available[0].agent_id);
         } else {
           persistAndApply(null);
         }
@@ -480,18 +510,29 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   // stopping an expert on another page).
   useEffect(() => {
     const onFocus = () => void refresh({ silent: true });
+    // Both install and restore can change the expert list from another page.
+    const onContentInstalled = () =>
+      void refresh({ silent: true, force: true });
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("company-content:installed", onContentInstalled);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(
+        "company-content:installed",
+        onContentInstalled,
+      );
+    };
   }, [refresh]);
 
   const activeAgent = useMemo(
-    () => agents.find((a) => a.agent_id === activeAgentId) ?? null,
-    [agents, activeAgentId],
+    () => allAgents.find((a) => a.agent_id === activeAgentId) ?? null,
+    [allAgents, activeAgentId],
   );
 
   const value = useMemo<AgentContextValue>(
     () => ({
       agents,
+      archivedAgents,
       activeAgentId,
       activeAgent,
       loading,
@@ -501,6 +542,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     }),
     [
       agents,
+      archivedAgents,
       activeAgentId,
       activeAgent,
       loading,

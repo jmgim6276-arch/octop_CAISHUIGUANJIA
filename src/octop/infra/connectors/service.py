@@ -12,7 +12,11 @@ from weakref import WeakKeyDictionary
 from octop.config import OctopConfig
 from octop.infra.connectors import qcc
 from octop.infra.connectors.builder import build_http_mcp_spec, mcp_server_name, new_internal_token
-from octop.infra.connectors.catalog import get_catalog_entry, uses_internal_http_mcp
+from octop.infra.connectors.catalog import (
+    get_catalog_entry,
+    is_private_connector,
+    uses_internal_http_mcp,
+)
 from octop.infra.connectors.crypto import decrypt_credentials, encrypt_credentials
 from octop.infra.connectors.custom_mcp import (
     CUSTOM_MCP_DISPLAY_NAME,
@@ -53,7 +57,7 @@ logger = logging.getLogger(__name__)
 _OAUTH_REFRESH_SKEW_SEC = 120
 
 # Shared only within one process and application repository.
-_QCC_LOCKS: WeakKeyDictionary[ConnectorRepo, dict[str, asyncio.Lock]] = WeakKeyDictionary()
+_OAUTH_LOCKS: WeakKeyDictionary[ConnectorRepo, dict[str, asyncio.Lock]] = WeakKeyDictionary()
 _AGENTLY_LOCKS: WeakKeyDictionary[ConnectorRepo, dict[str, asyncio.Lock]] = WeakKeyDictionary()
 
 
@@ -69,7 +73,7 @@ def list_user_connector_instances(
     with_credentials: bool = False,
 ) -> list[ConnectorRow]:
     """List connector instances for *user_id* with optional filters."""
-    rows = repo.list_by_user(user_id)
+    rows = [r for r in repo.list_by_user(user_id) if not is_private_connector(r.kind)]
     if active_only:
         rows = [r for r in rows if r.status == "active"]
     if with_credentials:
@@ -111,6 +115,19 @@ class ConnectorService:
             return {}
         return decrypt_credentials(self._secret_repo, row.credential_blob)
 
+    def private_connections(self, user_id: int, kind: str) -> list[ConnectorRow]:
+        """Only enabled personal grants. Never use the visible/shared connector list."""
+        return [
+            row
+            for row in self._repo.list_by_user(user_id)
+            if is_private_connector(kind)
+            and row.kind == kind
+            and row.user_id == user_id
+            and not row.shared
+            and row.status == "active"
+            and row.has_credentials
+        ]
+
     def encrypt_and_store(
         self,
         *,
@@ -149,6 +166,15 @@ class ConnectorService:
     ) -> dict[str, Any]:
         if kind == "qcc":
             return await self._fresh_qcc(instance_id)
+        if kind == "opencpai":
+            async with self._oauth_lock(instance_id):
+                row = self._repo.get(instance_id)
+                if not row or row.kind != kind or row.shared or row.status != "active":
+                    return {}
+                return await self._refresh_if_needed(instance_id, kind)
+        return await self._refresh_if_needed(instance_id, kind)
+
+    async def _refresh_if_needed(self, instance_id: str, kind: str) -> dict[str, Any]:
         creds = self.decrypt(instance_id)
         entry = get_catalog_entry(kind)
         if entry is None or entry.auth_kind != "oauth2":
@@ -166,19 +192,31 @@ class ConnectorService:
                 settings_repo=self._settings_repo,
             )
         except Exception:
+            if kind == "opencpai":
+                return {}
             return creds
+        if kind == "opencpai":
+            # A revoked, disabled or replaced grant must not be resurrected by refresh.
+            row = self._repo.get(instance_id)
+            if (
+                not row
+                or row.status != "active"
+                or row.shared
+                or self.decrypt(instance_id) != creds
+            ):
+                return {}
         creds.update(refreshed)
         self.encrypt_and_store(instance_id=instance_id, payload=creds)
         return creds
 
-    def _qcc_lock(self, instance_id: str) -> asyncio.Lock:
-        locks = _QCC_LOCKS.setdefault(self._repo, {})
+    def _oauth_lock(self, instance_id: str) -> asyncio.Lock:
+        locks = _OAUTH_LOCKS.setdefault(self._repo, {})
         return locks.setdefault(instance_id, asyncio.Lock())
 
     async def _fresh_qcc(
         self, instance_id: str, *, rejected_token: str | None = None
     ) -> dict[str, Any]:
-        async with self._qcc_lock(instance_id):
+        async with self._oauth_lock(instance_id):
             row = self._repo.get(instance_id)
             if row is None or row.kind != "qcc" or row.status != "active":
                 return {}
@@ -266,7 +304,7 @@ class ConnectorService:
             }
 
     async def disconnect_qcc(self, instance_id: str) -> None:
-        async with self._qcc_lock(instance_id):
+        async with self._oauth_lock(instance_id):
             row = self._repo.get(instance_id)
             if row is None:
                 return
@@ -463,12 +501,16 @@ class ConnectorService:
     ) -> dict[str, Any]:
         return self.patch_custom_server(user_id, server_name, default_open=default_open)
 
-    def list_instances_for_api(self, user_id: int) -> list[dict[str, Any]]:
+    def list_instances_for_api(
+        self, user_id: int, *, include_private: bool = False
+    ) -> list[dict[str, Any]]:
         """Built-in rows + expanded custom servers (hide parent custom-mcp row)."""
         out: list[dict[str, Any]] = []
         custom_row = self._repo.get_by_user_kind(user_id, CUSTOM_MCP_KIND)
         for inst in self._repo.list_visible(user_id):
             if is_custom_mcp_kind(inst.kind):
+                continue
+            if is_private_connector(inst.kind) and (not include_private or inst.user_id != user_id):
                 continue
             config = ConnectorRepo.parse_config_json(inst)
             out.append(
@@ -512,7 +554,7 @@ class ConnectorService:
     def list_active_mcp_server_names(self, user_id: int) -> list[str]:
         names: list[str] = []
         for inst in self._repo.list_visible(user_id):
-            if is_custom_mcp_kind(inst.kind):
+            if is_custom_mcp_kind(inst.kind) or is_private_connector(inst.kind):
                 continue
             if inst.status != "active" or not inst.has_credentials:
                 continue
@@ -532,7 +574,7 @@ class ConnectorService:
         """Active connectors marked default_open (dashboard + all IM channels)."""
         names: list[str] = []
         for inst in self._repo.list_by_user(user_id):
-            if is_custom_mcp_kind(inst.kind):
+            if is_custom_mcp_kind(inst.kind) or is_private_connector(inst.kind):
                 continue
             if inst.status != "active" or not inst.has_credentials:
                 continue
@@ -607,7 +649,7 @@ class ConnectorService:
             if is_custom_mcp_kind(inst.kind):
                 continue
             entry = get_catalog_entry(inst.kind)
-            if entry is None:
+            if entry is None or entry.mcp_mode == "private":
                 continue
             creds = await self.ensure_fresh_credentials(inst.instance_id, inst.kind)
             if not creds:

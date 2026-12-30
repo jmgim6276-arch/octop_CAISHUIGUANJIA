@@ -661,7 +661,11 @@ function MessageBubble({
     if (isAskHitl(actions)) {
       // Recoverable pending questions stay in ChatPage's composer dock.
       // Reconstructed history without pending_id stays in the transcript.
-      if (hitlStatus === "pending" && message.hitlData.pending_id) return null;
+      if (hitlStatus === "pending" && message.hitlData.pending_id) {
+        return message.hitlData.submissionError ? (
+          <div role="alert">{t(message.hitlData.submissionError)}</div>
+        ) : null;
+      }
       const questions = extractAskQuestions(actions);
       return (
         <div
@@ -685,6 +689,8 @@ function MessageBubble({
           <HitlApprovalCard
             actions={actions}
             status={hitlStatus}
+            submitting={message.hitlData.submitting}
+            submissionError={message.hitlData.submissionError}
             resolution={message.hitlData.resolution}
             pendingId={message.hitlData.pending_id}
             speakerName={

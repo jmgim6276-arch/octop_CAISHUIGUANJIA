@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from octop.infra.gateway.process.usage_record import (
     UsageTracker,
     extract_usage_from_chunk,
+    record_turn_usage,
     turn_usage_from_messages,
 )
 
@@ -178,3 +180,56 @@ def test_tracker_history_shaped_update_does_not_double_count() -> None:
     assert tracker.usage is not None
     assert tracker.usage["input_tokens"] == 300
     assert tracker.usage["output_tokens"] == 30
+
+
+def test_company_switch_keeps_one_turn_and_counts_each_model_call_once() -> None:
+    tracker = UsageTracker()
+    first = {
+        "type": "usage",
+        "call_id": "before-tool",
+        "model": "kxcz-company/primary",
+        "usage": {"input_tokens": 100, "cache_read_tokens": 40, "output_tokens": 10},
+    }
+    final = {
+        "type": "usage",
+        "call_id": "after-tool",
+        "model": "kxcz-company/backup",
+        "usage": {
+            "input_tokens": 150,
+            "cache_write_tokens": 20,
+            "output_tokens": 35,
+            "reasoning_tokens": 15,
+        },
+    }
+    for event in (
+        first,
+        first,
+        {"type": "tool_result"},
+        {**final, "usage": {"input_tokens": 150}},
+        final,
+        final,
+        {"type": "state_snapshot", "data": {"messages": [_ai(100, 10)]}},
+    ):
+        tracker.observe(event)
+
+    usage = tracker.usage
+    assert usage is not None
+    assert usage["model"] == final["model"]
+    assert usage["last_input_tokens"] == 150
+    assert usage["total_tokens"] == 295
+    repo = Mock()
+    record_turn_usage(repo, agent_id="expert", user_id=7, thread_id="topic", usage=usage)
+    repo.record.assert_called_once_with(
+        agent_id="expert",
+        user_id=7,
+        thread_id="topic",
+        model=final["model"],
+        input_tokens=250,
+        uncached_input_tokens=190,
+        cache_read_tokens=40,
+        cache_write_tokens=20,
+        output_tokens=45,
+        reasoning_tokens=15,
+        model_calls=2,
+        source="chat",
+    )

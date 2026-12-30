@@ -221,6 +221,8 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
     if (tab) return null;
     return [...PERM.personalization, ...PERM.channels];
   }
+  if (pathname === "/skill-library") return ["skills"];
+  if (pathname === "/tool-access") return ["tools"];
   if (pathname === "/connectors" || pathname.startsWith("/connectors/")) {
     return PERM.connectors;
   }

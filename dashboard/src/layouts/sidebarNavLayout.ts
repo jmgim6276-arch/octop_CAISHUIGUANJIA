@@ -1,3 +1,4 @@
+import { resourceShortcuts } from "./resourceLinks";
 import type { NavItem, NavSection } from "./sidebarNav";
 import {
   SIDEBAR_NAV_KEYS,
@@ -84,7 +85,17 @@ export function editorFromCatalog(
   layout: SidebarNavLayout | null,
 ): SidebarNavEditorState {
   const base = defaultEditor(sections);
-  if (!layout) return base;
+  if (!layout) {
+    if (base.ungrouped.includes("resources")) {
+      for (const [id, keys] of Object.entries(base.itemsByGroup)) {
+        base.hidden.push(...keys.filter((key) => resourceShortcuts.has(key)));
+        base.itemsByGroup[id] = keys.filter(
+          (key) => !resourceShortcuts.has(key),
+        );
+      }
+    }
+    return base;
+  }
 
   const catalogKeys = new Set(defaultKeyOrder(base));
   const groups: SidebarNavGroup[] = [];
@@ -196,7 +207,6 @@ export function sectionsFromLayout(
   sections: NavSection[],
   layout: SidebarNavLayout | null,
 ): NavSection[] {
-  if (!layout) return sections;
   const byKey = catalogItems(sections);
   const editor = editorFromCatalog(sections, layout);
   const result: NavSection[] = [];

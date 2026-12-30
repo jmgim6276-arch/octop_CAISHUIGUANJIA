@@ -18,8 +18,13 @@ def _same_pause_slot(
     *,
     session_key: str,
     resume_agent_id: str | None,
+    thread_id: str,
+    agent_id: str,
+    user_id: int,
 ) -> bool:
     if existing.session_key != session_key or existing.status != "pending":
+        return False
+    if (existing.thread_id, existing.agent_id, existing.user_id) != (thread_id, agent_id, user_id):
         return False
     if resume_agent_id:
         return existing.resume_agent_id == resume_agent_id
@@ -84,6 +89,9 @@ class HitlPendingStore:
                 existing,
                 session_key=session_key,
                 resume_agent_id=resume_agent_id,
+                thread_id=thread_id,
+                agent_id=agent_id,
+                user_id=user_id,
             ):
                 continue
             if _actions_equivalent(existing.action_requests, action_requests):
@@ -93,12 +101,16 @@ class HitlPendingStore:
                 existing,
                 session_key=session_key,
                 resume_agent_id=resume_agent_id,
+                thread_id=thread_id,
+                agent_id=agent_id,
+                user_id=user_id,
             ):
                 continue
             existing.status = "expired"
-        pending_id = secrets.token_hex(2)
+        token_bytes = 16 if channel_type == "dashboard" else 2
+        pending_id = secrets.token_hex(token_bytes)
         while pending_id in self._records:
-            pending_id = secrets.token_hex(2)
+            pending_id = secrets.token_hex(token_bytes)
         record = HitlPendingRecord(
             pending_id=pending_id,
             thread_id=thread_id,

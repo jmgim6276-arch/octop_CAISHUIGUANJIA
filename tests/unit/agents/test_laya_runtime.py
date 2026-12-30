@@ -113,6 +113,8 @@ async def test_install_reports_ready_and_keeps_log(tmp_path: Path) -> None:
         health_check=lambda: started,
         port_busy=lambda: False,
         starter=starter,
+        # The simulated install has exactly the required space, regardless of host load.
+        free_bytes=lambda: 4 * 1024**3,
         health_timeout=1,
         poll_interval=0.01,
     )

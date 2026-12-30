@@ -1,4 +1,5 @@
 import type { ChatMessage, DecisionNotice } from "../hooks/useChat";
+import { CUSTOMER_ZH_ONLY } from "../../../utils/localePrefs";
 import { isBrowserToolName, isWriteToolName } from "../constants";
 
 const THINKING_TAG_RE = /<(?:think|thinking)>[\s\S]*?<\/(?:think|thinking)>/gi;
@@ -23,7 +24,79 @@ export function stripThinkTags(raw: string): string {
   return result.trim();
 }
 
+// Some older responses sent planning text as ordinary assistant tokens.
+// Match only an unquoted planning lead, not English names or quoted material.
+const PROCESS_LEADS = [
+  "the user is",
+  "the user wants",
+  "the user has",
+  "the user asked",
+  "let me",
+  "i should",
+  "i need to",
+  "i'll check",
+  "i will check",
+  "from the memory",
+  "from memory",
+  "looking at the",
+] as const;
+const HIDDEN_TAGS = ["<think>", "<thinking>", "<reasoning>", "<analysis>"];
+
+function customerAnswer(text: string, streaming: boolean): string {
+  if (!text) return "";
+  if (/^<(?:reasoning|analysis)>/i.test(text)) {
+    text = text
+      .replace(/^<(reasoning|analysis)>[\s\S]*?(?:<\/\1>|$)/i, "")
+      .trim();
+  }
+  const lower = text.slice(0, 24).toLowerCase();
+  if (streaming && HIDDEN_TAGS.some((tag) => tag.startsWith(lower))) return "";
+  if (
+    !PROCESS_LEADS.some(
+      (lead) =>
+        (streaming && lead.startsWith(lower)) ||
+        (lower.startsWith(lead) && !/[a-z]/.test(lower[lead.length] ?? "")),
+    )
+  )
+    return text;
+
+  // Resume only at a separate answer line. Embedded filenames and amounts
+  // in a planning paragraph are not the start of the customer answer.
+  const start = text.search(
+    /\n[ \t#>*\d.、（(）)【-]*(?:[A-Za-z][\w./-]*[ \t]+)?\p{Script=Han}/u,
+  );
+  return start < 0 ? "" : text.slice(start).trim();
+}
+
 export function deriveMessageContent(message: ChatMessage): {
+  thinkingParts: string[];
+  textContent: string;
+} {
+  const parsed = readMessageContent(message);
+  if (
+    !CUSTOMER_ZH_ONLY ||
+    message.role !== "assistant" ||
+    message.toolData ||
+    message.status === "error"
+  ) {
+    return parsed;
+  }
+  const { textContent, thinkingParts } = parsed;
+  const hidden =
+    message.type === "reasoning" ||
+    (thinkingParts.length > 0 && thinkingParts.join("").trim() === textContent);
+  const visible = hidden
+    ? ""
+    : customerAnswer(textContent, message.status === "streaming");
+  return {
+    // Keep one marker for the turn timeline without forwarding raw reasoning.
+    thinkingParts:
+      thinkingParts.length || visible !== textContent ? ["分析"] : [],
+    textContent: visible,
+  };
+}
+
+function readMessageContent(message: ChatMessage): {
   thinkingParts: string[];
   textContent: string;
 } {
