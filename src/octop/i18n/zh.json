@@ -537,6 +537,7 @@
     "SKILL_PACKAGE_DOWNLOAD_DENIED": "该技能包已禁止打包下载。",
     "SKILL_PACKAGE_LOCKED": "此技能复制自锁定策略的技能包，无法在工作区编辑。",
     "CUSTOMER_INVALID": "客户档案操作无效，请检查输入或刷新后重试。",
+    "CONTRACT_INVALID": "合同处理失败，请检查文档或刷新后重试。",
     "COMPANY_PHONE_INVALID": "请输入有效的中国内地手机号。",
     "COMPANY_PHONE_CODE_INVALID": "验证码无效或已过期，请重新获取。",
     "COMPANY_PHONE_TRIAL_USED": "此手机号已领取过试用，请登录原账号或联系管理员开通。",

@@ -4,6 +4,7 @@ import { Navigate, useLocation } from "react-router-dom";
 // Lazy-loaded pages — Common
 const ExpertsPage = lazy(() => import("../pages/Experts"));
 const CustomersPage = lazy(() => import("../pages/Customers"));
+const ContractsPage = lazy(() => import("../pages/Contracts"));
 const CronJobsPage = lazy(() => import("../pages/Control/CronJobs"));
 const ConnectorsPage = lazy(() => import("../pages/Agent/Connectors"));
 const SkillPackagesPage = lazy(() => import("../pages/SkillPackages"));
@@ -52,6 +53,7 @@ export const pathToKey: Record<string, string> = {
   // Common
   "/experts": "experts",
   "/customers": "customers",
+  "/contracts": "contracts",
   "/tasks": "tasks",
   "/connectors": "connectors",
   "/skill-packages": "skill-packages",
@@ -100,6 +102,7 @@ export const pathToKey: Record<string, string> = {
  * Pages that should fill the entire content area without padding/scroll wrapper.
  */
 export const FULLSCREEN_PATHS = new Set([
+  "/contracts",
   "/workbench",
   "/workbench/terminal",
   "/workbench/browser",
@@ -154,6 +157,7 @@ export const routeConfigs: RouteConfig[] = [
   // Common
   { path: "/experts", element: <ExpertsPage /> },
   { path: "/customers", element: <CustomersPage /> },
+  { path: "/contracts", element: <ContractsPage /> },
   { path: "/customers/:customerId", element: <CustomersPage /> },
   { path: "/tasks", element: <CronJobsPage /> },
   { path: "/connectors", element: <ConnectorsPage /> },

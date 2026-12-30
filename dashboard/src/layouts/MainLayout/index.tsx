@@ -71,6 +71,11 @@ export default function MainLayout() {
   const onWorkbench = isWorkbenchPath(currentPath);
 
   const [collapsed, setCollapsed] = useState(() => getSavedCollapsed());
+  // Keep the contract directory visible without changing the user's global nav preference.
+  const [contractNav, setContractNav] = useState(true);
+  const inContracts = !isMobile && currentPath === "/contracts";
+  const navCollapsed = inContracts ? contractNav : collapsed;
+  const toggleContractNav = () => setContractNav((value) => !value);
   const [chatSidebarOpen, setChatSidebarOpen] = useChatSidebarOpen();
   const [workbenchMounted, setWorkbenchMounted] = useState(() => onWorkbench);
 
@@ -222,14 +227,14 @@ export default function MainLayout() {
           >
             <Sidebar
               selectedKey={selectedKey}
-              collapsed={collapsed}
-              onToggle={toggleCollapsed}
+              collapsed={navCollapsed}
+              onToggle={inContracts ? toggleContractNav : toggleCollapsed}
               isMobile={isMobile}
             />
             {!isMobile && (
               <RailEdgeControl
-                expanded={!collapsed}
-                onToggle={handleNavRailToggle}
+                expanded={!navCollapsed}
+                onToggle={inContracts ? toggleContractNav : handleNavRailToggle}
                 side="end"
                 placement={
                   isChatRoute && !isMinimalLayout && !chatSidebarOpen
