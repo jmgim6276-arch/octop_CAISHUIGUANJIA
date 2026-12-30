@@ -22,7 +22,7 @@ from octop.infra.utils.ulid import new_short_id
 from .catalog import ContentError, canonical_json, parse_json, sha256
 from .packages import OfficialPackages, package_id
 from .release import VerifiedRelease, version_tuple
-from .storage import atomic_json, atomic_new_tree, content_lock, store_path
+from .storage import atomic_json, atomic_new_tree, content_lock, public_content_root, store_path
 from .workspace_update import WorkspaceContent
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ class ContentInstaller:
         bundle_path = Path(bundle) if bundle else None
         if bundle_path is not None and not bundle_path.is_absolute():
             bundle_path = services.paths.root / bundle_path
-        self.public_root = bundle_path.parent / "public-content" if bundle_path else None
+        self.public_root = public_content_root(bundle_path.parent) if bundle_path else None
         public_versions = (
             self.public_root / "packages" / ".company-content" / "versions"
             if self.public_root

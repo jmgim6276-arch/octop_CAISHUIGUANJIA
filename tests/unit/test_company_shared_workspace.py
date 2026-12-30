@@ -55,6 +55,51 @@ async def test_reads_and_listing_do_not_copy_public_files(view):
     assert source.joinpath("instructions.md").read_text("utf-8") == "company instructions"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended paths")
+async def test_deep_skill_materializes_on_first_read_and_keeps_private_edits(view):
+    from octop.infra.skills.skill_transfer import read_workspace_skill_files
+
+    workspace, source = view
+    name = "年度审计底稿资料复核/" * 22 + "集团审计项目合伙人的资历问卷.xlsx"
+    logical = f"skills/example/{name}"
+    key = workspace.system_rel(logical)
+    assert len(str(workspace.workspace_dir / key)) >= 260
+    (source / "template.xlsx").write_bytes(b"original")
+    files = workspace.resources.data()["files"]
+    files[key] = {"path": "template.xlsx", "sha256": sha256(b"original")}
+    workspace.resources.prepare(source, files)
+
+    assert await workspace.adownload_bytes(logical) == b"original"
+    reply = await workspace.backend.aread("/.kxcz/skills/example/SKILL.md")
+    assert not reply.error
+    await workspace.aupload_bytes(logical, b"private")
+    assert await workspace.adownload_bytes(logical) == b"private"
+    assert dict(await read_workspace_skill_files(workspace, "example"))[name] == b"private"
+    await workspace.adelete("skills/example")
+    assert await workspace.adownload_bytes(logical) is None
+    assert (source / "template.xlsx").read_bytes() == b"original"
+
+
+def test_skill_materialization_rejects_links_outside_workspace(view, tmp_path):
+    workspace, _ = view
+    outside = tmp_path / "unrelated"
+    outside.mkdir()
+    link = workspace.workspace_dir / ".kxcz/skills/example"
+    link.parent.mkdir(parents=True)
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(link))
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(PermissionError, match="escaped its workspace"):
+        workspace.resources.materialize(".kxcz/skills/example")
+    with pytest.raises(ContentError):
+        workspace.resources.materialize(".kxcz/skills/../example")
+    assert list(outside.iterdir()) == []
+
+
 async def test_absent_legacy_skills_do_not_warn_in_model_prompt(view, monkeypatch):
     from deepagents.backends.protocol import LsResult
     from deepagents.middleware.skills import SkillsMiddleware

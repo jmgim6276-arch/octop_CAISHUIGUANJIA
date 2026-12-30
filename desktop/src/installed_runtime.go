@@ -82,7 +82,7 @@ func prepareInstalledRuntime() error {
 			return fmt.Errorf("prepare public company content: %w: %s", err, output)
 		}
 	}
-	return recordInstalledRuntime(root, extracted)
+	return runtimeCreateError(recordInstalledRuntime(root, extracted))
 }
 
 func previousPublicRuntime(programDir string) (string, error) {

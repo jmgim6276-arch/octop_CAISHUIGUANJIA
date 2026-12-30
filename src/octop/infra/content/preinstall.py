@@ -13,7 +13,7 @@ from .client import ReleaseCache
 from .packages import OfficialPackages
 from .release import MAX_ARCHIVE_BYTES, verify_descriptor
 from .runtime import capabilities, parse_trusted_keys, save_capabilities
-from .storage import store_path
+from .storage import public_content_root, store_path
 
 
 def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
@@ -31,13 +31,14 @@ def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
     supported = capabilities(
         probe_timeout=120, report_path=runtime / "public-content" / "install-diagnostics.json"
     )
+    content = public_content_root(runtime)
     cache = ReleaseCache(
-        runtime / "public-content" / "cache",
+        content / "cache",
         keys,
         app_version=__version__,
         capabilities=supported,
     )
-    packages = OfficialPackages(runtime / "public-content" / "packages")
+    packages = OfficialPackages(content / "packages")
     prepared: set[tuple[str, str]] = set()
 
     def prepare(source: Path, envelope: bytes | None = None) -> None:
@@ -58,9 +59,9 @@ def prepare_public_content(runtime: Path, previous: Path | None = None) -> None:
     # Existing private overlays can still reference older bundled versions.
     # Rebuild those views from signed archives; never copy unverified source files.
     if previous is not None and previous.resolve() != runtime.resolve():
-        releases = previous / "public-content" / "cache" / "releases"
         recover_previous_bundle = False
         try:
+            releases = public_content_root(previous) / "cache" / "releases"
             old_releases = sorted(releases.iterdir())
         except FileNotFoundError:
             old_releases = []

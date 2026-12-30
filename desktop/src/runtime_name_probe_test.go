@@ -78,7 +78,7 @@ func TestRuntimeVolumeBeforeFirstWrite(t *testing.T) {
 		t.Fatal(listErr)
 	}
 	if errors.Is(controlErr, syscall.Errno(234)) {
-		if err == nil || err.Error() != "当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。" || len(entries) != 0 || len(inventory) != 0 {
+		if !errors.Is(err, errRuntimeFilename) || strings.Contains(err.Error(), "改用 NTFS") || len(entries) != 0 || len(inventory) != 0 {
 			t.Fatalf("expected early rejection, got %v, %d files, %d entries", err, len(entries), len(inventory))
 		}
 		t.Log("confirmed error 234 before any payload write")

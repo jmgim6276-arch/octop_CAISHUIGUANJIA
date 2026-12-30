@@ -1,5 +1,7 @@
 """Installer-prepared content is reused without copying or touching user data."""
 
+import os
+import sys
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -7,17 +9,21 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from octop.infra.content import preinstall
-from octop.infra.content.catalog import canonical_json, inventory_files, parse_json
+from octop.infra.content.catalog import ContentError, canonical_json, inventory_files, parse_json
 from octop.infra.content.client import ReleaseCache
 from octop.infra.content.install import ContentInstaller
+from octop.infra.content.packages import OfficialPackages
 from octop.infra.content.runtime import bundle_capabilities, trusted_keys
+from octop.infra.content.storage import public_content_root, store_path
 from tests.unit.test_company_content_bundle import make_bundle
 from tests.unit.test_company_content_install import installer_fixture  # noqa: F401
 from tests.unit.test_company_content_release import source_fixture  # noqa: F401
 
 
+@pytest.mark.parametrize("compatible", [False, True], ids=["standard", "windows-utf8"])
+@pytest.mark.parametrize("switch", [False, True], ids=["same", "switched"])
 async def test_public_content_reused_and_private_edits_preserved(
-    tmp_path, source, installer, monkeypatch
+    tmp_path, source, installer, monkeypatch, compatible, switch
 ):
     runtime = tmp_path / "installed"
     runtime.mkdir()
@@ -25,6 +31,12 @@ async def test_public_content_reused_and_private_edits_preserved(
     (runtime / "VERSION.txt").write_text("1.0.2")
     key = Ed25519PrivateKey.generate()
     bundle = make_bundle(runtime, source, key)
+    # This is the on-disk layout selected by the Windows launcher on 234.
+    subdir = "windows-utf8-compatible-storage-v1-for-signed-company-expert-instructions-skill-packages-document-templates-and-reference-materials"
+    public = store_path(runtime) / "public-content"
+    if compatible:
+        public /= subdir
+        public.mkdir(parents=True)
     probe = Mock(return_value={"python"})
     monkeypatch.setattr(preinstall, "capabilities", probe)
     preinstall.prepare_public_content(runtime)
@@ -36,7 +48,7 @@ async def test_public_content_reused_and_private_edits_preserved(
         trusted_keys(bundle / "trust.json"),
         app_version="1.0.2",
         capabilities={"python"},
-        public_root=runtime / "public-content" / "cache",
+        public_root=public / "cache",
     )
     verified = cache.stage(
         (bundle / "content.zip").read_bytes(), (bundle / "release.json").read_bytes()
@@ -47,7 +59,7 @@ async def test_public_content_reused_and_private_edits_preserved(
     )
     installer = ContentInstaller(services, installer.manager)
     await installer.apply(verified, 1)
-    assert installer.shared_source(verified).is_relative_to(runtime)
+    assert store_path(installer.shared_source(verified)).is_relative_to(public)
     assert not (installer.root / "resources").exists()
     assert not (installer.root / "cache/releases").exists()
     workspace = installer.manager.workspace_for_agent(installer.manager.list_rows()[0].agent_id)
@@ -63,6 +75,8 @@ async def test_public_content_reused_and_private_edits_preserved(
     previous = tmp_path / "previous-runtime"
     runtime.rename(previous)
     runtime.mkdir()
+    if compatible != switch:
+        (store_path(runtime) / "public-content" / subdir).mkdir(parents=True)
     (runtime / "launch.py").write_text("# new synthetic runtime")
     (runtime / "VERSION.txt").write_text("1.0.3")
     catalog = parse_json((source / "catalog.json").read_bytes())
@@ -75,22 +89,93 @@ async def test_public_content_reused_and_private_edits_preserved(
     (source / "catalog.json").write_bytes(canonical_json(catalog))
     make_bundle(runtime, source, key)
     # An altered old view must not be copied into the replacement runtime.
-    old_source = previous / "public-content/cache/releases/1.0.0/source"
+    old_source = (
+        store_path(previous)
+        / public.relative_to(store_path(runtime))
+        / "cache/releases/1.0.0/source"
+    )
     (old_source / "skills/test-skill/config.json").write_text("unverified alteration")
     preinstall.prepare_public_content(runtime, previous)
-    assert await workspace.adownload_bytes("skills/测试技能/SKILL.md") == b"private edit"
-    assert await workspace.adownload_bytes("skills/测试技能/config.json") == b'{"precision":2}'
-    assert cache.load("1.0.0").catalog.version == "1.0.0"
-    assert cache.load("2.0.0").catalog.version == "2.0.0"
-    assert installer.packages.rows()[0].name == "税务包"
-    skill_root = installer.packages.skills_dir(installer.packages.rows()[0].id)
-    assert (skill_root / "测试技能/SKILL.md").read_bytes() == verified.files[
-        "skills/test-skill/SKILL.md"
-    ]
     (runtime / "VERSION.txt").write_text("1.0.4")
     fallback = Mock(return_value={"python", "changed"})
     assert bundle_capabilities(bundle, fallback) == {"python", "changed"}
     fallback.assert_called_once()
+    # After a program upgrade the same account is already activated. No content
+    # install, new login or rewrite of the user's saved paths should be necessary.
+    monkeypatch.setattr(sys, "executable", str(runtime / "runtime/python.exe"))
+    active = installer.packages.root / "active.json"
+    shared = workspace.resources.path
+    before = active.read_bytes(), shared.read_bytes()
+    packages = OfficialPackages(services.paths.skill_packages_dir)
+    if switch:
+        cache = ReleaseCache(
+            installer.root / "cache",
+            trusted_keys(bundle / "trust.json"),
+            app_version="1.0.2",
+            capabilities={"python"},
+            public_root=public_content_root(runtime) / "cache",
+        )
+    assert await workspace.adownload_bytes("skills/测试技能/SKILL.md") == b"private edit"
+    assert await workspace.adownload_bytes("skills/测试技能/config.json") == b'{"precision":2}'
+    assert cache.load("1.0.0").catalog.version == "1.0.0"
+    assert cache.load("2.0.0").catalog.version == "2.0.0"
+    assert packages.rows()[0].name == "税务包"
+    skill_root = packages.skills_dir(packages.rows()[0].id)
+    assert (skill_root / "测试技能/SKILL.md").read_bytes() == verified.files[
+        "skills/test-skill/SKILL.md"
+    ]
+    assert before == (active.read_bytes(), shared.read_bytes())
+    if switch:
+        # Switching layout must not switch versions, resurrect hidden resources
+        # or grant access to an installation selected by a stale profile.
+        path = "skills/测试技能/config.json"
+        with monkeypatch.context() as other:
+            other.setattr(sys, "executable", str(tmp_path / "other/runtime/python.exe"))
+            with pytest.raises(FileNotFoundError):
+                await workspace.adownload_bytes(path)
+            with pytest.raises(FileNotFoundError):
+                packages.rows()
+        current = store_path(public_content_root(runtime))
+        document = current / "cache/releases/1.0.0/source/skills/test-skill/config.json"
+        document.write_bytes(b"altered")
+        with pytest.raises(ContentError, match="shared company resource changed"):
+            await workspace.adownload_bytes(path)
+        document.unlink()
+        with pytest.raises(FileNotFoundError):
+            await workspace.adownload_bytes(path)
+        document.write_bytes(b'{"precision":2}')
+        await workspace.adelete(path)
+        assert await workspace.adownload_bytes(path) is None
+        assert document.read_bytes() == b'{"precision":2}'
+        old = current / "packages/.company-content/versions/1.0.0"
+        old.rename(old.with_name("unavailable"))
+        with pytest.raises(FileNotFoundError):
+            packages.rows()
+        # A link at the missing version cannot stand in for the old release.
+        _directory_link(old, old.with_name("unavailable"))
+        with pytest.raises(ContentError, match="invalid public content version directory"):
+            packages.rows()
+        assert active.read_bytes() == before[0]
+
+
+def _directory_link(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+def test_refuse_public_store_redirect(tmp_path):
+    outside = tmp_path / "other"
+    outside.mkdir()
+    _directory_link(tmp_path / "public-content", outside)
+    with pytest.raises(ContentError, match="invalid public content"):
+        public_content_root(tmp_path)
+    assert list(outside.iterdir()) == []
 
 
 def test_migration_validation_uses_a_copy(tmp_path):

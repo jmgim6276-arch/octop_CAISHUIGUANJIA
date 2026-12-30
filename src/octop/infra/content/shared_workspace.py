@@ -17,13 +17,16 @@ from octop_harness.backends.local_shell import HarnessLocalShellBackend
 from octop_harness.backends.workspace import BackendWorkspace
 
 from .catalog import ContentError, content_path, parse_json, sha256
-from .storage import atomic_json, store_path
+from .storage import atomic_json, installed_version_path, store_path
 
 
 class SharedResources:
     def __init__(self, root: Path, workspace: Path) -> None:
         self.path = store_path(root / "shared.json")
         self.workspace = workspace.resolve()
+        # Keep logical workspace names unchanged. Check containment and perform
+        # private overlay I/O under the same Windows long-path-aware root.
+        self._private_root = store_path(self.workspace)
         self._stamp: int | None = None
         self._data: dict[str, Any] = {}
         self._lock = threading.RLock()
@@ -59,7 +62,7 @@ class SharedResources:
         private = self.private_path(relative)
         if private.exists():
             return None
-        root = store_path(Path(state["source"]))
+        root = store_path(installed_version_path(Path(state["source"])))
         path = root / content_path(entry["path"])
         if path.is_symlink() or path.is_junction() or not path.resolve().is_relative_to(root):
             raise ContentError("shared resource escaped its verified source")
@@ -69,8 +72,8 @@ class SharedResources:
         return path, data
 
     def private_path(self, key: str) -> Path:
-        path = self.workspace / self.relative(key)
-        if not path.resolve().is_relative_to(self.workspace):
+        path = self._private_root / self.relative(key)
+        if not path.resolve().is_relative_to(self._private_root):
             raise PermissionError("company resource overlay escaped its workspace")
         return path
 
@@ -223,7 +226,9 @@ class SharedBackend(BackendProtocol):
         from deepagents.backends.protocol import LsResult
 
         result = self.inner.ls(path)
-        rows = {row["path"]: row for row in (result.entries or [])}
+        # Native directories end in '/', shared keys do not. Once materialized,
+        # the same directory must not be traversed twice during a skill export.
+        rows = {row["path"].rstrip("/"): row for row in (result.entries or [])}
         try:
             prefix = self.resources.relative(path).rstrip("/") + "/"
         except ContentError:

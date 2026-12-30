@@ -383,7 +383,7 @@ Section
         ${If} $0 == 234
             StrCpy $PayloadFailure 234
             IfSilent restore_after_probe
-            MessageBox MB_OK|MB_ICONEXCLAMATION "当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。"
+            MessageBox MB_OK|MB_ICONEXCLAMATION "安装程序无法在此位置保存内置资料。请保留原有文件并联系技术支持（错误 234）。"
             Goto restore_after_probe
         ${EndIf}
         IfSilent restore_after_probe
@@ -428,7 +428,7 @@ Section
     no_previous_program:
     SetErrorLevel $PayloadFailure
     StrCmp $PayloadFailure 234 0 +2
-    Abort "当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。"
+    Abort "安装程序无法在此位置保存内置资料。请保留原有文件并联系技术支持（错误 234）。"
     Abort "运行环境准备失败，请重试安装。"
     withdraw_failed:
     Call CleanupPayloadStage

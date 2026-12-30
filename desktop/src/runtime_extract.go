@@ -94,7 +94,7 @@ func planRuntime(files []*zip.File, dest string) ([]installEntry, error) {
 	return jobs, nil
 }
 
-var errRuntimeFilename = errors.New("当前磁盘不支持部分中文资料文件名，请改用 NTFS 磁盘安装。")
+var errRuntimeFilename = errors.New("安装程序无法在此位置保存内置资料。请保留原有文件并联系技术支持（错误 234）。")
 
 // The synthetic check cannot cover every component and parent path. Preserve
 // the original OS error in diagnostics and still give NSIS its recovery code.
@@ -173,6 +173,12 @@ func runtimeInstallProbe(jobs []installEntry, widths string) (string, error) {
 	return name, nil
 }
 
+// On affected Windows FAT volumes the longest single ancestor component can
+// determine whether the very same Unicode name opens. Keep this ASCII component
+// in the installed tree, including after moving portable.new to portable.
+// This is an on-disk contract with content.storage.public_content_root.
+const compatibleContentDir = "windows-utf8-compatible-storage-v1-for-signed-company-expert-instructions-skill-packages-document-templates-and-reference-materials"
+
 func checkRuntimeNames(dest string, jobs []installEntry) error {
 	if runtime.GOOS != "windows" {
 		return nil
@@ -181,6 +187,34 @@ func checkRuntimeNames(dest string, jobs []installEntry) error {
 	if err != nil {
 		return err
 	}
+	err = probeRuntimeName(dest, name)
+	if !errors.Is(err, errRuntimeFilename) {
+		return err
+	}
+	// Only signed company data can use the alternate layout. Runtime members
+	// (executables, imports, etc.) must still work at their original paths.
+	outer := runtimeNameProbe(jobs)
+	if len(outer) >= len(name) {
+		return err
+	}
+	if err := probeRuntimeName(dest, outer); err != nil {
+		return err
+	}
+	public := filepath.Join(dest, "public-content")
+	if err := os.Mkdir(public, 0755); err != nil {
+		return err
+	}
+	compat := filepath.Join(public, compatibleContentDir)
+	if err := os.Mkdir(compat, 0755); err != nil {
+		return errors.Join(err, os.Remove(public))
+	}
+	if err := probeRuntimeName(compat, name); err != nil {
+		return errors.Join(err, os.Remove(compat), os.Remove(public))
+	}
+	return nil
+}
+
+func probeRuntimeName(dest, name string) error {
 	if name == "" {
 		return nil
 	}
@@ -191,10 +225,10 @@ func checkRuntimeNames(dest string, jobs []installEntry) error {
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		if errors.Is(err, syscall.Errno(234)) { // Windows ERROR_MORE_DATA
-			err = errRuntimeFilename
+		if cleanupErr := os.Remove(dir); cleanupErr != nil {
+			return errors.Join(err, cleanupErr)
 		}
-		return errors.Join(err, os.Remove(dir))
+		return runtimeCreateError(err)
 	}
 	return errors.Join(f.Close(), os.Remove(path), os.Remove(dir))
 }

@@ -12,7 +12,7 @@ from octop.infra.db.repos.skill_packages import SkillPackageRow
 
 from .catalog import ContentError, canonical_json, content_path, parse_json, sha256
 from .release import VerifiedRelease, version_tuple
-from .storage import atomic_json, atomic_new_tree, store_path
+from .storage import atomic_json, atomic_new_tree, installed_version_path, store_path
 
 
 def package_id(identifier: str) -> str:
@@ -32,15 +32,17 @@ class OfficialPackages:
         recovered = self.root / "recovered" / version
         if recovered.is_dir():
             return recovered
-        public_versions = self.public_versions
+        public = self.public_versions / version if self.public_versions is not None else None
         pointer = self.root / "active.json"
-        if public_versions is None and pointer.is_file():
-            saved = parse_json(pointer.read_bytes()).get("public_versions")
-            public_versions = Path(saved) if isinstance(saved, str) else None
-        if public_versions is not None:
-            public = public_versions / version
-            if public.is_dir():
-                return public
+        if public is None and pointer.is_file():
+            active = parse_json(pointer.read_bytes())
+            saved = active.get("public_versions")
+            if isinstance(saved, str):
+                public = Path(saved) / version
+                if active.get("version") == version:
+                    public = installed_version_path(public, package=True)
+        if public is not None and public.is_dir():
+            return public
         return self.root / "versions" / version
 
     def version(self) -> str | None:
