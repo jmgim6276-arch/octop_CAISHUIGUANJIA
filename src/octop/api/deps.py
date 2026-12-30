@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import Depends, Header, Query, Request
 
+from octop.infra.agents.client_startup import for_server as client_startup
 from octop.infra.auth.tokens import InvalidToken as InvalidToken
 from octop.infra.auth.tokens import TokenExpired as TokenExpired
 from octop.infra.auth.tokens import decode_token as decode_token
@@ -62,12 +63,15 @@ _JWT_EXEMPT_EXACT = (
     "/api/company-auth/password",
     "/api/company-auth/models",
     "/api/company-auth/model-credentials",
+    "/api/company-auth/model-usage",
+    "/api/company-auth/tax-advisor",
     "/api/company-auth/members/list",
     "/api/company-auth/members/create",
     "/api/company-auth/members/update",
     "/api/company-auth/members/password",
     # Content distribution uses revocable company device sessions, not local JWTs.
     "/api/company-content/latest",
+    "/api/company-content/changes",
     "/api/company-content/releases",
     "/api/company-content/release",
     "/api/company-content/download",
@@ -178,6 +182,8 @@ async def ensure_company_access(
         # The request may hold a User cached before another runtime refreshed roles.
         user.role = "user"
         user.permissions = client.local_permissions(identity)
+        if getattr(identity, "access", None) == "full" and (startup := client_startup(server)):
+            startup.activate(user.id)
 
 
 def allows_restricted_company_session(request: Request) -> bool:
@@ -238,18 +244,22 @@ async def current_user(
 ) -> User:
     cached = getattr(request.state, "octop_user", None)
     if cached is not None:
-        return cast("User", cached)
-    raw = extract_raw_token(authorization=authorization, access_token=access_token)
-    if not raw:
-        raise OctopError(ErrorCode.AUTH_FAILED, "missing credentials")
-    user = resolve_user_from_token(server, raw)
-    await ensure_company_access(
-        server,
-        user,
-        raw,
-        force=request.url.path == "/api/auth/me",
-        allow_restricted=allows_restricted_company_session(request),
-    )
+        user = cast("User", cached)
+    else:
+        raw = extract_raw_token(authorization=authorization, access_token=access_token)
+        if not raw:
+            raise OctopError(ErrorCode.AUTH_FAILED, "missing credentials")
+        user = resolve_user_from_token(server, raw)
+        await ensure_company_access(
+            server,
+            user,
+            raw,
+            force=request.url.path == "/api/auth/me",
+            allow_restricted=allows_restricted_company_session(request),
+        )
+    agent_id = getattr(request, "path_params", {}).get("agent_id")
+    if agent_id and (startup := client_startup(server)):
+        await startup.ready(agent_id, owner=user.id)
     return user
 
 

@@ -12,13 +12,14 @@ import copy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from octop.infra.agents.client_startup import startup_for
 from octop.infra.agents.experts.catalog import read_workspace_manifest_data
 from octop.infra.agents.manager import AgentCreateSpec, skill_package_ids_list
 from octop.infra.db.services import SharedServices
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.utils.ulid import new_short_id
 
-from .catalog import ContentError, parse_json
+from .catalog import ContentError, canonical_json, parse_json, sha256
 from .packages import OfficialPackages, package_id
 from .release import VerifiedRelease, version_tuple
 from .storage import atomic_json, atomic_new_tree, content_lock, store_path
@@ -261,8 +262,69 @@ class ContentInstaller:
                 )
         return entries
 
-    async def _settle(self, journal: dict[str, Any], *, reload: bool) -> None:
+    def _prepare_release(self, release: VerifiedRelease) -> tuple[Path, str, bool]:
+        """Always verify the shared tree, including when a member joins an active version."""
+        version = release.catalog.version
+        try:
+            # Read the same pointer as existing runtime consumers, without assuming
+            # the installer's configured public directory is still the active one.
+            previous = OfficialPackages(self.packages.root.parent).version_root(version)
+            existed = (previous / "packages.json").is_file()
+        except PermissionError:
+            # prepare() may still recover a denied public path in writable storage.
+            previous = None
+            existed = False
+        self.packages.prepare(release)
+        projection = self.packages.version_root(version)
+        source = self.shared_source(release)
+        # A public or recovered projection can move while its version stays the same.
+        # This local fingerprint is an optimization guard, never a substitute for verification.
+        identity = sha256(
+            canonical_json(
+                {
+                    "release": release.descriptor.model_dump(),
+                    "packages": str(projection),
+                    "source": str(source),
+                }
+            )
+        )
+        return source, identity, existed and previous == projection
+
+    def _can_join(
+        self, state: dict[str, Any], user_id: int, identity: str, release: VerifiedRelease
+    ) -> bool:
+        """Only initialize a new, empty account when all existing owners are current."""
+        users = state["users"]
+        if not users or str(user_id) in users or state.get("release_identity") != identity:
+            return False
+        rows = {
+            row.agent_id: row.user_id
+            for row in self.services.agent_repo.list_all(include_disabled=True)
+        }
+        if any(str(owner) not in users for owner in rows.values()):
+            # Includes legacy accounts which may need adoption of their existing experts.
+            return False
+        expected = {expert.id for expert in release.catalog.experts}
+        for owner, installed in users.items():
+            if (
+                installed.get("version") != release.catalog.version
+                or installed.get("default_skills_seeded") is not True
+                or not expected.issubset(installed["experts"])
+            ):
+                return False
+            for binding in installed["experts"].values():
+                if binding["installed"] is not True or rows.get(
+                    binding["agent_id"], int(owner)
+                ) != int(owner):
+                    return False
+        return True
+
+    async def _settle(
+        self, journal: dict[str, Any], *, reload: bool, login_owner: int | None = None
+    ) -> None:
         commit = journal["phase"] == "commit"
+        # Persist the selected scope across interruption. Older journals are global.
+        joining = journal.get("joining_user_id")
         for entry in journal["entries"]:
             agent_id = entry["agent_id"]
             workspace = self.manager.workspace_for_agent(agent_id)
@@ -283,6 +345,8 @@ class ContentInstaller:
             await asyncio.to_thread(self.packages.activate, journal["version"])
             await asyncio.to_thread(atomic_json, self.root / "state.json", journal["next_state"])
             for owner, installed in journal["next_state"]["users"].items():
+                if joining is not None and owner != str(joining):
+                    continue
                 if installed["version"] == journal["version"] and self.services.user_repo.get(
                     int(owner)
                 ):
@@ -300,16 +364,29 @@ class ContentInstaller:
             await asyncio.to_thread(
                 atomic_json, self.root / "state.json", journal["rollback_state"]
             )
+        startup = startup_for(self.manager) if login_owner is not None else None
+        deferred: list[str] = []
         if reload:
             new_ids = {e["agent_id"] for e in journal["entries"] if e["new"]}
             # Other agents may also attach an official package. Refresh their projection
             # under the same reservation, while respecting deliberately stopped agents.
             for row in self.manager.list_rows():
+                if joining is not None and row.agent_id not in new_ids:
+                    continue
                 if row.enabled and row.last_state != "stopped":
                     if row.agent_id in new_ids:
-                        await self.manager.start(row.agent_id)
+                        if startup and row.user_id == login_owner and not row.is_shared:
+                            deferred.append(row.agent_id)
+                        else:
+                            await self.manager.start(row.agent_id)
                     else:
                         await self.manager.reload(row.agent_id)
+        # Reserve the starts before unlinking the journal: cancellation can reach
+        # this task after the worker has removed the file. The hold prevents any
+        # registrations until apply() releases a fully settled transaction.
+        if startup and login_owner is not None:
+            for agent_id in deferred:
+                startup.defer_new(login_owner, agent_id)
         await asyncio.to_thread((self.root / "pending.json").unlink)
 
     async def recover_before_boot(self) -> None:
@@ -328,14 +405,18 @@ class ContentInstaller:
         *,
         baseline_release: VerifiedRelease | None = None,
         restore_from: str | None = None,
+        first_login: bool = False,
     ) -> dict[str, Any]:
+        if first_login and (startup := startup_for(self.manager)):
+            await startup.wait_for_registration()
         if not self.manager.try_begin_content_update():
             raise OctopError(ErrorCode.COMPANY_CONTENT_BUSY, "content update requires an idle host")
         settled = False
         try:
             with content_lock(self.root):
                 pending = self.root / "pending.json"
-                if pending.exists():
+                recovering = pending.exists()
+                if recovering:
                     await self._settle(
                         parse_json(await asyncio.to_thread(pending.read_bytes)), reload=True
                     )
@@ -351,8 +432,9 @@ class ContentInstaller:
                         raise ContentError("restore requires the verified current baseline")
                 elif active and version_tuple(release.catalog.version) < version_tuple(active):
                     raise ContentError("automatic content downgrade refused")
-                await asyncio.to_thread(self.packages.prepare, release)
-                shared_source = await asyncio.to_thread(self.shared_source, release)
+                shared_source, identity, unchanged = await asyncio.to_thread(
+                    self._prepare_release, release
+                )
                 original = await asyncio.to_thread(self.state)
                 next_state = copy.deepcopy(original)
                 next_state["users"].setdefault(str(user_id), {"version": None, "experts": {}})
@@ -361,7 +443,23 @@ class ContentInstaller:
                 owners = {row.id for row in self.services.user_repo.list(include_disabled=True)}
                 if user_id not in owners:
                     raise ContentError("content update owner no longer exists")
-                reserved_ids: set[str] = set()
+                joining = (
+                    not recovering
+                    and restore_from is None
+                    and unchanged
+                    and active == release.catalog.version
+                    and baseline_release is not None
+                    and baseline_release.descriptor == release.descriptor
+                    and self._can_join(original, user_id, identity, release)
+                )
+                if joining:
+                    owners = {user_id}
+                # Deliberately deleted experts keep their IDs reserved as well.
+                reserved_ids = {
+                    binding["agent_id"]
+                    for owner in original["users"].values()
+                    for binding in owner["experts"].values()
+                }
                 entries = []
                 for owner_id in sorted(owners):
                     entries.extend(
@@ -375,6 +473,7 @@ class ContentInstaller:
                         )
                     )
                 rollback_state = copy.deepcopy(next_state)
+                next_state["release_identity"] = identity
                 # Adoption of a newer-only expert is committed with the files, not during
                 # preparation. Failed restores must leave it following its original version.
                 for owner_id, owner in rollback_state["users"].items():
@@ -393,6 +492,7 @@ class ContentInstaller:
                         owner["default_skills_seeded"] = True
                 journal = {
                     "phase": "prepare",
+                    "joining_user_id": user_id if joining else None,
                     "version": release.catalog.version,
                     "entries": entries,
                     "next_state": next_state,
@@ -474,7 +574,9 @@ class ContentInstaller:
                     await self._settle(persisted, reload=True)
                     settled = True
                     raise
-                await self._settle(journal, reload=True)
+                await self._settle(
+                    journal, reload=True, login_owner=user_id if first_login else None
+                )
                 settled = True
                 result = {
                     "version": release.catalog.version,
@@ -500,3 +602,5 @@ class ContentInstaller:
             # expose a mixture of versions. Ordinary preflight failures release immediately.
             if settled or not (self.root / "pending.json").exists():
                 self.manager.end_content_update()
+            elif startup := startup_for(self.manager):
+                startup.recovery_required()

@@ -20,7 +20,6 @@ interface UseChatSessionActionsParams {
   deleteSession: (id: string, compact: boolean) => Promise<boolean>;
   clearMessages: () => void;
   resetNavForAgentSwitch: () => void;
-  markInitialNavDone: (agentId: string) => void;
 }
 
 export function useChatSessionActions({
@@ -35,7 +34,6 @@ export function useChatSessionActions({
   deleteSession,
   clearMessages,
   resetNavForAgentSwitch,
-  markInitialNavDone,
 }: UseChatSessionActionsParams) {
   const navigate = useNavigate();
 
@@ -60,7 +58,6 @@ export function useChatSessionActions({
         resetNavForAgentSwitch();
         setActiveAgent(agentId);
       }
-      markInitialNavDone(agentId);
       navigate(`/chat/${agentId}`);
       chatStore.clearMessages(EMPTY_CHAT_SESSION_KEY);
       if (isMobile) setSidebarOpen(false);
@@ -74,7 +71,6 @@ export function useChatSessionActions({
       setSelectedModel,
       setHasBrowserTool,
       resetNavForAgentSwitch,
-      markInitialNavDone,
     ],
   );
 
@@ -114,14 +110,11 @@ export function useChatSessionActions({
           const rows = await octopThreadsApi.list(agentId);
           const preferred = pickPreferredSession(rows.map(toSession));
           if (preferred) {
-            markInitialNavDone(agentId);
             void octopThreadsApi.rebind(agentId, preferred.id).catch(() => {});
             navigate(`/chat/${agentId}/${preferred.id}`, { replace: true });
-          } else {
-            markInitialNavDone(agentId);
           }
         } catch {
-          /* initialNav effect picks thread once sessions load */
+          /* Keep the expert workbench when history is unavailable. */
         }
       })();
     },
@@ -131,7 +124,6 @@ export function useChatSessionActions({
       isMobile,
       setSidebarOpen,
       resetNavForAgentSwitch,
-      markInitialNavDone,
     ],
   );
 

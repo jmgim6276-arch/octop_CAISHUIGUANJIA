@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -384,6 +385,56 @@ def _settings_server(stable_only: bool | None = None) -> Any:
             store[key] = value
 
     return type("Server", (), {"services": type("Svc", (), {"settings_repo": Repo()})()})()
+
+
+@pytest.mark.asyncio
+async def test_company_client_never_uses_pypi_or_its_cached_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from octop import __version__
+
+    server = _settings_server()
+    server.services.config = SimpleNamespace(company_auth_mode="client")
+    monkeypatch.setattr(update_router, "fetch_pypi_info", lambda: pytest.fail("contacted PyPI"))
+    monkeypatch.setattr(update_router, "get_local_version", lambda: pytest.fail("spawned Python"))
+    monkeypatch.setattr(update_router, "get_editable_path", lambda: None)
+    update_store.cache_status({"latest_version": "999.0.0", "source": "pypi.org"})
+    status = await update_router.update_status(_=None, server=server)
+    assert status["current_version"] == __version__
+    assert status["latest_version"] is None
+    assert status["source"] is None
+    assert status["has_update"] is False
+    assert status["error"] is None
+    update_store.clear_cached_status()
+    assert not (await update_router.update_status(_=None, server=server))["has_update"]
+
+    with pytest.raises(OctopError) as exc:
+        await update_router.check_for_updates(_=None, server=server)
+    assert exc.value.code == ErrorCode.FORBIDDEN
+    with pytest.raises(OctopError) as exc:
+        await update_router.update_settings(
+            update_router.UpdateSettingsBody(stable_only=False), _=None, server=server
+        )
+    assert exc.value.code == ErrorCode.FORBIDDEN
+    assert server.services.settings_repo.get("update.stable_only") is None
+    with pytest.raises(OctopError) as exc:
+        await update_router.trigger_upgrade(
+            request=Request({"type": "http"}),
+            body=update_router.UpgradeBody(),
+            server=server,
+            _=None,
+        )
+    assert exc.value.code == ErrorCode.FORBIDDEN
+
+
+@pytest.mark.asyncio
+async def test_interrupted_status_report_indicates_check_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(update_router, "fetch_pypi_info", lambda: None)
+    status = await update_router.update_status(_=None, server=_settings_server())
+    assert status["error_code"] == "pypi_unreachable"
+    assert status["has_update"] is False
 
 
 def test_build_status_success_reports_source(monkeypatch: pytest.MonkeyPatch) -> None:

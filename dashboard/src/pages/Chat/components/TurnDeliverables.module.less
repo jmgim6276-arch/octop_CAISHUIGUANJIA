@@ -1,4 +1,5 @@
 .card {
+  container-type: inline-size;
   margin: 12px 0;
   padding: 12px 14px;
   border: 1px solid var(--ant-color-border-secondary, #cdd5de);
@@ -8,12 +9,22 @@
     margin: 6px 0 0;
     padding: 0;
   }
+  > ul:first-child {
+    margin: 0;
+  }
   li {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
     padding: 6px 0;
+  }
+  .report {
+    padding: 0;
+    .name {
+      max-width: calc(100% - 52px);
+      font-weight: 600;
+    }
   }
 }
 .name {
@@ -28,15 +39,81 @@
 .name svg {
   flex-shrink: 0;
 }
-.actions {
+.actions,
+.wordActions {
   margin-inline-start: auto;
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
 }
 .preview {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 70vh;
   overflow: auto;
+}
+.readingTitle {
+  display: block;
+  padding-inline-end: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.reading {
+  display: block;
+  width: 100%;
+  height: min(76vh, 900px);
+  height: min(76dvh, 900px, calc(100dvh - 156px));
+  border: 0;
+}
+.readingLoading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 160px;
+}
+@media (max-width: 600px) {
+  .actions,
+  .wordActions {
+    width: 100%;
+    :global(.ant-btn) {
+      min-height: 36px;
+    }
+  }
+  .wordActions {
+    gap: 5px;
+    :global(.ant-btn) {
+      font-size: 13px;
+      padding-inline: 6px;
+    }
+  }
+}
+
+// The message column can be narrow even on a desktop with the side panel open.
+@container (max-width: 284px) {
+  .wordActions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    :global(.ant-btn) {
+      min-width: 0;
+      width: 100%;
+      padding-inline: 2px;
+    }
+    > :global(.ant-btn):first-child {
+      grid-area: 1 / 1 / 2 / -1;
+      width: calc(100% - 42px);
+    }
+    > :global(.ant-btn):last-child {
+      grid-area: 1 / 2;
+      justify-self: end;
+      width: 36px;
+    }
+    > small {
+      grid-column: 1 / -1;
+    }
+  }
 }

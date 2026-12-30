@@ -18,7 +18,7 @@ export interface ConnectorCatalogEntry {
   icon: string;
   color: string;
   phase: "available" | "coming_soon";
-  mcp_mode: "remote" | "gateway" | "internal";
+  mcp_mode: "remote" | "gateway" | "internal" | "private";
   category: ConnectorCategory;
   quick_auth_url?: string | null;
   login_url?: string | null;
@@ -107,6 +107,7 @@ export interface ConnectorInstanceDetail extends ConnectorInstance {
 
 export interface ConnectorProbeResult {
   ok: boolean;
+  local_only?: boolean;
   tool_count?: number;
   tools?: { name: string; description: string }[];
   error?: string;
@@ -199,7 +200,18 @@ export interface AgentlyAuthStatus {
 }
 
 export const connectorsApi = {
-  catalog: () => request<ConnectorCatalogEntry[]>("/connectors/catalog"),
+  catalog: async ({ includePrivate = false } = {}) => {
+    const entries = await request<ConnectorCatalogEntry[]>(
+      "/connectors/catalog",
+    );
+    return includePrivate
+      ? entries
+      : entries.filter((entry) => entry.mcp_mode !== "private");
+  },
+
+  // Private credentials are managed here only, never selected as MCP tools.
+  managementInstances: () =>
+    request<ConnectorInstance[]>("/connector-instances?include_private=true"),
 
   detectLocalWeKnora: () =>
     request<WeKnoraLocalDetection>("/connectors/weknora/detect-local"),

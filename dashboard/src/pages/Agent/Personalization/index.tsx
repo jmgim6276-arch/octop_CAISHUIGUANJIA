@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Alert, Empty } from "antd";
 import {
@@ -21,7 +22,7 @@ import {
 } from "../../../utils/permissions";
 import { isTeamAgent } from "../../../utils/teamAgent";
 import SkillsTabs from "../Skills/components/SkillsTabs";
-import ToolsTabs from "../Tools/ToolsTabs";
+import TaskTools from "../Tools/TaskTools";
 import SubagentManager from "../../Experts/components/SubagentManager";
 import MBTISelector from "./components/MBTISelector";
 import AgentPluginsPanel from "./components/AgentPluginsPanel";
@@ -61,6 +62,8 @@ const TAB_ICONS = {
 export default function PersonalizationPage() {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
+  const { state } = useLocation();
+  const fromTask = state?.showBuiltinSkills === true;
   const user = useCurrentUser();
   const { activeAgentId, agents } = useAgent();
   const activeAgent = agents.find((a) => a.agent_id === activeAgentId);
@@ -151,7 +154,7 @@ export default function PersonalizationPage() {
           >
             {expertOnly(
               <div className={pageShellStyles.fillChild}>
-                <SkillsTabs agentId={activeAgentId} />
+                <SkillsTabs agentId={activeAgentId} showBuiltins={fromTask} />
               </div>,
             )}
           </div>
@@ -165,7 +168,12 @@ export default function PersonalizationPage() {
           >
             {expertOnly(
               <div className={pageShellStyles.fillChild}>
-                <ToolsTabs agentId={activeAgentId} />
+                {activeTab === "tools" && (
+                  <TaskTools
+                    key={[user?.id, activeAgentId].join(":")}
+                    agentId={activeAgentId}
+                  />
+                )}
               </div>,
             )}
           </div>

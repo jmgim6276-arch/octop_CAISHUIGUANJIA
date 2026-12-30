@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -63,5 +64,40 @@ func TestCustomerDesktopRejectsAnotherProfileAtSameAuthority(t *testing.T) {
 	defer srv.Close()
 	if octopAlreadyRunning(srv.URL) {
 		t.Fatal("customer desktop attached to another profile at the same authority")
+	}
+}
+
+func TestNewAccountGenerationIgnoresLegacyProfile(t *testing.T) {
+	prevURL, prevGen := companyAccountURL, companyProfileGeneration
+	t.Cleanup(func() { companyAccountURL, companyProfileGeneration = prevURL, prevGen })
+	profile := t.TempDir()
+	t.Setenv("USERPROFILE", profile)
+	t.Setenv("HOME", profile)
+	legacy := filepath.Join(profile, ".kxcz", "customer-client")
+	t.Setenv("OCTOP_HOME", legacy)
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(legacy, "kxcz.db")
+	if err := os.WriteFile(old, []byte("archive"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	companyAccountURL, companyProfileGeneration = "https://authority.invalid", "v2"
+	if got := octopHome(); got != filepath.Join(profile, ".kxcz", "customer-client-v2") {
+		t.Fatalf("legacy home selected: %s", got)
+	}
+	if companyAccountEnv(map[string]string{})["OCTOP_COMPANY_PROFILE"] != "v2" {
+		t.Fatal("missing workspace separation")
+	}
+	if data, err := os.ReadFile(old); err != nil || string(data) != "archive" {
+		t.Fatal("legacy database changed")
+	}
+	companyProfileGeneration = ""
+	if octopHome() != legacy {
+		t.Fatal("legacy builds still need the existing profile")
+	}
+	companyAccountURL, companyProfileGeneration = "", "v2"
+	if octopHome() != legacy || freshCompanyProfile() {
+		t.Fatal("local developer override ignored")
 	}
 }

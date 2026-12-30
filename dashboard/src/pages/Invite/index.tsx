@@ -1,3 +1,4 @@
+import { CUSTOMER_ZH_ONLY } from "../../utils/localePrefs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Form, Input, Segmented, Steps, Typography } from "antd";
@@ -146,16 +147,18 @@ export default function InvitePage() {
             <Title level={3} className={styles.inviteTitle}>
               {t("invite.title")}
             </Title>
-            <Segmented
-              className={styles.inviteLang}
-              size="small"
-              value={currentLang}
-              options={[
-                { label: t("account.langZh"), value: "zh" },
-                { label: t("account.langEn"), value: "en" },
-              ]}
-              onChange={handleLanguageChange}
-            />
+            {!CUSTOMER_ZH_ONLY && (
+              <Segmented
+                className={styles.inviteLang}
+                size="small"
+                value={currentLang}
+                options={[
+                  { label: t("account.langZh"), value: "zh" },
+                  { label: t("account.langEn"), value: "en" },
+                ]}
+                onChange={handleLanguageChange}
+              />
+            )}
           </div>
           <Text type="secondary" className={styles.inviteSubtitle}>
             {t("invite.subtitle")}

@@ -12,7 +12,7 @@ import styles from "./index.module.less";
 
 const changed = "kxcz-program-status";
 
-function useProgramUpdate(background: boolean) {
+function useProgramUpdate(background: boolean, checkOnOpen = false) {
   const { t } = useTranslation();
   const user = useCurrentUser();
   const client = user?.company_auth_mode === "client";
@@ -41,17 +41,22 @@ function useProgramUpdate(background: boolean) {
     const receive = (event: Event) =>
       setStatus((event as CustomEvent<ProgramStatus>).detail);
     window.addEventListener(changed, receive);
-    void api
-      .status()
-      .then((value) => {
-        if (active) setStatus(value);
-      })
-      .catch(() => {});
-    const timer = background
-      ? window.setTimeout(() => {
-          void check();
-        }, 2500)
-      : undefined;
+    if (!checkOnOpen)
+      void api
+        .status()
+        .then((value) => {
+          if (active) setStatus(value);
+        })
+        .catch(() => {});
+    const timer =
+      background || checkOnOpen
+        ? window.setTimeout(
+            () => {
+              if (active) void check();
+            },
+            checkOnOpen ? 0 : 2500,
+          )
+        : undefined;
     const periodic = background
       ? window.setInterval(
           () => {
@@ -66,7 +71,7 @@ function useProgramUpdate(background: boolean) {
       window.clearTimeout(timer);
       window.clearInterval(periodic);
     };
-  }, [client, user?.id, background, check]);
+  }, [client, user?.id, background, check, checkOnOpen]);
   useEffect(() => {
     if (
       !client ||
@@ -124,21 +129,30 @@ export function CompanyProgramUpdatePrompt() {
   );
 }
 
-export default function CompanyProgramUpdatePanel() {
+export default function CompanyProgramUpdatePanel({
+  checkOnly = false,
+}: {
+  checkOnly?: boolean;
+}) {
   const { t } = useTranslation();
-  const { status, error, checking, applying, check, apply } =
-    useProgramUpdate(false);
+  const { status, error, checking, applying, check, apply } = useProgramUpdate(
+    false,
+    checkOnly,
+  );
   const downloading =
     status?.phase === "downloading" || status?.phase === "verifying";
   return (
     <section className={styles.panel} aria-label={t("programUpdates.title")}>
-      <h2>{t("programUpdates.title")}</h2>
+      {!checkOnly && <h2>{t("programUpdates.title")}</h2>}
       <p>{t("programUpdates.clientDescription")}</p>
       <p>
         {t("programUpdates.currentVersion", {
           version: status?.current_version || "…",
         })}
       </p>
+      {checkOnly && !checking && !error && status?.phase === "idle" && (
+        <p role="status">{t("taxDesk.hostNoUpdate")}</p>
+      )}
       {error && <Alert type="error" showIcon message={error} />}
       {status?.phase === "failed" && (
         <Alert
@@ -188,7 +202,7 @@ export default function CompanyProgramUpdatePanel() {
         >
           {t("programUpdates.check")}
         </Button>
-        {status?.phase === "ready" && (
+        {!checkOnly && status?.phase === "ready" && (
           <Button
             className={styles.restartButton}
             type="primary"

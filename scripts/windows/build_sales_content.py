@@ -61,6 +61,38 @@ def build_draft(base: VerifiedRelease, version: str, *, standard: bool = False) 
         )
     if standard:
         curate(catalog, files)
+    return _archive(catalog, files, version)
+
+
+def revise_growth(base: VerifiedRelease, version: str) -> bytes:
+    """Append the growth guide without dropping standard curation or later additions."""
+    if version_tuple(version) <= version_tuple(base.catalog.version):
+        raise ContentError("new content version must exceed the base version")
+    eid = "kxcz-growth-advisor"
+    original = f"experts/{eid}/AGENTS.md"
+    active = f"shared/standard/{eid}/AGENTS.md"
+    bindings = [
+        (expert.id, asset.source, asset.target)
+        for expert in base.catalog.experts
+        for asset in expert.assets
+        if asset.source in (original, active)
+    ]
+    if bindings != [(eid, active, "AGENTS.md")]:
+        raise ContentError("expected the standard growth advisor")
+    files = dict(base.files)
+    catalog = parse_json(files["catalog.json"])
+    old = files.get(original, b"")
+    new = (SOURCE / eid / "AGENTS.md").read_bytes()
+    if not old or not new.startswith(old) or new == old or not files[active].startswith(old):
+        raise ContentError("expected an append-only growth guide update")
+    files[active] = new + files[active][len(old) :]
+    files[original] = new
+    for path in (original, active):
+        catalog["files"][path] = {"size": len(files[path]), "sha256": sha256(files[path])}
+    return _archive(catalog, files, version)
+
+
+def _archive(catalog: dict, files: dict[str, bytes], version: str) -> bytes:
     catalog["version"] = version
     files["catalog.json"] = canonical_json(catalog)
     buffer = io.BytesIO()
@@ -153,6 +185,9 @@ def main() -> None:
     parser.add_argument("trust_file", type=Path, help="independently trusted client public keys")
     parser.add_argument("version")
     parser.add_argument("output", type=Path, help="new local directory")
+    parser.add_argument(
+        "--revise-growth", action="store_true", help="patch the standard growth guide only"
+    )
     args = parser.parse_args()
     base = verify_release(
         read_bounded(args.bundle / "content.zip", MAX_ARCHIVE_BYTES),
@@ -161,7 +196,11 @@ def main() -> None:
         app_version="1.0.5",
         capabilities=CAPABILITIES,
     )
-    draft = build_draft(base, args.version, standard=True)
+    draft = (
+        revise_growth(base, args.version)
+        if args.revise_growth
+        else build_draft(base, args.version, standard=True)
+    )
     atomic_new_tree(args.output, {"content.zip": draft})
 
 

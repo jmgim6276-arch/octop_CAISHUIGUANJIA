@@ -1,0 +1,46 @@
+.groups {
+  margin-block: 12px;
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--fn-text-secondary);
+  font-size: 13px;
+
+  li + li {
+    padding-top: 10px;
+    margin-top: 10px;
+    border-top: 1px solid var(--fn-border-secondary);
+  }
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--fn-text-primary);
+}
+
+.badge {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  flex: none;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--fn-color-brand) 66%, var(--fn-text-primary));
+  background: var(--fn-color-brand-bg);
+}
+
+.hint {
+  color: var(--fn-text-secondary);
+  font-size: 13px;
+}
